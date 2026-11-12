@@ -1,0 +1,95 @@
+#!/bin/bash
+# Neon Getaway release gate: run before every TestFlight upload (docs/testflight-release-checklist.md).
+# It reads the results of the last Unity check (Logs/check) and iOS export (Builds/iOS) and scans the
+# source. Every line is PASS, FAIL, MANUAL (a person has to confirm it) or NOT RUN (the input it
+# needs is missing). Only PASS counts as passed. Exit code: 1 if anything FAILed or did NOT RUN,
+# else 0. A clean run still leaves MANUAL items: it is never the same as App Store approval.
+#   bash Tools/release_gate.sh            (from the project folder on the Mac)
+cd "$(dirname "$0")/.." || exit 2
+pass=0; fail=0; manual=0; notrun=0
+PASS()   { echo "PASS     $*"; pass=$((pass+1)); }
+FAIL()   { echo "FAIL     $*"; fail=$((fail+1)); }
+MANUAL() { echo "MANUAL   $*"; manual=$((manual+1)); }
+NOTRUN() { echo "NOT RUN  $*"; notrun=$((notrun+1)); }
+X=Builds/iOS
+PLIST="$X/Info.plist"
+pl() { /usr/libexec/PlistBuddy -c "Print :$1" "$PLIST" 2>/dev/null; }
+echo "Neon Getaway release gate  $(date)"
+
+# --- 1. Tests and the Unity check -------------------------------------------------------------
+S=Logs/check/SUMMARY.txt
+if [ ! -f "$S" ]; then NOTRUN "Unity check (no Logs/check/SUMMARY.txt: run Tools/unity_check.command)"
+else
+  newest_src=$(find Assets Tools -type f \( -name '*.cs' -o -name '*.bytes' -o -name '*.mm' \) -newer "$S" | head -1)
+  [ -n "$newest_src" ] && FAIL "Unity check is older than the source ($newest_src changed since): run it again"
+  grep -q "^DONE" "$S" && PASS "Unity check finished" || FAIL "Unity check did not finish (see $S)"
+  grep -q "compile errors: 0" "$S" && PASS "C# compiles (0 errors)" || FAIL "compile errors (see $S)"
+  t=$(grep -oE 'total="[0-9]+" passed="[0-9]+" failed="[0-9]+"' "$S")
+  if [ -z "$t" ]; then NOTRUN "EditMode tests (no result in $S)"
+  elif echo "$t" | grep -q 'failed="0"'; then PASS "EditMode tests: $t"; else FAIL "EditMode tests: $t"; fi
+  grep -q "\[NG Smoke\] OK" "$S" && PASS "smoke test: boot, drive, exit, walk, knockout recovery" || FAIL "smoke test (see $S)"
+fi
+
+# --- 2. Exported Xcode project -----------------------------------------------------------------
+if [ ! -f "$PLIST" ]; then NOTRUN "Info.plist checks (no $PLIST: run Tools/ios_build.command)"
+else
+  [ "$(pl ITSAppUsesNonExemptEncryption)" = "false" ] && PASS "export compliance: ITSAppUsesNonExemptEncryption = NO" || FAIL "ITSAppUsesNonExemptEncryption missing or not NO"
+  if /usr/libexec/PlistBuddy -c "Print :NSAppTransportSecurity" "$PLIST" 2>/dev/null | grep -q "AllowsArbitraryLoads"; then FAIL "ATS: arbitrary loads allowed"
+  else PASS "ATS: no arbitrary-loads exception"; fi
+  usage=$(grep -oE "NS[A-Za-z]+UsageDescription" "$PLIST" | sort -u | tr '\n' ' ')
+  [ -z "$usage" ] && PASS "no permission prompts declared (the game asks for none)" || MANUAL "permission strings present, check each is used and explained: $usage"
+  ver=$(pl CFBundleShortVersionString); build=$(pl CFBundleVersion)
+  last=$(cat Tools/last_uploaded_build.txt 2>/dev/null | tr -d '[:space:]')
+  if ! [[ "$build" =~ ^[0-9]+$ ]]; then FAIL "build number '$build' is not a whole number"
+  elif [ -n "$last" ] && [ "$build" -le "$last" ]; then FAIL "build $build is not higher than the last upload ($last, Tools/last_uploaded_build.txt)"
+  else PASS "version $ver build $build (last upload ${last:-unknown})"; fi
+  [[ "$(pl UISupportedInterfaceOrientations)" == *Landscape* ]] && PASS "landscape orientations declared" || FAIL "orientations"
+  [ "$(pl UIRequiresFullScreen)" = "true" ] && PASS "full screen" || MANUAL "UIRequiresFullScreen not set"
+  if [ -f "$X/PrivacyInfo.xcprivacy" ] && grep -q "PrivacyInfo.xcprivacy in Resources" "$X/Unity-iPhone.xcodeproj/project.pbxproj"; then
+    plutil -lint "$X/PrivacyInfo.xcprivacy" >/dev/null 2>&1 && PASS "app privacy manifest present, valid, in Copy Bundle Resources" || FAIL "app privacy manifest does not parse"
+    grep -q "CA92.1" "$X/PrivacyInfo.xcprivacy" && PASS "UserDefaults required-reason declared (CA92.1)" || FAIL "UserDefaults reason missing"
+  else FAIL "app privacy manifest not in the exported project"; fi
+  [ -f "$X/UnityFramework/PrivacyInfo.xcprivacy" ] && PASS "UnityFramework privacy manifest present" || FAIL "UnityFramework privacy manifest missing"
+  fam=$(grep -oE "TARGETED_DEVICE_FAMILY = [^;]+" "$X/Unity-iPhone.xcodeproj/project.pbxproj" | sort -u | tr '\n' ' ')
+  [[ "$fam" == "TARGETED_DEVICE_FAMILY = 1 " ]] && PASS "iPhone only (matches the App Store Connect record)" || FAIL "device family: $fam"
+  ICON_DIR="$X/Unity-iPhone/Images.xcassets/AppIcon.appiconset"
+  big=$(ls "$ICON_DIR" 2>/dev/null | grep -E "1024" | head -1)
+  if [ -z "$big" ]; then FAIL "no 1024 px App Store icon in $ICON_DIR"
+  else
+    alpha=$(sips -g hasAlpha "$ICON_DIR/$big" 2>/dev/null | awk '/hasAlpha/{print $2}')
+    [ "$alpha" = "no" ] && PASS "1024 px App Store icon, no transparency ($big)" || FAIL "App Store icon has an alpha channel ($big)"
+    MANUAL "look at the icon on the home screen: it should be the Neon Getaway sunset, not the Unity logo"
+  fi
+  grep -q "Distribution\|App Store" <<<"$(grep -oE 'CODE_SIGN_IDENTITY[^;]*' "$X/Unity-iPhone.xcodeproj/project.pbxproj" | sort -u)" \
+    && PASS "distribution signing configured" \
+    || MANUAL "signing is the development profile (Neon Getaway Dev): uploading needs App Store distribution signing (Omari to approve)"
+fi
+A=Builds/NeonGetaway.xcarchive
+if [ -d "$A" ]; then PASS "Release archive exists ($A, $(date -r "$A" '+%d %b %H:%M'))"
+else NOTRUN "Release archive (touch Logs/ios_archive Logs/ios_request Logs/check_request to make one)"; fi
+
+# --- 3. Source scans ---------------------------------------------------------------------------
+SRC="Assets/Game Assets/NeonCore Assets/Plugins Assets/Editor Tools"
+sec=$(grep -rIlE "BEGIN (EC |RSA )?PRIVATE KEY|AuthKey_[A-Z0-9]{10}|sk_live_|AKIA[0-9A-Z]{16}|api[_-]?key *[:=] *\"[A-Za-z0-9]{20,}" $SRC 2>/dev/null | grep -v release_gate.sh)
+[ -z "$sec" ] && PASS "no secrets or private keys in the source" || FAIL "possible secrets: $sec"
+[ -z "$(find . -name '*.p8' -o -name '*.p12' -o -name '*.mobileprovision' 2>/dev/null | grep -v '^./Library' | head -1)" ] && PASS "no certificates, keys or profiles in the project folder" || FAIL "certificate/key/profile file inside the project"
+net=$(grep -rIlE "UnityWebRequest|\bWWW\(|HttpClient|TcpClient|Socket\(|NSURLSession|Application\.OpenURL" Assets/Game Assets/NeonCore Assets/Plugins 2>/dev/null)
+[ -z "$net" ] && PASS "no networking code (offline game, nothing sent anywhere)" || FAIL "networking code found, privacy answers and docs must change: $net"
+brand=$(grep -rIniE "ferrari|porsche|lamborghini|chevrolet|toyota|honda|ducati|yamaha|kawasaki|\bbmw\b|mercedes|nike|adidas|rockstar|\bgta\b|grand theft|vice city|los santos|liberty city" Assets/Game Assets/NeonCore Tools/vehicles Tools/people 2>/dev/null | grep -v release_gate.sh | head -3)
+[ -z "$brand" ] && PASS "no real brand or franchise names in game text or asset generators" || FAIL "brand names: $brand"
+cs=ProjectSettings/UnityConnectSettings.asset
+on=$(grep -E "m_EngineDiagnosticsEnabled: 1|m_EnableCloudDiagnosticsReporting: 1" "$cs"; awk '/UnityAnalyticsSettings:|UnityAdsSettings:|UnityPurchasingSettings:|PerformanceReportingSettings:|InsightsSettings:/{s=$1} /^    m_Enabled: 1/{print s}' "$cs")
+[ -z "$on" ] && PASS "Unity analytics, ads, purchasing, diagnostics and reporting all off" || FAIL "Unity services on: $on"
+
+# --- 4. Things only a person can confirm ------------------------------------------------------
+MANUAL "fresh install on an iPhone: cold start, drive, get out, walk, punch, get busted, background/foreground"
+MANUAL "App Store Connect: Paid Applications / beta agreement active (external testing needs it)"
+MANUAL "App Store Connect: age rating questionnaire matches docs/app-review-notes.md"
+MANUAL "App Store Connect: App Privacy = Data Not Collected; privacy policy URL works"
+MANUAL "TestFlight: What to Test and Beta App Description updated for this build"
+
+echo
+echo "PASS $pass   FAIL $fail   NOT RUN $notrun   MANUAL $manual"
+if [ $fail -gt 0 ] || [ $notrun -gt 0 ]; then echo "GATE: FAIL"; exit 1; fi
+echo "GATE: CONDITIONAL (automated checks pass; the MANUAL items above are still open)"
+exit 0

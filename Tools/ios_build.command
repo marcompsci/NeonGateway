@@ -38,6 +38,19 @@ fi
 APP="$(ls -d Builds/DerivedData/Build/Products/Release-iphoneos/*.app 2>/dev/null | head -1)"
 say "      OK: $APP"
 
+if [ -f Logs/ios_archive ]; then
+  rm -f Logs/ios_archive
+  say "[+] Xcode: Release archive (same signing, nothing uploaded)..."
+  xcodebuild -project Builds/iOS/Unity-iPhone.xcodeproj -scheme Unity-iPhone -configuration Release \
+    -destination "generic/platform=iOS" -derivedDataPath Builds/DerivedData \
+    -archivePath Builds/NeonGetaway.xcarchive archive > "$OUT/archive.log" 2>&1
+  grep -q "ARCHIVE SUCCEEDED" "$OUT/archive.log" && say "      OK: Builds/NeonGetaway.xcarchive" || say "      FAILED (Logs/ios/archive.log)"
+fi
+say "[gate] Release gate (Logs/ios/gate.txt)..."
+bash Tools/release_gate.sh > "$OUT/gate.txt" 2>&1
+grep -E "^(FAIL|NOT RUN)" "$OUT/gate.txt" | sed 's/^/      /' | tee -a "$OUT/SUMMARY.txt"
+say "      $(grep -E '^PASS [0-9]' "$OUT/gate.txt")  $(grep '^GATE:' "$OUT/gate.txt")"
+
 if [ -f Logs/ios_noinstall ]; then rm -f Logs/ios_noinstall; say "[3/3] Skipped install (build check only)."; say "DONE."; pause_end; exit 0; fi
 say "[3/3] Installing..."
 xcrun devicectl list devices --json-output "$OUT/devices.json" > "$OUT/devices.txt" 2>&1

@@ -42,7 +42,8 @@ namespace NeonGateway.EditorTools
                 PlayerSettings.iOS.appleDeveloperTeamID = Team;
                 PlayerSettings.iOS.iOSManualProvisioningProfileID = Profile;
                 PlayerSettings.iOS.iOSManualProvisioningProfileType = ProvisioningProfileType.Development;
-                PlayerSettings.iOS.targetDevice = iOSTargetDevice.iPhoneAndiPad;
+                // iPhone only, like the Swift app on App Store Connect (adding iPad would need iPad screenshots).
+                PlayerSettings.iOS.targetDevice = iOSTargetDevice.iPhoneOnly;
                 PlayerSettings.defaultInterfaceOrientation = UIOrientation.AutoRotation;
                 PlayerSettings.allowedAutorotateToLandscapeLeft = true;
                 PlayerSettings.allowedAutorotateToLandscapeRight = true;
@@ -85,6 +86,8 @@ namespace NeonGateway.EditorTools
                     so.ApplyModifiedPropertiesWithoutUndo();
                 }
 
+                SetIcon();
+                DisableEngineDiagnostics();
                 MakeMaterials();
                 MakeScene();
                 AssetDatabase.SaveAssets();
@@ -95,6 +98,52 @@ namespace NeonGateway.EditorTools
                 Debug.LogError("[NG Setup] FAILED " + e);
                 if (Application.isBatchMode) EditorApplication.Exit(1);
             }
+        }
+
+        /// <summary>
+        /// The original Neon Getaway icon (Assets/Art/AppIcon.png, 1024 px, no alpha) for every iOS
+        /// icon slot, including the 1024 px App Store icon (Unity's default icon is not allowed).
+        /// </summary>
+        static void SetIcon()
+        {
+            const string path = "Assets/Art/AppIcon.png";
+            if (AssetImporter.GetAtPath(path) is TextureImporter imp)
+            {
+                bool dirty = imp.npotScale != TextureImporterNPOTScale.None || imp.mipmapEnabled || imp.textureCompression != TextureImporterCompression.Uncompressed || imp.alphaSource != TextureImporterAlphaSource.None;
+                imp.npotScale = TextureImporterNPOTScale.None;
+                imp.mipmapEnabled = false;
+                imp.textureCompression = TextureImporterCompression.Uncompressed;
+                imp.alphaSource = TextureImporterAlphaSource.None;
+                if (dirty) imp.SaveAndReimport();
+            }
+            var tex = AssetDatabase.LoadAssetAtPath<Texture2D>(path);
+            if (tex == null) throw new Exception("App icon missing: " + path);
+            PlayerSettings.SetIcons(NamedBuildTarget.Unknown, new[] { tex }, IconKind.Any);
+            int slots = 0;
+            foreach (var kind in PlayerSettings.GetSupportedIconKinds(NamedBuildTarget.iOS))
+            {
+                var icons = PlayerSettings.GetPlatformIcons(NamedBuildTarget.iOS, kind);
+                foreach (var icon in icons) { icon.SetTexture(tex); slots++; }
+                PlayerSettings.SetPlatformIcons(NamedBuildTarget.iOS, kind, icons);
+            }
+            Debug.Log($"[NG Setup] icon set in {slots} iOS slots");
+        }
+
+        /// <summary>
+        /// No data leaves the device: switch off Unity's engine diagnostics (crash/engine reports to
+        /// Unity). Analytics, Ads, IAP, cloud diagnostics and performance reporting are already off.
+        /// </summary>
+        static void DisableEngineDiagnostics()
+        {
+            var assets = AssetDatabase.LoadAllAssetsAtPath("ProjectSettings/UnityConnectSettings.asset");
+            if (assets == null || assets.Length == 0) return;
+            var so = new SerializedObject(assets[0]);
+            foreach (var name in new[] { "InsightsSettings.m_EngineDiagnosticsEnabled", "InsightsSettings.m_Enabled", "CrashReportingSettings.m_EnableCloudDiagnosticsReporting", "UnityAnalyticsSettings.m_Enabled", "UnityAdsSettings.m_Enabled", "UnityPurchasingSettings.m_Enabled", "PerformanceReportingSettings.m_Enabled" })
+            {
+                var p = so.FindProperty(name);
+                if (p != null) p.boolValue = false;
+            }
+            so.ApplyModifiedPropertiesWithoutUndo();
         }
 
         static void Set(SerializedObject so, string name, object value)
@@ -231,6 +280,14 @@ namespace NeonGateway.EditorTools
                 var at = cam.position + cam.forward * 6f;
                 cam.SetPositionAndRotation(at - cam.forward * 9f + Vector3.up * 7f, Quaternion.LookRotation(at - (at - cam.forward * 9f + Vector3.up * 7f)));
                 File.WriteAllBytes("Logs/shots/play_walk_high.png", Shots.Grab(game.Camera.Cam));
+                // A knockout must not leave the game stuck: the player wakes at the safehouse.
+                game.City.SetHealth(0);
+                for (int i = 0; i < 10; i++) game.Tick(dt);
+                bool paused = game.Recovering > 0;
+                for (int i = 0; i < 200; i++) game.Tick(dt);
+                bool back = game.Recovering <= 0 && game.City.Health >= NeonCore.City.MaxHealth && game.City.IsOnFoot;
+                Debug.Log($"[NG Smoke] knockout paused={paused} recovered={back}");
+                if (!paused || !back) throw new Exception("knockout recovery failed");
                 Debug.Log("[NG Smoke] OK");
             }
             catch (Exception e)

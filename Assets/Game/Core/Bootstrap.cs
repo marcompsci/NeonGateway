@@ -60,12 +60,22 @@ namespace NeonGateway
             sky.SetHour(hour);
         }
 
+        /// <summary>Seconds left on the "Busted" / "Knocked out" pause before the player is put back.</summary>
+        public float Recovering { get; private set; }
+
         public void Tick(float dt)
         {
             ReadKeyboard();
-            accumulator += dt;
+            if (Recovering > 0)
+            {
+                // The street keeps still for a beat, then the player wakes up outside the safehouse.
+                Recovering -= dt;
+                if (Recovering <= 0) Recover();
+                accumulator = 0;
+            }
+            else accumulator += dt;
             int steps = 0;
-            while (accumulator >= VehicleDynamics.FixedStep && steps < 6)
+            while (accumulator >= VehicleDynamics.FixedStep && steps < 6 && Recovering <= 0)
             {
                 Step();
                 accumulator -= VehicleDynamics.FixedStep;
@@ -127,6 +137,23 @@ namespace NeonGateway
             if (actions.Strike != null) punchTimer = 0.35f;
             var events = City.Step(input, actions, VehicleDynamics.FixedStep);
             Hud.Events(events);
+            foreach (var e in events)
+            {
+                if (e.Kind == CityEventKind.Busted) { Hud.Toast("BUSTED"); Recovering = 2.5f; break; }
+                if (e.Kind == CityEventKind.KnockedOut) { Hud.Toast("KNOCKED OUT"); Recovering = 2.5f; break; }
+            }
+        }
+
+        /// <summary>
+        /// Back on your feet outside the safehouse with full health and no heat. Without this a bust or
+        /// a knockout left the street frozen (the sim stops stepping while busted) with no way out.
+        /// </summary>
+        void Recover()
+        {
+            Recovering = 0;
+            City.Respawn(GameCoreSpawns.SafehouseRoad);
+            Camera.Snap();
+            Hud.Toast("Back at the safehouse");
         }
 
         public static string ModelFor(VehicleID id)

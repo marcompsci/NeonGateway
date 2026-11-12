@@ -1,0 +1,55 @@
+# Neon Getaway: TestFlight release checklist
+
+Run this before every TestFlight upload. A failing or skipped step never counts as done.
+
+## A. Automated (on the Mac)
+
+1. Close the project in the Unity Editor. Make sure `Tools/unity_check_watch.command` is running in Terminal.
+2. Full check: `touch Logs/check_request`, then wait for `DONE.` in `Logs/check/SUMMARY.txt`:
+   - 0 compile errors
+   - EditMode tests: `failed="0"` (the 129 NeonCore tests)
+   - renders OK
+   - smoke test `OK`, including `knockout ... recovered=True`
+3. Build, archive and gate without installing:
+   `touch Logs/ios_noinstall Logs/ios_archive Logs/ios_request Logs/check_request`
+   and wait for `DONE.` in `Logs/ios/SUMMARY.txt`.
+4. Read `Logs/ios/gate.txt` (or run `bash Tools/release_gate.sh`). It must end with `GATE: CONDITIONAL`.
+   - Any `FAIL` or `NOT RUN` line means stop and fix it.
+   - Each `MANUAL` line goes to section B.
+
+What the gate checks:
+- test results and that the check is newer than the source
+- export compliance key and no ATS exceptions
+- permission strings
+- version and build number (higher than `Tools/last_uploaded_build.txt`)
+- orientations
+- app and Unity privacy manifests, including the UserDefaults reason
+- iPhone-only device family
+- 1024 px icon with no alpha
+- signing type and a Release archive
+- scans: secrets, key or profile files in the project, networking code, brand names, Unity data services switched off
+
+## B. Manual (Omari)
+
+- [ ] Fresh install on an iPhone (delete the app first):
+  - cold start
+  - drive, brake, drift
+  - get out, walk, run, punch
+  - get busted (pick up stars, stop next to a patrol)
+  - get knocked out
+  - switch to another app and back
+  - lock and unlock the phone
+- [ ] No Unity logo anywhere: the home-screen icon is the Neon Getaway sunset.
+- [ ] Signing for upload: App Store distribution (needs your OK before the project's signing changes).
+- [ ] App Store Connect → Agreements: the Free/Paid apps agreement is active (external testing needs it).
+- [ ] App Store Connect → App Privacy: "Data Not Collected" (matches this build); privacy policy URL loads.
+- [ ] Age rating questionnaire answered as in `app-review-notes.md`.
+- [ ] TestFlight → Test Information: Beta App Description, feedback email, What to Test updated for this build.
+- [ ] After upload: write the build number into `Tools/last_uploaded_build.txt` and commit.
+
+## C. Upload (only with Omari's explicit OK each time)
+
+1. Archive: `Builds/NeonGetaway.xcarchive` (step A3).
+2. Distribute with Xcode Organizer → App Store Connect → Upload. Or use `xcodebuild -exportArchive` with an App Store export options plist and the App Store Connect API key kept outside the project.
+3. Wait for processing (5–30 min). Answer export compliance only if asked (it shouldn't be: the key is in the build).
+4. Internal group gets it automatically. For external, follow `external-tester-guide.md`.
