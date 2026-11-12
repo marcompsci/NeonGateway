@@ -1,0 +1,97 @@
+using System.Collections.Generic;
+using UnityEngine;
+
+namespace NeonGateway
+{
+    /// <summary>
+    /// Every material in the game is a clone of one of the base materials NGBuild.Setup saves in
+    /// Resources/Materials (so their shader variants are always in the build). Cached by key.
+    /// </summary>
+    public static class Mats
+    {
+        static readonly Dictionary<string, Material> cache = new Dictionary<string, Material>();
+        static Material baseLit, baseEmissive, baseTransparent, baseMapped, baseUnlit;
+
+        static Material Base(ref Material slot, string name)
+        {
+            if (slot != null) return slot;
+            slot = Resources.Load<Material>("Materials/" + name);
+            if (slot == null)
+            {
+                // Editor before Setup ran: fall back to the shader directly.
+                var sh = Shader.Find(name == "NGUnlit" ? "Universal Render Pipeline/Unlit" : "Universal Render Pipeline/Lit");
+                slot = new Material(sh);
+                if (name == "NGLitEmissive" || name == "NGLitMapped") slot.EnableKeyword("_EMISSION");
+            }
+            return slot;
+        }
+
+        public static Material Lit(string key, Color color, float smooth = 0.5f, float metal = 0f)
+        {
+            if (cache.TryGetValue(key, out var m)) return m;
+            m = new Material(Base(ref baseLit, "NGLit")) { name = key };
+            m.SetColor("_BaseColor", color);
+            m.SetFloat("_Smoothness", smooth);
+            m.SetFloat("_Metallic", metal);
+            cache[key] = m;
+            return m;
+        }
+
+        public static Material Glow(string key, Color color, Color emission, float smooth = 0.6f)
+        {
+            if (cache.TryGetValue(key, out var m)) return m;
+            m = new Material(Base(ref baseEmissive, "NGLitEmissive")) { name = key };
+            m.SetColor("_BaseColor", color);
+            m.SetColor("_EmissionColor", emission);
+            m.SetFloat("_Smoothness", smooth);
+            m.EnableKeyword("_EMISSION");
+            cache[key] = m;
+            return m;
+        }
+
+        public static Material Clear(string key, Color color, float smooth = 0.95f, float metal = 0f)
+        {
+            if (cache.TryGetValue(key, out var m)) return m;
+            m = new Material(Base(ref baseTransparent, "NGLitTransparent")) { name = key };
+            m.SetColor("_BaseColor", color);
+            m.SetFloat("_Smoothness", smooth);
+            m.SetFloat("_Metallic", metal);
+            cache[key] = m;
+            return m;
+        }
+
+        /// <summary>Albedo + emission maps (building facades with lit windows).</summary>
+        public static Material Mapped(string key, Texture2D albedo, Texture2D emission, Color emissionTint, float smooth = 0.4f)
+        {
+            if (cache.TryGetValue(key, out var m)) return m;
+            m = new Material(Base(ref baseMapped, "NGLitMapped")) { name = key };
+            m.SetTexture("_BaseMap", albedo);
+            m.SetColor("_BaseColor", Color.white);
+            m.SetTexture("_EmissionMap", emission);
+            m.SetColor("_EmissionColor", emissionTint);
+            m.SetFloat("_Smoothness", smooth);
+            m.EnableKeyword("_EMISSION");
+            cache[key] = m;
+            return m;
+        }
+
+        public static Material Flat(string key, Color color)
+        {
+            if (cache.TryGetValue(key, out var m)) return m;
+            m = new Material(Base(ref baseUnlit, "NGUnlit")) { name = key };
+            m.SetColor("_BaseColor", color);
+            cache[key] = m;
+            return m;
+        }
+
+        /// <summary>A per-instance paint (cars have their own colours, so not cached by colour alone).</summary>
+        public static Material Paint(Color color, float smooth = 0.72f, float metal = 0.06f)
+        {
+            var m = new Material(Base(ref baseLit, "NGLit")) { name = "paint" };
+            m.SetColor("_BaseColor", color);
+            m.SetFloat("_Smoothness", smooth);
+            m.SetFloat("_Metallic", metal);
+            return m;
+        }
+    }
+}

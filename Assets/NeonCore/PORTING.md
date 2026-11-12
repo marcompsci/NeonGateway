@@ -1,0 +1,126 @@
+# NeonCore: porting notes (Swift GameCore → C#)
+
+Source: `NeonGetaway/Packages/GameCore/Sources/GameCore` (Swift). Target: `Assets/NeonCore` (C# 9, namespace
+`NeonCore`, asmdef with `noEngineReferences`). Tests: `Assets/NeonCore/Tests`, run in the cloud with
+`cd CoreTests && dotnet run -c Release` (optional first argument filters tests by name) and in Unity by
+`Assets/Editor/Tests/NeonCoreSuite.cs`.
+
+## What's ported (street simulation)
+
+| Swift | C# |
+|---|---|
+| Models/Vec2, Random, District, Vehicle, Heat, Weapons | `Models/*.cs` |
+| Systems/VehicleDynamics, Collision, OnFoot, StickControl, Autopilot, Patrol, Pursuit, Officers, Crowd, Traffic, Fists, City, DayClock | `Systems/*.cs` (`City` is a `partial` class across City.cs, Officers.cs, Traffic.cs, Fists.cs; its value types are in CityTypes.cs) |
+| Content/PortAuroraDocks, CityContent, CarLineup (catalogue + rims data) | `Content/*.cs` |
+| Models/TestLot | in `Systems/Collision.cs` (collision tests use it) |
+
+Determinism was checked against Swift 6.0.3: three seeded city runs (on foot with traffic; driving hot,
+wrecking, getting out and shooting; an officer standoff with punches) produce identical traces (positions,
+heat, patrols, crowd, traffic, officers, events) to 6 decimal places.
+
+## Conventions used (keep following these)
+
+- Value-only Swift structs → C# structs (`Vec2`, `Rect`, `TileCoord`, `VehicleState`, `VehicleInput`,
+  `VehicleSpec`, `HeatState`, `Pedestrian`, `Officer`, `WeaponPickup`, `SpawnPoint`, `SkateSession`, ...).
+  Swift structs holding collections → `sealed class` with a deep `Clone()` (`City`, `Crowd`, `Pursuit`,
+  `Patrol`, `Autopilot`, `TrafficCar`, `Inventory`, `GunBuild`, `CarWear`, `PaintDesign`). `CityVehicle` is a
+  class because it can hold a `PaintDesign`. `District` is an immutable class and is shared, never cloned.
+- Swift enums with payloads → `readonly struct` with a `Kind` enum, static factories and value equality:
+  `CityEvent`, `PursuitEvent`, `HeatEvent`, `PlayerMode`, `Standoff`.
+- Plain Swift enums → C# enums; their computed properties and static members live in a
+  `<Enum>Extensions` static class: `tile.IsSolid()`, `id.Spec()`, `w.RawValue()`,
+  `VehicleIDExtensions.Drivable`, `TimeOfDayExtensions.At(hour)`, `WeatherExtensions.Roll(seed)`,
+  `AimAssist.Standard.ConeMultiplier()`, `XExtensions.AllCases`.
+- `inout` → `ref` (`SplitMix64` is a struct passed by `ref`; `Pursuit.Step(ref player, ...)`,
+  `Collision.Separate(ref a, ref b, r)`, `FootDynamics.Step(..., ref stamina, speedScale)`).
+  C# needs optional parameters last, so `PatrolBrain.Step(patrol, player, heatStars, district, ref rng, dt,
+  playerOnFoot = false)` and `Pursuit.Step(ref player, dt, onFoot = false)`.
+- Mutable struct fields that get mutated in place (`Patrol.Car`, `City.Foot`, `Pursuit.Heat`,
+  `CityVehicle.State`, `Patrol.Driver`, `TrafficCar.Driver`, `Autopilot.Driver`, `City.Skate`) are
+  **fields, not properties**, so `city.Foot.Heading = x` and `patrol.Driver.Steer(...)` work.
+- Structs in a `List<T>` (crowd people, officers, pickups, reports) are changed copy-modify-write:
+  `var p = crowd.People[i]; p.Mode = ...; crowd.People[i] = p;`.
+- Swift `remainder` = `Math.IEEERemainder`; `truncatingRemainder` = `%`; `.rounded()` =
+  `Math.Round(x, MidpointRounding.AwayFromZero)`; `.rounded(.down/.up)` = `Math.Floor/Ceiling`;
+  `Int(x)` = `(int)x`. SplitMix64 uses `unchecked` ulong maths. Swift `min(by:)` picks the first minimum;
+  the ports keep strict `<` so ties resolve the same way.
+- Where Swift iterated a snapshot while mutating (e.g. `for (k, person) in crowd.people.enumerated()` in
+  `City.drive`, `for patrol in pursuit.patrols` in the officer code), the C# iterates a `ToList()` copy.
+
+## Renamed or reshaped API (C# can't express the Swift shape)
+
+- `District`: `roadTiles(near:radius:)` → `RoadTilesNear`; `tile(at:)` → `Tile(Vec2)`; `coord(at:)` →
+  `Coord(Vec2)`; `rect(of:)` → `RectOf(TileCoord)`; `rect(cols:_:rows:_:)` → `RectOf(c0, c1, r0, r1)`;
+  `center(of:)` → `Center(TileCoord)`; `neighborhood(at:)` → `NeighborhoodName(Vec2)` (a member can't share
+  the `Neighborhood` type name). `TileKind` raw characters: `TileKindExtensions.Char()` / `FromChar()`.
+- `VehicleState()`: C#'s parameterless struct constructor gives heading 0, not π/2. Use
+  `VehicleState.Default` or `new VehicleState(position, ...)` (heading defaults to π/2 there).
+- `Autopilot(...)` (failable init) → `Autopilot.Create(...)`, which returns null when there's no route.
+- `Pedestrian.Mode` (nested enum) → `PedestrianMode`; `Crowd.Door.door` → `Crowd.Door.DoorPoint`;
+  `Crowd.insideSeconds` (8...20) → `InsideSecondsMin/Max`.
+- `GunPart.Slot` → `GunSlot`. `Inventory.ammo(for:)`/`spec(for:)`/`build(for:)`/`ammoCap(for:)` →
+  `AmmoFor`/`SpecFor`/`BuildFor`/`AmmoCap` (the `Ammo` dictionary keeps the name). Keys stay the Swift raw
+  strings (`"pistol"`), via `WeaponID.RawValue()`, so saves can match later.
+- `City(...)`: `parked`/`pickups` default to the docks lists when null; `dealer` null = docks dealer, pass
+  `City.NoDealer` for Swift's explicit `nil`. The passed `Inventory` is cloned (Swift copied the value).
+  `strike(_:)` → `StrikeWith(...)`; `zone(ofKind:)` → `ZoneOfKind(...)`; `walk` for officers → `WalkOfficer`.
+- `DayClock(light:)` → `DayClock.ForLight(light)`. `SkateSession.air` tuple → `AirTrick` + `AirLeft`.
+- `CityEvent` payloads: `Amount` (impact), `Id` (vehicle index / pedestrian, patrol or officer id), `Flag`
+  (stolen / hit), `Weapon`, `Count` (ammo / damage / points), `Trace` (shot tracers), `Text` (player or drop
+  id), `Trick`, `Strike`; plus named views `Vehicle`, `Stolen`, `Hit`, `Ammo`, `Damage`, `Points`, `PlayerId`.
+- `CarEntry` is a struct, so `CarLineup.Entry(id)` returns `CarEntry?`.
+
+## Deliberately stubbed or left out (minimal pieces only, same names and maths)
+
+- **Buildings** (`Support/Buildings.cs`): only the street side of the 11 Port Aurora Docks buildings
+  (doorstep, footprint, exit point, `DoorSide`, `DoorPoint`) so the crowd walks in and out of the same
+  doors as Swift. Not ported: `InteriorID`, rooms, services, owned businesses (`PropertyID`), and the five
+  Solara State shops (they need the Solara map). `Buildings.AllIn(district)` is therefore empty for any
+  district other than the docks.
+- **Progress / economy** (`Support/Progress.cs`): `UpgradeLevels`, `UpgradeTrack`, `UpgradeShop.Spec` /
+  `Level` / costs; `SkillLevels`, `Skills` thresholds and multipliers, `RunStats`; `AimAssist`;
+  `Armor.Full/Price`. Not ported: `PlayerProgress`, buying (`UpgradeShop.buy/check`, `Armor.buy`, gun
+  store), `Skills.award`, `CareerStats`, `GameSettings`.
+- **Garage** (`Support/Garage.cs`): `PaintDesign` (grid, `Cell`, `Sample`, `IsValid`; no templates,
+  boldness, market), `CarPart` (raw values only), `CarWear` (`Add`, `Dirt`, `Fix`, `Apply`). Not ported:
+  `Mechanic` quotes and shop tips.
+- **Live play** (`Support/LivePlay.cs`): `NetDrop`, `PvP` constants, `Health`, `Plausible`. Not ported:
+  `NetMessage`, codecs, `RemoteTrack`, `PvP.isOnStreet`, `DropArbiter`.
+- **Missions** (`Support/Spawns.cs`): `SpawnPoint`, `MissionAlarm`, `GameCoreSpawns.SafehouseRoad`.
+  Not ported: `MissionDef`, `Objective`, `MissionRunner`, `MissionDef.all`.
+- **CarLineup**: catalogue, brands, styles, tiers, rim styles/colours, `RimSetup`. Not ported:
+  `check`/`acquire`/`unclaimedLegends`, `RimShop` (need `PlayerProgress`).
+- **Skateboarding**: `SkateSession` fully, except `record(_:progress:)`.
+- **Inventory** save decoding (Swift `init(from:)`) is not ported; there's no save codec yet.
+- **SolaraState** (the big state map) is not ported; the large-map code paths (`District.IsLarge`,
+  bucketed lookups, stray traffic/walkers) are ported but only exercised by the docks' small-map path.
+
+## Tests
+
+Ported (as `NeonCore.Tests.*`): VehicleDynamicsTests, CollisionTests, ControlFeelTests, HeatSystemTests,
+PursuitTests, CityTests, OfficersTests, TrafficTests, FistsTests, the district/map parts of
+ContentValidationTests, DayClockTests (clock part), CarLineupTests (catalogue part), plus port-only checks
+(`PortingTests`, `CityTests.TestCloneIsADeepCopy`, two autopilot/route checks in ContentValidationTests).
+
+Skipped or adapted because they need missions or progress:
+- CityTests `testStreetFlyersStartsOnFootAndIsRunnable` (MissionDef) — skipped.
+- ContentValidationTests mission tests (`testEveryMissionStarts...`, `testSpawnIsClearOfWalls`,
+  `testEveryTimedJobIsBeatable...`, `testJobsAreDistinct`) — skipped; `testNeighborhoodNames` and
+  `testEscapeStartsInsideTheCustomsYard` inline the mission start tiles (16, 45) and (21, 41).
+- PursuitTests `testAHotEscapeCantBeWonQuickly` inlines `tideLineRun.startingHeat = 35`.
+- DayClockTests' `GraphicsQualityTests` (settings/JSON) and the buying tests in CarLineupTests — skipped.
+
+## Known differences from Swift
+
+- None in behaviour found. Iteration over Swift `Dictionary`/`Set` (random order in Swift) is in insertion
+  order in C#; every such place is order-independent (`City.ZoneOfKind` returns the first match, which in
+  Swift was arbitrary but zones of one kind don't overlap on the docks).
+- Floating-point results match Swift on the same machine (same libm). Across devices (IL2CPP on iOS vs
+  Swift on iOS) the last bits of `sin`/`cos`/`atan2`/`pow` could differ, so don't rely on cross-platform
+  lockstep.
+
+## Deliberate changes from the Swift original
+- Human speeds are real-world for the 3D game (12.8 points = 1 m): player jog 92 (7.2 m/s), sprint
+  128 (10 m/s), crowd stroll 18 (1.4 m/s), flee 60, officers on foot 84, cruiser cap behind a
+  runner 112. The top-down original used 235 / 340 / 48 / 130 / 150 / 300, which looks like
+  gliding in third person. Tests that walked for a fixed time were rescaled to match.

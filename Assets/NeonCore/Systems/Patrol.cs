@@ -1,0 +1,225 @@
+using System;
+using System.Collections.Generic;
+
+namespace NeonCore
+{
+    public enum PatrolMode
+    {
+        /// <summary>Driving between random road tiles at a relaxed speed.</summary>
+        Cruise,
+        /// <summary>Has the player in sight (or just lost them) and is driving at them flat out.</summary>
+        Chase,
+        /// <summary>Lost the player; driving to where they were last seen, then giving up.</summary>
+        Search,
+    }
+
+    /// <summary>One Harbor Patrol cruiser.</summary>
+    public sealed class Patrol
+    {
+        public readonly int Id;
+        public VehicleState Car;
+        public PatrolMode Mode = PatrolMode.Cruise;
+        public Vec2? LastSeen;
+        /// <summary>Seconds since the player was last in sight (chase) or since the search began (search).</summary>
+        public double ModeTime;
+        /// <summary>Shots a cruiser can take before it's disabled.</summary>
+        public int Health = MaxHealth;
+        public const int MaxHealth = 6;
+        /// <summary>Pulled over with the officers out on foot.</summary>
+        public bool Parked;
+        internal Autopilot Pilot;
+        internal Driver Driver = new Driver(null);
+        internal double ReplanTime;
+
+        public Patrol(int id, VehicleState car)
+        {
+            Id = id;
+            Car = car;
+        }
+
+        public Patrol Clone() => new Patrol(Id, Car)
+        {
+            Mode = Mode, LastSeen = LastSeen, ModeTime = ModeTime, Health = Health, Parked = Parked,
+            Pilot = Pilot?.Clone(), Driver = Driver, ReplanTime = ReplanTime,
+        };
+    }
+
+    public static class PatrolBrain
+    {
+        public static readonly VehicleSpec Spec = VehicleSpec.HarborPatrol;
+        /// <summary>How far ahead a patrol can see, and its field of view either side of the nose.</summary>
+        public const double VisionRange = 440.0;
+        public const double VisionHalfAngle = Math.PI / 4;
+        /// <summary>Anything this close is noticed whichever way the patrol faces.</summary>
+        public const double NearRange = 150.0;
+        /// <summary>A chase becomes a search after this long out of sight.</summary>
+        public const double ChaseMemory = 1.5;
+        /// <summary>A search gives up after this long.</summary>
+        public const double SearchTime = 6.0;
+        /// <summary>A chasing patrol this close to a slow player stops to box them in.</summary>
+        public const double BoxInDistance = 70.0;
+        /// <summary>Top speed of a cruiser chasing someone on foot: between a run and a sprint.</summary>
+        public const double FootChaseSpeed = 112.0;   // between the player's jog and sprint
+        /// <summary>Cruising speed cap, points/s.</summary>
+        public const double CruiseSpeed = 230.0;
+
+        /// <summary>Clear line of sight between two points (no solid tile in the way).</summary>
+        public static bool LineOfSight(Vec2 a, Vec2 b, District district)
+        {
+            var delta = b - a;
+            double length = delta.Length;
+            int steps = Math.Max(1, (int)(length / 24));
+            for (int i = 1; i < steps; i++)
+            {
+                var p = a + delta * ((double)i / steps);
+                if (district.Tile(p).IsSolid()) return false;
+            }
+            return true;
+        }
+
+        public static bool CanSee(VehicleState patrol, Vec2 target, District district)
+        {
+            var delta = target - patrol.Position;
+            double distance = delta.Length;
+            if (!(distance <= VisionRange)) return false;
+            if (distance > NearRange)
+            {
+                double angle = Math.IEEERemainder(Math.Atan2(delta.Y, delta.X) - patrol.Heading, 2 * Math.PI);
+                if (!(Math.Abs(angle) <= VisionHalfAngle)) return false;
+            }
+            return LineOfSight(patrol.Position, target, district);
+        }
+
+        /// <summary>Picks a random road tile at least `minDistance` from `away`.</summary>
+        public static Vec2? RandomRoadPoint(District district, Vec2 away, double minDistance, ref SplitMix64 rng)
+        {
+            // On a big map, only roads around the player.
+            IReadOnlyList<TileCoord> roads = district.IsLarge
+                ? district.RoadTilesNear(away, minDistance + 900)
+                : district.RoadTiles;
+            if (roads.Count == 0) return null;
+            for (int n = 0; n < 30; n++)
+            {
+                var c = roads[(int)(rng.Next() % (ulong)roads.Count)];
+                var p = district.Center(c);
+                if ((p - away).Length >= minDistance) return p;
+            }
+            return null;
+        }
+
+        /// <summary>Advances one patrol by `dt`. Returns whether it saw the player this step.</summary>
+        public static bool Step(Patrol patrol, VehicleState player, int heatStars, District district,
+                                ref SplitMix64 rng, double dt, bool playerOnFoot = false)
+        {
+            bool sees = CanSee(patrol.Car, player.Position, district);
+            if (sees) patrol.LastSeen = player.Position;
+
+            // Mode changes.
+            switch (patrol.Mode)
+            {
+                case PatrolMode.Cruise:
+                case PatrolMode.Search:
+                    if (sees && heatStars > 0)
+                    {
+                        patrol.Mode = PatrolMode.Chase;
+                        patrol.ModeTime = 0;
+                        patrol.Pilot = null;
+                    }
+                    break;
+                case PatrolMode.Chase:
+                    if (heatStars == 0)
+                    {
+                        patrol.Mode = PatrolMode.Cruise;
+                        patrol.Pilot = null;
+                    }
+                    else if (sees)
+                    {
+                        patrol.ModeTime = 0;
+                    }
+                    break;
+            }
+            // A search only counts down once the patrol reaches the spot where it lost the player.
+            bool atLastSeen = patrol.LastSeen is Vec2 ls ? (ls - patrol.Car.Position).Length < 250 : true;
+            if (patrol.Mode != PatrolMode.Search || atLastSeen) patrol.ModeTime += dt;
+            if (patrol.Mode == PatrolMode.Chase && patrol.ModeTime > ChaseMemory)
+            {
+                patrol.Mode = PatrolMode.Search;
+                patrol.ModeTime = 0;
+                patrol.Pilot = null;
+            }
+            if (patrol.Mode == PatrolMode.Search && patrol.ModeTime > SearchTime)
+            {
+                patrol.Mode = PatrolMode.Cruise;
+                patrol.Pilot = null;
+            }
+
+            // Driving.
+            var input = VehicleInput.Idle;
+            patrol.ReplanTime -= dt;
+            if (patrol.Parked)
+            {
+                // Officers are out: roll to a stop and wait.
+                input = patrol.Car.ForwardSpeed > 5 ? new VehicleInput(brake: 1) : VehicleInput.Idle;
+                patrol.Car = VehicleDynamics.Step(patrol.Car, input, Spec, dt);
+                if (patrol.Car.Speed < 8) patrol.Car.Velocity = Vec2.Zero;
+                return sees;
+            }
+            switch (patrol.Mode)
+            {
+                case PatrolMode.Chase:
+                    if (sees && LineOfSight(patrol.Car.Position, player.Position, district))
+                    {
+                        if ((player.Position - patrol.Car.Position).Length < BoxInDistance && player.Speed < 120)
+                        {
+                            // Right on top of a slow player: pull up and box them in rather than ram.
+                            input = patrol.Car.ForwardSpeed > 15 ? new VehicleInput(brake: 1) : VehicleInput.Idle;
+                        }
+                        else
+                        {
+                            double gap = (player.Position - patrol.Car.Position).Length;
+                            if (playerOnFoot)
+                                // A runner: creep after them rather than flooring it down a pavement.
+                                patrol.Driver.SpeedCap = Math.Min(FootChaseSpeed, Math.Max(70, gap * 1.3));
+                            else
+                                patrol.Driver.SpeedCap = player.Speed < 150 ? Math.Max(90, gap * 1.6) : (double?)null;
+                            var lead = player.Position + player.Velocity * 0.35;
+                            input = patrol.Driver.Steer(lead, patrol.Car, dt);
+                        }
+                    }
+                    else
+                    {
+                        input = Follow(patrol, patrol.LastSeen ?? player.Position, district, null, 0.6, dt);
+                    }
+                    break;
+                case PatrolMode.Search:
+                    input = Follow(patrol, patrol.LastSeen ?? patrol.Car.Position, district, null, 999, dt);
+                    break;
+                case PatrolMode.Cruise:
+                    if (patrol.Pilot == null || patrol.Pilot.IsFinished)
+                    {
+                        var target = RandomRoadPoint(district, patrol.Car.Position, 600, ref rng);
+                        patrol.Pilot = target is Vec2 t
+                            ? Autopilot.Create(district, patrol.Car.Position, t, CruiseSpeed)
+                            : null;
+                    }
+                    input = patrol.Pilot?.Input(patrol.Car, dt) ?? VehicleInput.Idle;
+                    break;
+            }
+
+            patrol.Car = VehicleDynamics.Step(patrol.Car, input, Spec, dt);
+            patrol.Car = Collision.Resolve(patrol.Car, Spec.Radius, district.Solids(patrol.Car.Position, Spec.Radius)).State;
+            return sees;
+        }
+
+        static VehicleInput Follow(Patrol patrol, Vec2 target, District district, double? cap, double replanEvery,
+                                   double dt)
+        {
+            if (patrol.Pilot == null || patrol.ReplanTime <= 0)
+            {
+                patrol.Pilot = Autopilot.Create(district, patrol.Car.Position, target, cap);
+                patrol.ReplanTime = replanEvery;
+            }
+            return patrol.Pilot?.Input(patrol.Car, dt) ?? VehicleInput.Idle;
+        }
+    }
+}
