@@ -50,8 +50,6 @@ else
     grep -q "CA92.1" "$X/PrivacyInfo.xcprivacy" && PASS "UserDefaults required-reason declared (CA92.1)" || FAIL "UserDefaults reason missing"
   else FAIL "app privacy manifest not in the exported project"; fi
   [ -f "$X/UnityFramework/PrivacyInfo.xcprivacy" ] && PASS "UnityFramework privacy manifest present" || FAIL "UnityFramework privacy manifest missing"
-  fam=$(grep -oE "TARGETED_DEVICE_FAMILY = [^;]+" "$X/Unity-iPhone.xcodeproj/project.pbxproj" | sort -u | tr '\n' ' ')
-  [[ "$fam" == "TARGETED_DEVICE_FAMILY = 1 " ]] && PASS "iPhone only (matches the App Store Connect record)" || FAIL "device family: $fam"
   ICON_DIR="$X/Unity-iPhone/Images.xcassets/AppIcon.appiconset"
   big=$(ls "$ICON_DIR" 2>/dev/null | grep -E "1024" | head -1)
   if [ -z "$big" ]; then FAIL "no 1024 px App Store icon in $ICON_DIR"
@@ -65,14 +63,25 @@ else
     || MANUAL "signing is the development profile (Neon Getaway Dev): uploading needs App Store distribution signing (Omari to approve)"
 fi
 A=Builds/NeonGetaway.xcarchive
-if [ -d "$A" ]; then PASS "Release archive exists ($A, $(date -r "$A" '+%d %b %H:%M'))"
+APPP="$A/Products/Applications/NeonGetaway.app"
+if [ -d "$A" ]; then
+  if [ "$A" -ot "$PLIST" ]; then FAIL "Release archive is older than the last export: make a new one"
+  else PASS "Release archive exists ($A, $(date -r "$A" '+%d %b %H:%M'))"; fi
+  # Read what actually ships: the archived app's own Info.plist (the Xcode project's other targets don't matter).
+  info=$(/usr/bin/python3 -c "import plistlib,sys;p=plistlib.load(open(sys.argv[1],'rb'));print(p.get('UIDeviceFamily'),'|',p.get('CFBundleIcons',{}).get('CFBundlePrimaryIcon',{}).get('CFBundleIconName'),'|',p.get('DTSDKName'),'|',p.get('ITSAppUsesNonExemptEncryption'))" "$APPP/Info.plist" 2>/dev/null)
+  IFS='|' read -r fam iconname sdk enc <<<"$info"
+  [ "$(echo $fam)" = "[1]" ] && PASS "archived app is iPhone only (UIDeviceFamily [1], matches the App Store Connect record)" || FAIL "archived app device family: $fam"
+  [ "$(echo $iconname)" = "AppIcon" ] && PASS "archived app icon set in the asset catalog (CFBundleIconName AppIcon)" || FAIL "CFBundleIconName missing"
+  [ "$(echo $enc)" = "False" ] && PASS "archived app declares no non-exempt encryption" || FAIL "archived app encryption key: $enc"
+  [ -f "$APPP/PrivacyInfo.xcprivacy" ] && PASS "privacy manifest is inside the archived app" || FAIL "privacy manifest not in the archived app"
+  MANUAL "SDK used: $(echo $sdk). Check Apple's current minimum SDK for uploads"
 else NOTRUN "Release archive (touch Logs/ios_archive Logs/ios_request Logs/check_request to make one)"; fi
 
 # --- 3. Source scans ---------------------------------------------------------------------------
 SRC="Assets/Game Assets/NeonCore Assets/Plugins Assets/Editor Tools"
 sec=$(grep -rIlE "BEGIN (EC |RSA )?PRIVATE KEY|AuthKey_[A-Z0-9]{10}|sk_live_|AKIA[0-9A-Z]{16}|api[_-]?key *[:=] *\"[A-Za-z0-9]{20,}" $SRC 2>/dev/null | grep -v release_gate.sh)
 [ -z "$sec" ] && PASS "no secrets or private keys in the source" || FAIL "possible secrets: $sec"
-[ -z "$(find . -name '*.p8' -o -name '*.p12' -o -name '*.mobileprovision' 2>/dev/null | grep -v '^./Library' | head -1)" ] && PASS "no certificates, keys or profiles in the project folder" || FAIL "certificate/key/profile file inside the project"
+[ -z "$(find . \( -name '*.p8' -o -name '*.p12' -o -name '*.mobileprovision' \) 2>/dev/null | grep -vE '^./(Library|Builds)/' | head -1)" ] && PASS "no certificates, keys or profiles in the project folder (built apps under Builds/ carry their own embedded profile)" || FAIL "certificate/key/profile file inside the project"
 net=$(grep -rIlE "UnityWebRequest|\bWWW\(|HttpClient|TcpClient|Socket\(|NSURLSession|Application\.OpenURL" Assets/Game Assets/NeonCore Assets/Plugins 2>/dev/null)
 [ -z "$net" ] && PASS "no networking code (offline game, nothing sent anywhere)" || FAIL "networking code found, privacy answers and docs must change: $net"
 brand=$(grep -rIniE "ferrari|porsche|lamborghini|chevrolet|toyota|honda|ducati|yamaha|kawasaki|\bbmw\b|mercedes|nike|adidas|rockstar|\bgta\b|grand theft|vice city|los santos|liberty city" Assets/Game Assets/NeonCore Tools/vehicles Tools/people 2>/dev/null | grep -v release_gate.sh | head -3)
