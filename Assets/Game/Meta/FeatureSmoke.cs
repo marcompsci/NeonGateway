@@ -276,9 +276,11 @@ namespace NeonGateway
             Need(game.AnimTransitions == done + 1 && !game.AnimHoldsInput, $"entry didn't finish ({n} ticks)");
             Need(game.PlayerView.SitAmount > 0.9f, $"not seated after getting in (sit {game.PlayerView.SitAmount:0.00})");
             int inTicks = n;
+            bool canExit = game.City.CanExit;
+            float spd = (float)(game.City.CurrentVehicle?.State.Speed ?? -1);
             game.ScriptEnterExit();
             Ticks(game, 3, dt);
-            Need(game.City.IsOnFoot && game.AnimTransitionActive, "exit didn't start a transition");
+            Need(game.City.IsOnFoot && game.AnimTransitionActive, $"exit didn't start a transition (onFoot {game.City.IsOnFoot}, active {game.AnimTransitionActive}, canExit before {canExit}, speed {spd:0.0}, holds {game.AnimHoldsInput})");
             n = 0;
             while (game.AnimTransitionActive && n++ < 300) game.Tick(dt);
             Ticks(game, 10, dt);
