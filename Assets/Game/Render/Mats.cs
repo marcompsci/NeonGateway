@@ -84,6 +84,41 @@ namespace NeonGateway
             return m;
         }
 
+        static Material baseCity, baseWater;
+
+        static Material Custom(ref Material slot, string resource, string shader, string fallback)
+        {
+            if (slot != null) return slot;
+            slot = Resources.Load<Material>("Materials/" + resource);
+            if (slot == null)
+            {
+                // Before NGBuild.Setup saved the base material (or a build without it): the shader itself, else Lit.
+                var sh = Shader.Find(shader);
+                if (sh == null || !sh.isSupported) sh = Shader.Find(fallback);
+                slot = new Material(sh);
+            }
+            return slot;
+        }
+
+        /// <summary>The city atlas shader (NeonGetaway/City): walls, roofs, ground. Textures are set by CityAtlas.</summary>
+        public static Material City(string key)
+        {
+            if (cache.TryGetValue(key, out var m)) return m;
+            m = new Material(Custom(ref baseCity, "NGCity", "NeonGetaway/City", "Universal Render Pipeline/Lit")) { name = key };
+            cache[key] = m;
+            return m;
+        }
+
+        /// <summary>The bay and the ocean (NeonGetaway/Water).</summary>
+        public static Material WaterMat(string key)
+        {
+            if (cache.TryGetValue(key, out var m)) return m;
+            m = new Material(Custom(ref baseWater, "NGWater", "NeonGetaway/Water", "Universal Render Pipeline/Unlit")) { name = key };
+            if (!m.HasProperty("_Deep")) m.SetColor("_BaseColor", new Color(0.03f, 0.1f, 0.14f));
+            cache[key] = m;
+            return m;
+        }
+
         /// <summary>A cached material by key, or null (e.g. to make the city's roads wet).</summary>
         public static Material Find(string key) => cache.TryGetValue(key, out var m) ? m : null;
 

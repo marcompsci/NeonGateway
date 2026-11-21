@@ -10,6 +10,9 @@ namespace NeonGateway
     /// circle that turns with the camera, player arrow fixed in the middle) and the phone's Map app (north up,
     /// the whole district). Markers: the player arrow, job targets (gold diamonds, pinned to the rim when off the
     /// minimap), patrol cars (flashing red/blue dots) and the Safehouse. Update() allocates nothing.
+    /// Round 4: the tiles are coloured by what stands on them (hill houses, downtown, the boulevard's lots, parks,
+    /// sand, the expressway); the phone's map names the neighbourhoods; driving into a neighbourhood shows its name
+    /// across the top of the screen for a few seconds (the minimap does this, as it sees the player every frame).
     /// </summary>
     public sealed class MapView
     {
@@ -38,7 +41,7 @@ namespace NeonGateway
                 for (int col = 0; col < d.Cols; col++)
                 {
                     var kind = d.Tile(new TileCoord(col, row));
-                    var c = TileColour(kind);
+                    var c = TileColour(kind, d.Landuse(new TileCoord(col, row)));
                     // Texture y is up (north up): row 0 (north) is the top.
                     int y0 = (d.Rows - 1 - row) * PixelsPerTile;
                     for (int dy = 0; dy < PixelsPerTile; dy++)
@@ -64,8 +67,25 @@ namespace NeonGateway
             return n == TileKind.Road || n == TileKind.Sidewalk || n == TileKind.Alley || n == TileKind.Plaza;
         }
 
-        static Color32 TileColour(TileKind k)
+        static Color32 TileColour(TileKind k, char lu)
         {
+            switch (lu)
+            {
+                case 'Y': return new Color32(196, 172, 120, 255);          // sand
+                case 'H': return new Color32(118, 120, 62, 255);           // hill parks, the bluff
+                case 'Z': return new Color32(120, 96, 84, 255);            // the plaza
+                case 'K': case 'R': return new Color32(120, 96, 70, 255);  // boardwalk and piers
+                case 'P': case 'G': case 'W': return new Color32(74, 74, 92, 255);   // car parks and forecourts
+                case 's': return new Color32(64, 92, 58, 255);             // the expressway's verges
+                case 'v': case 'e': return new Color32(58, 38, 66, 255);   // the hill rows
+                case 'k': return new Color32(70, 42, 50, 255);             // Spanish courtyards
+                case 'T': case 'D': return new Color32(30, 26, 60, 255);   // downtown
+                case 'S': case 'N': case 'O': return new Color32(78, 40, 74, 255);   // the boulevard's lots
+                case 'w': return new Color32(220, 90, 160, 255);           // the wheel
+            }
+            if (k == TileKind.Fence && lu == 'm') return new Color32(64, 92, 58, 255);   // the median
+            if (k == TileKind.Highway) return new Color32(96, 92, 110, 255);
+            if (k == TileKind.Building && lu == 'm') return new Color32(72, 44, 52, 255);
             switch (k)
             {
                 case TileKind.Road: case TileKind.Highway: case TileKind.Bridge: return new Color32(62, 64, 88, 255);
@@ -78,6 +98,9 @@ namespace NeonGateway
                 case TileKind.Fence: return new Color32(150, 150, 160, 255);
                 case TileKind.Water: return new Color32(14, 34, 78, 255);
                 case TileKind.Grass: return new Color32(40, 80, 50, 255);
+                case TileKind.Sand: return new Color32(196, 172, 120, 255);
+                case TileKind.Rock: return new Color32(70, 62, 50, 255);
+                case TileKind.Landmark: return new Color32(220, 90, 160, 255);
                 default: return new Color32(20, 16, 34, 255);
             }
         }
@@ -173,7 +196,7 @@ namespace NeonGateway
             Ui.Stretch(sl.rectTransform);
             safehouse.gameObject.SetActive(false);
             // Homes the player owns (the Safehouse is always one): house markers.
-            for (int i = 0; i < 5; i++)
+            for (int i = 0; i < 8; i++)
             {
                 var h = Icons.Add(content, Icons.Kind.House, Ui.MarkerHome, rotating ? 26 : 30);
                 h.gameObject.AddComponent<Shadow>().effectColor = new Color(0, 0, 0, 0.7f);
@@ -205,6 +228,8 @@ namespace NeonGateway
             var ai = arrow.gameObject.AddComponent<Image>();
             ai.sprite = ArrowSprite; ai.color = Ui.Cream; ai.raycastTarget = false;
             arrow.gameObject.AddComponent<Shadow>().effectColor = new Color(0, 0, 0, 0.6f);
+            if (!rotating) NameNeighbourhoods();
+            else AreaTitle(parent);
             if (rotating)
             {
                 var rim = Ui.Rect("Rim", Rt);
@@ -212,6 +237,69 @@ namespace NeonGateway
                 var ri = rim.gameObject.AddComponent<Image>();
                 ri.sprite = Ui.CircleRing; ri.color = new Color(Ui.Magenta.r, Ui.Magenta.g, Ui.Magenta.b, 0.9f); ri.raycastTarget = false;
             }
+        }
+
+        /// <summary>Neighbourhood names on the phone's map, at the middle of each one's first (largest) rectangle.</summary>
+        void NameNeighbourhoods()
+        {
+            var done = new HashSet<string>();
+            foreach (var n in district.Neighborhoods)
+            {
+                if (done.Contains(n.Name)) continue;
+                done.Add(n.Name);
+                if (n.Rect.Width * n.Rect.Height < 40 * 128 * 128) continue;   // the Safehouse Row, the Customs Yard
+                var label = Ui.Label(content, n.Name.ToUpperInvariant(), 12, new Color(1f, 0.96f, 0.88f, 0.78f), TextAnchor.MiddleCenter);
+                label.rectTransform.sizeDelta = new Vector2(150, 20);
+                label.gameObject.AddComponent<Shadow>().effectColor = new Color(0, 0, 0, 0.9f);
+                label.rectTransform.anchoredPosition = Local(n.Rect.Center, Vec2.Zero, 1, 0);
+            }
+        }
+
+        // The neighbourhood title: shown when the player crosses into a new neighbourhood (rotating minimap only).
+        Text areaTitle, areaSub;
+        CanvasGroup areaGroup;
+        string areaNow, areaPending;
+        float areaPendingFor, areaShown = 99f;
+
+        void AreaTitle(Transform parent)
+        {
+            var rt = Ui.Rect("AreaTitle", parent);
+            Ui.Place(rt, new Vector2(0.5f, 1f), new Vector2(0, -96), new Vector2(900, 110));
+            areaGroup = rt.gameObject.AddComponent<CanvasGroup>();
+            areaGroup.alpha = 0;
+            areaGroup.blocksRaycasts = false;
+            areaTitle = Ui.Label(rt, "", 54, Ui.Cream, TextAnchor.UpperCenter);
+            Ui.Stretch(areaTitle.rectTransform);
+            areaTitle.gameObject.AddComponent<Shadow>().effectColor = new Color(0, 0, 0, 0.85f);
+            areaSub = Ui.Label(rt, "PORT AURORA", 20, Ui.Gold, TextAnchor.LowerCenter);
+            Ui.Stretch(areaSub.rectTransform);
+            areaSub.gameObject.AddComponent<Shadow>().effectColor = new Color(0, 0, 0, 0.85f);
+        }
+
+        /// <summary>The neighbourhood shown last (the smoke test reads it).</summary>
+        public string AreaShown => areaNow;
+
+        void TickArea(Vec2 me, float dt)
+        {
+            if (areaGroup == null) return;
+            string here = district.NeighborhoodName(me);
+            if (areaNow == null) { areaNow = here; areaShown = 99f; }
+            if (here != areaNow)
+            {
+                if (here != areaPending) { areaPending = here; areaPendingFor = 0; }
+                areaPendingFor += dt;
+                if (areaPendingFor > 0.8f)
+                {
+                    areaNow = here;
+                    areaPending = null;
+                    areaTitle.text = here;
+                    areaShown = 0;
+                }
+            }
+            else areaPending = null;
+            areaShown += dt;
+            float a = areaShown < 0.4f ? areaShown / 0.4f : areaShown < 3.2f ? 1f : Mathf.Clamp01(1f - (areaShown - 3.2f) / 0.8f);
+            if (Mathf.Abs(areaGroup.alpha - a) > 0.004f) areaGroup.alpha = a;
         }
 
         readonly List<Image> homes = new List<Image>();
@@ -253,6 +341,7 @@ namespace NeonGateway
             if (city == null) return;
             blink += dt;
             var me = city.PlayerPosition;
+            TickArea(me, dt);
             float rad = (rotating ? cameraYaw : 0) * Mathf.Deg2Rad;
             float cos = Mathf.Cos(rad), sin = Mathf.Sin(rad);
             if (rotating)

@@ -152,7 +152,7 @@ namespace NeonCore
             }
             foreach (var spot in parked)
             {
-                var position = district.Center(spot.Tile);
+                var position = district.Center(spot.Tile) + spot.Offset;
                 // Don't park anything on top of the player.
                 if (!((position - start.Position).Length > 120)) continue;
                 Vehicles.Add(new CityVehicle(nextVehicleID, spot.Model, spot.Model.Spec(),

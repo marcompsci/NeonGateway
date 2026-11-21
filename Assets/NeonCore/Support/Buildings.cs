@@ -115,6 +115,6 @@ namespace NeonCore
 
         /// <summary>Swift `Buildings.all(in:)`.</summary>
         public static List<BuildingDefinition> AllIn(District district) =>
-            All.Where(b => b.DistrictName == district.Name).ToList();
+            All.Where(b => b.DistrictName == district.Name || (district.Embeds != null && b.DistrictName == district.Embeds)).ToList();
     }
 }

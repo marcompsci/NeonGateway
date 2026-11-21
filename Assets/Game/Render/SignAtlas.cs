@@ -16,7 +16,25 @@ namespace NeonGateway
             "SALT & SOY", "NEON NAILS", "KITE COFFEE", "GRID GYM", "ORBIT ARCADE", "DOCKSIDE DINER",
             "VELVET VINYL", "ROSE KARAOKE", "SUDS LAUNDRY", "CORAL CINEMA", "BYTE BAR", "HARBOR HOTEL",
             "PIER 9 PIZZA", "GLOW BOWL", "STARFISH SUSHI", "MIDNIGHT MOTEL", "AURORA BOOKS", "TWIN TIDES",
+            // Round 4: the boulevard, the wharf and the beach (every name invented for Port Aurora).
+            "TAQUERIA LUNA", "DONUT GALAXY", "PHO CORNER", "NAILS & CO", "LIQUOR MART", "BOBA BLISS",
+            "SUN CLEANERS", "VIDEO VAULT", "BURRITO KING", "CELL SPOT", "THRIFT TIDE", "BRISA PLAZA",
+            "PALMERA CENTER", "SUNBURST MART", "SATELLITE DINER", "DRIFTWOOD MOTEL", "SAND DOLLAR INN", "VACANCY",
+            "WAVE WASH", "IRONSIDE TERMINAL", "BRIGHTWATER FISH CO", "CRAB SHACK", "OYSTER BAR", "BAIT & TACKLE",
+            "SALT HOUSE", "SURF SHACK", "TACOS PLAYA", "ICE CREAM", "BIKE RENTALS", "SUNDIAL SNACKS",
+            "SHAVE ICE", "BEACH GEAR", "FISH TACOS", "CASA PALOMA", "SUNBURST", "SUNDIAL PIER",
+            "OPEN 24 HRS", "COCKTAILS", "AURORA FM",
         };
+
+        /// <summary>The first names are generic shops (the city picks from these for shopfronts at random).</summary>
+        public const int ShopCount = 24;
+
+        /// <summary>The atlas slot of a sign's name (0 if it isn't in the list).</summary>
+        public static int IndexOf(string name)
+        {
+            for (int i = 0; i < Names.Length; i++) if (Names[i] == name) return i;
+            return 0;
+        }
 
         /// <summary>The neon colour of each sign (the tube colour at night).</summary>
         public static Color ColourOf(int i)
@@ -29,8 +47,8 @@ namespace NeonGateway
             return c[i % c.Length];
         }
 
-        public const int Columns = 3, Rows = 8;
-        const int SlotW = 340, SlotH = 60, Scale = 3, Pad = 10;
+        public const int Columns = 4, Rows = 16;
+        const int SlotW = 400, SlotH = 60, Scale = 3, Pad = 10;
         static Texture2D albedo, emission;
 
         /// <summary>UV rectangle of sign `i` in the atlas.</summary>
@@ -186,6 +204,6 @@ namespace NeonGateway
             ['\''] = new[] { "..#..", "..#..", ".#...", ".....", ".....", ".....", "....." },
         };
 
-        static string[] Glyph(char ch) => Font.TryGetValue(char.ToUpperInvariant(ch), out var g) ? g : null;
+        internal static string[] Glyph(char ch) => Font.TryGetValue(char.ToUpperInvariant(ch), out var g) ? g : null;
     }
 }

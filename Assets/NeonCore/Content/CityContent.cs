@@ -11,16 +11,28 @@ namespace NeonCore
         /// <summary>Radians, 0 = east, π/2 = north.</summary>
         public readonly double Heading;
 
+        /// <summary>From the tile centre, in points (a bay in a car park). Zero on the docks map.</summary>
+        public readonly Vec2 Offset;
+
         public ParkedSpawn(VehicleID model, TileCoord tile, double heading)
         {
             Model = model;
             Tile = tile;
             Heading = heading;
+            Offset = Vec2.Zero;
         }
 
-        public bool Equals(ParkedSpawn o) => Model == o.Model && Tile == o.Tile && Heading == o.Heading;
+        public ParkedSpawn(VehicleID model, TileCoord tile, double heading, Vec2 offset)
+        {
+            Model = model;
+            Tile = tile;
+            Heading = heading;
+            Offset = offset;
+        }
+
+        public bool Equals(ParkedSpawn o) => Model == o.Model && Tile == o.Tile && Heading == o.Heading && Offset == o.Offset;
         public override bool Equals(object obj) => obj is ParkedSpawn o && Equals(o);
-        public override int GetHashCode() => HashCode.Combine(Model, Tile, Heading);
+        public override int GetHashCode() => HashCode.Combine(Model, Tile, Heading, Offset);
     }
 
     /// <summary>A weapon lying somewhere in the district. It comes back a while after it's taken.</summary>

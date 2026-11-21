@@ -94,13 +94,13 @@ namespace NeonGateway
             Session = GameSession.Load();
             world = new GameObject("World").transform;
 
-            var builder = new CityBuilder(District.PortAuroraDocks, world);
+            var builder = new CityBuilder(District.PortAurora, world);
             builder.Build();
             cityBuilder = builder;
             sky = new Atmosphere(world, builder.NightGlow, builder.LampPositions);
             Camera = new ChaseCamera(world);
             Controls = new TouchControls(transform);
-            Hud = new Hud(Controls.Root, District.PortAuroraDocks);
+            Hud = new Hud(Controls.Root, District.PortAurora);
             Controls.Context += () => wantEnterExit = true;
             Controls.Punch += () => wantStrike = Strike.Jab;
             Controls.Look += d =>
@@ -136,6 +136,7 @@ namespace NeonGateway
 
             NewCity();
             player = new HumanView(Looks.FromProfile(Session.Progress.Profile), world, true);
+            InitAnimation();
             sky.SetHour(hour);
             Session.SettingsChanged += ApplySettings;
             ApplySettings();
@@ -274,7 +275,9 @@ namespace NeonGateway
             Controls.SetLeftHanded(s.LeftHanded);
             Application.targetFrameRate = s.FrameRate;
             ApplyQuality();
-            Camera.Cam.farClipPlane = s.Graphics == GraphicsQuality.Performance ? 600f : 900f;
+            // Round 4: the hills, the mountains and the bridge are on the skyline (the chunks' LODs keep it cheap).
+            Camera.Cam.farClipPlane = s.Graphics == GraphicsQuality.Performance ? 1800f : 3000f;
+            sky.ViewDistance = Camera.Cam.farClipPlane;
             ApplyAccessibility(s);
         }
 
@@ -325,7 +328,8 @@ namespace NeonGateway
         void NewCity()
         {
             var p = Session.Progress;
-            City = new City(District.PortAuroraDocks, GameCoreSpawns.SafehouseRoad, p.SelectedModel, p.Upgrades, seed: 7, traffic: 14);
+            City = new City(District.PortAurora, GameCoreSpawns.SafehouseRoad, p.SelectedModel, p.Upgrades, seed: 7,
+                            parked: District.RegionParked, pickups: District.RegionPickups, dealer: District.RegionDealer, traffic: 14);
             ownedSlot[0] = p.SelectedVehicle;
             PrepareOwned(0);
             Missions.Attach(City);
@@ -343,6 +347,7 @@ namespace NeonGateway
             people.Clear();
             foreach (var kv in officerViews) humanPool.Release(kv.Value);
             officerViews.Clear();
+            ResetAnimation();
             Recovering = 0;
             accumulator = 0;
             ResetFeatures();
@@ -453,6 +458,8 @@ namespace NeonGateway
                 vin = stick.Input(StickWorld(), Braking, Controls.Drift || keyShift || Pad.Drift, car.State, car.Spec);
             else
                 vin = new VehicleInput(move: StickWorld(), sprint: Controls.Sprint || keyShift || Pad.Drift);
+            // Getting in or out of a vehicle (or up off the ground): the controls wait for the body.
+            if (input && AnimHoldsInput) vin = car != null ? new VehicleInput(brake: 1) : VehicleInput.Idle;
             inputSteer = (float)vin.Steer;
             inputSteerThrottle = (float)vin.Throttle;
             Audio.SetThrottle((float)vin.Throttle);
@@ -462,6 +469,7 @@ namespace NeonGateway
             int carIndex = City.CurrentVehicleIndex ?? -1;
             var events = City.Step(vin, actions, VehicleDynamics.FixedStep);
             AfterStep(carIndex, velBefore, events);
+            AnimEvents(events);
             if (City.CurrentVehicle != null && car != null) tutorialDriven += (City.CurrentVehicle.State.Position - before).Length;
             Hud.Events(events);
             Audio.Events(events);
@@ -761,8 +769,7 @@ namespace NeonGateway
                     h = humanPool.Get(Looks.Officer(o.Id));
                     officerViews[o.Id] = h;
                 }
-                var motion = o.Health <= 0 ? HumanMotion.Down : HumanMotion.Run;
-                h.Pose(Units.ToWorld(o.Position, CityBuilder.Kerb * KerbAt(o.Position)), Units.Yaw(o.Heading), o.Health <= 0 ? 0 : 3.5f, motion, dt);
+                PoseOfficer(o, h, dt);
             }
             scratch.Clear();
             foreach (var kv in officerViews) if (!seen.Contains(kv.Key)) scratch.Add(kv.Key);
@@ -798,15 +805,13 @@ namespace NeonGateway
                     people[p.Id] = h;
                 }
                 else if (!h.Root.activeSelf) h.Root.SetActive(true);
-                var motion = p.Mode == PedestrianMode.Down ? HumanMotion.Down : p.Mode == PedestrianMode.Flee ? HumanMotion.Flee : HumanMotion.Walk;
-                float speed = Units.Speed(motion == HumanMotion.Flee ? Crowd.FleeSpeed : Crowd.WalkSpeed);
-                h.Pose(Units.ToWorld(p.Position, CityBuilder.Kerb * KerbAt(p.Position)), Units.Yaw(p.Heading), speed, motion, dt);
-                crowdLife.Drive(p.Id, h, speed, motion, dt);
+                PosePedestrian(p, h, dt);
                 peopleDrawn++;
             }
             scratch.Clear();
             foreach (var kv in people) if (!seen.Contains(kv.Key)) scratch.Add(kv.Key);
             for (int k = 0; k < scratch.Count; k++) { humanPool.Release(people[scratch[k]]); people.Remove(scratch[k]); crowdLife.Forget(scratch[k]); }
+            PoseSitters(camPos, dt);
 
             // The player and the camera.
             var car = City.CurrentVehicle;
@@ -824,8 +829,7 @@ namespace NeonGateway
             }
             else if (car != null && cityCar != null)
             {
-                var seatWorld = cityCar.Root.transform.TransformPoint(cityCar.Seat);
-                player.Pose(seatWorld, cityCar.Root.transform.eulerAngles.y, 0, HumanMotion.Sit, dt);
+                PosePlayerInVehicle(cityCar, dt);
                 lastSteer = Mathf.Lerp(lastSteer, inputSteer, 0.3f);
                 if (State == Mode.Title) TitleCamera(cityCar.Root.transform.position, realDt);
                 else Camera.Follow(cityCar.Root.transform.position, cityCar.Root.transform.eulerAngles.y, Units.Speed(car.State.ForwardSpeed), false, cityCar.Length, Mathf.Max(dt, 0.0001f));
@@ -839,9 +843,9 @@ namespace NeonGateway
                 var motion = speed > 2.6f ? HumanMotion.Run : speed > 0.2f ? HumanMotion.Walk : HumanMotion.Stand;
                 if (punchTimer > 0) motion = HumanMotion.Punch;
                 var pos = Units.ToWorld(f.Position, CityBuilder.Kerb * KerbAt(f.Position));
-                player.Pose(pos, Units.Yaw(f.Heading), speed, motion, dt);
+                var focus = PosePlayerOnFoot(pos, Units.Yaw(f.Heading), speed, motion, dt);
                 if (State == Mode.Title) TitleCamera(pos, realDt);
-                else Camera.Follow(pos, Units.Yaw(f.Heading), speed, true, 0, Mathf.Max(dt, 0.0001f));
+                else Camera.Follow(focus, Units.Yaw(f.Heading), speed, true, 0, Mathf.Max(dt, 0.0001f));
                 Fx.PlayerCar(null, null, false, 0, night, null, dt, reducedMotion);
                 Controls.SetMode(false, City.EnterableVehicle != null ? "ENTER" : "");
             }

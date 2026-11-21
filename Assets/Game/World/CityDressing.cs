@@ -5,20 +5,21 @@ using UnityEngine;
 namespace NeonGateway
 {
     /// <summary>
-    /// City dressing, baked with the rest of the city into a few combined meshes (one draw call per material):
+    /// City dressing, baked with the rest of the city into the chunk meshes (one draw call per material per chunk):
     /// rooftop water tanks, AC units and antennas; awnings, balconies and shop signs on street-facing frontages;
     /// neon signs high on the taller buildings (a few flicker); benches, bins, hydrants, bus shelters and bollards;
-    /// warm light spilling from the shopfronts at night; and the puddles that appear when it rains. Every sign name
+    /// warm light spilling from the shopfronts at night; wet streets in the rain (NGCity's puddles). Every sign name
     /// is invented (SignAtlas).
     /// </summary>
     public sealed partial class CityBuilder
     {
-        Material leavesDark, signs, signsFlicker, metal, wood, hydrantRed, binMat, shelterGlass, spill, puddle;
+        Material leavesDark, signs, signsFlicker, metal, wood, hydrantRed, binMat, shelterGlass, spill, beacon;
         Material[] awnings;
         readonly List<(float x0, float z0, float x1, float z1)> spills = new List<(float, float, float, float)>();
-        GameObject puddles, spillGo;
+        GameObject spillGo;
         Color signsNight, signsDay;
         int signCounter;
+        static readonly int WetId = Shader.PropertyToID("_NGWet");
 
         /// <summary>How many shop / neon signs were placed (for the smoke test and the docs).</summary>
         public int SignCount { get; private set; }
@@ -36,22 +37,36 @@ namespace NeonGateway
             signsFlicker = Mats.Mapped("c.signs.flicker", sa, se, signsDay, 0.6f);
             metal = Mats.Lit("c.metal", new Color(0.32f, 0.34f, 0.36f), 0.55f, 0.7f);
             wood = Mats.Lit("c.wood", new Color(0.36f, 0.22f, 0.12f), 0.3f);
-            hydrantRed = Mats.Lit("c.hydrant", new Color(0.7f, 0.08f, 0.06f), 0.6f, 0.2f);
-            binMat = Mats.Lit("c.bin", new Color(0.12f, 0.18f, 0.14f), 0.4f, 0.3f);
+            hydrantRed = Mats.Lit("c.hydrant", new Color(0.78f, 0.62f, 0.1f), 0.6f, 0.2f);
+            binMat = Mats.Lit("c.bin", new Color(0.14f, 0.24f, 0.18f), 0.4f, 0.3f);
             shelterGlass = Mats.Clear("c.shelterglass", new Color(0.5f, 0.6f, 0.65f, 0.22f), 0.95f);
+            beacon = Mats.Glow("c.beacon", new Color(0.9f, 0.1f, 0.08f), new Color(0.5f, 0.02f, 0.02f));
+            NightGlow.Add((beacon, new Color(0.5f, 0.02f, 0.02f), new Color(8f, 0.3f, 0.2f)));
             awnings = new[]
             {
                 Mats.Lit("c.awning0", new Color(0.62f, 0.1f, 0.18f), 0.25f),
                 Mats.Lit("c.awning1", new Color(0.08f, 0.3f, 0.32f), 0.25f),
                 Mats.Lit("c.awning2", new Color(0.7f, 0.45f, 0.1f), 0.25f),
                 Mats.Lit("c.awning3", new Color(0.2f, 0.12f, 0.35f), 0.25f),
+                Mats.Lit("c.awning4", new Color(0.12f, 0.42f, 0.2f), 0.25f),
             };
             spill = Mats.Fx("c.spill", new Color(1f, 0.78f, 0.5f, 0f), Textures.SoftDot());
-            puddle = Mats.Lit("c.puddle", new Color(0.015f, 0.017f, 0.02f), 0.97f, 0f);
         }
 
         /// <summary>The tile under world point (x, z).</summary>
         TileKind KAt(float x, float z) => K(Mathf.FloorToInt(x / Tile), d.Rows - 1 - Mathf.FloorToInt(z / Tile));
+
+        // MARK: Signs
+
+        /// <summary>A named sign board on a wall or pylon, `height` metres tall, facing `normal`.</summary>
+        void BigSign(MeshBuilder b, Vector3 centre, Vector3 normal, string name, float height, bool flicker = false)
+        {
+            int i = SignAtlas.IndexOf(name);
+            float w = height * SignAtlas.Aspect(i);
+            b.Panel(flicker ? signsFlicker : signs, centre, normal, w, height, SignAtlas.Uv(i));
+            b.Panel(roof, centre - normal.normalized * 0.03f, normal, w + 0.25f, height + 0.2f, new UnityEngine.Rect(0, 0, 1, 1));
+            SignCount++;
+        }
 
         // MARK: Roofs
 
@@ -96,9 +111,8 @@ namespace NeonGateway
 
         // MARK: Frontages
 
-        void Frontage(MeshBuilder b, float x0, float z0, float x1, float z1, float shopH, float top, Material facade, int seed)
+        void Frontage(MeshBuilder b, float x0, float z0, float x1, float z1, float shopH, float top, bool glass, int seed)
         {
-            bool glass = facade == facades[2];
             for (int f = 0; f < 4; f++)
             {
                 // Face f: 0 south (-z), 1 north (+z), 2 west (-x), 3 east (+x).
@@ -115,8 +129,8 @@ namespace NeonGateway
                 float hf = Hash(seed + f * 101, seed * 7 + f);
 
                 // Shop sign on the canopy ledge.
-                int sign = (signCounter++ * 7 + seed) % SignAtlas.Names.Length;
-                if (sign < 0) sign += SignAtlas.Names.Length;
+                int sign = (signCounter++ * 7 + seed) % SignAtlas.ShopCount;
+                if (sign < 0) sign += SignAtlas.ShopCount;
                 float sh = 0.75f, sw = sh * SignAtlas.Aspect(sign);
                 if (sw < len - 1.2f)
                 {
@@ -137,24 +151,19 @@ namespace NeonGateway
                 var s1 = e + n * 3.2f - along * 0.5f;
                 spills.Add((Mathf.Min(s0.x, s1.x), Mathf.Min(s0.z, s1.z), Mathf.Max(s0.x, s1.x), Mathf.Max(s0.z, s1.z)));
 
-                // Balconies on the upper floors of the brick and render facades.
-                if (!glass && top > 14f && k != TileKind.Plaza)
+                // Fire escapes on the brick and render facades.
+                if (!glass && top > 14f && k != TileKind.Plaza && hf > 0.3f)
                 {
-                    for (float y = shopH + 3.6f; y < top - 2.6f; y += 6.4f)
+                    for (float y = shopH + 3.6f; y < top - 2.6f; y += 3.8f)
                     {
-                        int count = 1 + Mathf.FloorToInt(Hash(seed + (int)y, f) * 2f);
-                        for (int i = 0; i < count; i++)
-                        {
-                            float u = (i + 0.5f) / count;
-                            var p = a + along * (len * u) ;
-                            Balcony(b, p, along, n, y);
-                        }
+                        var p = a + along * (len * 0.3f);
+                        Balcony(b, p, along, n, y);
                     }
                 }
                 // A big neon sign high up on the tall ones; one in four flickers.
                 if (top > 18f && hf > 0.55f)
                 {
-                    int ns = (sign + 5) % SignAtlas.Names.Length;
+                    int ns = (sign + 5) % SignAtlas.ShopCount;
                     float nh = 1.5f, nw = nh * SignAtlas.Aspect(ns);
                     if (nw < len - 1f)
                     {
@@ -197,36 +206,40 @@ namespace NeonGateway
                 b.Quad(m, a, dd, c, bb, Vector2.zero, Vector2.right, Vector2.one, Vector2.up);
         }
 
+        /// <summary>A fire-escape landing with a railing and a ladder down to the next one.</summary>
         void Balcony(MeshBuilder b, Vector3 at, Vector3 along, Vector3 n, float y)
         {
-            var half = along * 1.2f;
+            var half = along * 1.6f;
             var p0 = at - half + Vector3.up * y;
-            var p1 = at + half + n * 1.0f + Vector3.up * (y + 0.16f);
-            b.Box(curb, curb, Vector3.Min(p0, p1), Vector3.Max(p0, p1));
-            // Railing: a top rail and a see-through front (thin posts).
-            var r0 = at - half + n * 0.96f + Vector3.up * (y + 0.16f);
-            var r1 = at + half + n * 1.0f + Vector3.up * (y + 1.05f);
+            var p1 = at + half + n * 1.0f + Vector3.up * (y + 0.08f);
+            b.Box(ironRail, ironRail, Vector3.Min(p0, p1), Vector3.Max(p0, p1));
+            var r0 = at - half + n * 0.96f + Vector3.up * (y + 0.08f);
+            var r1 = at + half + n * 1.0f + Vector3.up * (y + 1.0f);
             var top0 = new Vector3(Mathf.Min(r0.x, r1.x), r1.y - 0.05f, Mathf.Min(r0.z, r1.z));
             var top1 = new Vector3(Mathf.Max(r0.x, r1.x), r1.y, Mathf.Max(r0.z, r1.z));
-            b.Box(fence, fence, top0, top1);
-            for (int i = 0; i <= 4; i++)
+            b.Box(ironRail, null, top0, top1);
+            for (int i = 0; i <= 6; i++)
             {
-                var p = at - half + along * (2.4f * i / 4f) + n * 0.98f + Vector3.up * (y + 0.16f);
-                b.Box(fence, null, p - new Vector3(0.02f, 0, 0.02f), p + new Vector3(0.02f, 0.85f, 0.02f));
+                var p = at - half + along * (3.2f * i / 6f) + n * 0.98f + Vector3.up * (y + 0.08f);
+                b.Box(ironRail, null, p - new Vector3(0.02f, 0, 0.02f), p + new Vector3(0.02f, 0.92f, 0.02f));
             }
+            // The ladder to the landing below.
+            var l0 = at + half * 0.6f + n * 0.5f + Vector3.up * y;
+            b.Beam(ironRail, l0, l0 - half * 0.9f + Vector3.down * 3.7f, 0.05f);
         }
 
         // MARK: Street furniture
 
-        void StreetFurniture(MeshBuilder b, MeshBuilder shaded)
+        void StreetFurniture()
         {
             for (int r = 0; r < d.Rows; r++)
                 for (int c = 0; c < d.Cols; c++)
                 {
                     var k = K(c, r);
-                    if (k == TileKind.Plaza) { Bollards(b, c, r); continue; }
-                    if (k != TileKind.Sidewalk) continue;
                     Rect(c, r, out float x0, out float z0, out float x1, out float z1);
+                    var b = dress.At(x0 + 5, z0 + 5);
+                    if (k == TileKind.Plaza && LU(c, r) == 'Z') { Bollards(b, c, r); continue; }
+                    if (k != TileKind.Sidewalk) continue;
                     // The kerb side, as Lamps() finds it.
                     Vector3 kerb, toRoad;
                     if (Road(c, r + 1)) { kerb = new Vector3((x0 + x1) / 2, Kerb, z0); toRoad = Vector3.back; }
@@ -237,11 +250,10 @@ namespace NeonGateway
                     var along = Vector3.Cross(Vector3.up, toRoad);
                     float h = Hash(c * 17 + 5, r * 29 + 3);
                     bool lampTile = (c + r) % 2 == 0;
-                    if (h < 0.1f) { Bench(b, kerb - toRoad * 2.6f + along * 2.5f, toRoad); FurnitureCount++; }
-                    else if (h < 0.22f) { b.Cylinder(binMat, binMat, kerb - toRoad * 0.7f + along * 3.2f, 0.28f, 0.95f, 8); FurnitureCount++; }
-                    else if (h < 0.27f) { Hydrant(b, kerb - toRoad * 0.5f - along * 3.0f); FurnitureCount++; }
-                    else if (h < 0.3f && !lampTile && K(c + (int)along.x, r - (int)along.z) == TileKind.Sidewalk) { Shelter(b, kerb - toRoad * 1.9f, toRoad, along); FurnitureCount++; }
-                    else if (h < 0.37f && !lampTile) { Tree(shaded, kerb.x - toRoad.x * 1.4f, kerb.z - toRoad.z * 1.4f, 0.7f); FurnitureCount++; }
+                    if (h < 0.08f) { Bench(b, kerb - toRoad * 2.6f + along * 2.5f, toRoad); FurnitureCount++; }
+                    else if (h < 0.18f) { b.Cylinder(binMat, binMat, kerb - toRoad * 0.7f + along * 3.2f, 0.28f, 0.95f, 8); FurnitureCount++; }
+                    else if (h < 0.23f) { Hydrant(b, kerb - toRoad * 0.5f - along * 3.0f); FurnitureCount++; }
+                    else if (h < 0.26f && !lampTile && K(c + (int)along.x, r - (int)along.z) == TileKind.Sidewalk) { Shelter(b, kerb - toRoad * 1.9f, toRoad, along); FurnitureCount++; }
                 }
         }
 
@@ -283,9 +295,13 @@ namespace NeonGateway
             var back = at - toRoad * (depth / 2) + Vector3.up * (h * 0.5f + 0.1f);
             b.Panel(shelterGlass, back, toRoad, w, h - 0.4f, new UnityEngine.Rect(0, 0, 1, 1));
             b.Panel(shelterGlass, back, -toRoad, w, h - 0.4f, new UnityEngine.Rect(0, 0, 1, 1));
-            int ad = (signCounter++ * 5) % SignAtlas.Names.Length;
+            int ad = (signCounter++ * 5) % SignAtlas.ShopCount;
             b.Panel(signs, at + along * (w / 2) + Vector3.up * 1.3f, along, depth * 0.9f, depth * 0.9f / SignAtlas.Aspect(ad), SignAtlas.Uv(ad));
             Bench(b, at - toRoad * 0.25f, toRoad);
+            // The bus stop flag on its pole.
+            var pole = at + toRoad * (depth / 2 + 0.6f) + along * (w / 2 + 0.6f);
+            b.Box(metal, metal, pole + new Vector3(-0.04f, 0, -0.04f), pole + new Vector3(0.04f, 3f, 0.04f));
+            b.Box(busSign, busSign, pole + new Vector3(-0.3f, 2.4f, -0.03f), pole + new Vector3(0.3f, 2.95f, 0.03f));
         }
 
         void Bollards(MeshBuilder b, int c, int r)
@@ -306,6 +322,34 @@ namespace NeonGateway
             if (Road(c + 1, r)) Edge(new Vector3(x1, 0, z0), new Vector3(x1, 0, z1), Vector3.left);
         }
 
+        /// <summary>Street lamps on the kerbside of sidewalks, about every 20 m (cobra heads on curved arms).</summary>
+        void Lamps()
+        {
+            for (int r = 0; r < d.Rows; r++)
+                for (int c = 0; c < d.Cols; c++)
+                {
+                    if (K(c, r) != TileKind.Sidewalk || (c + r) % 2 != 0) continue;
+                    Rect(c, r, out float x0, out float z0, out float x1, out float z1);
+                    Vector3 p; Vector3 arm;
+                    if (Road(c, r + 1)) { p = new Vector3((x0 + x1) / 2, Kerb, z0 + 0.6f); arm = new Vector3(0, 0, -1.6f); }
+                    else if (Road(c, r - 1)) { p = new Vector3((x0 + x1) / 2, Kerb, z1 - 0.6f); arm = new Vector3(0, 0, 1.6f); }
+                    else if (Road(c - 1, r)) { p = new Vector3(x0 + 0.6f, Kerb, (z0 + z1) / 2); arm = new Vector3(-1.6f, 0, 0); }
+                    else if (Road(c + 1, r)) { p = new Vector3(x1 - 0.6f, Kerb, (z0 + z1) / 2); arm = new Vector3(1.6f, 0, 0); }
+                    else continue;
+                    var b = props.At(p);
+                    b.Frustum(lampPole, lampPole, p, 0.12f, 0.07f, 7.6f, 6);
+                    var top = p + Vector3.up * 7.6f;
+                    var elbow = p + Vector3.up * 8.1f + arm * 0.35f;
+                    var head = p + arm * 1.25f + Vector3.up * 8.2f;
+                    b.Beam(lampPole, top, elbow, 0.08f);
+                    b.Beam(lampPole, elbow, head, 0.07f);
+                    var yaw = Quaternion.LookRotation(arm).eulerAngles.y;
+                    b.OrientedBox(lampPole, lampPole, head + Vector3.down * 0.12f, new Vector3(0.36f, 0.22f, 0.8f), yaw);
+                    b.OrientedBox(lampHead, lampHead, head + Vector3.down * 0.14f + arm.normalized * 0.05f, new Vector3(0.3f, 0.03f, 0.6f), yaw);
+                    LampPositions.Add(head + Vector3.down * 0.4f);
+                }
+        }
+
         // MARK: Night and rain
 
         void Spill()
@@ -315,37 +359,11 @@ namespace NeonGateway
             foreach (var (x0, z0, x1, z1) in spills)
                 b.Quad(spill, new Vector3(x0, Kerb + 0.012f, z0), new Vector3(x0, Kerb + 0.012f, z1), new Vector3(x1, Kerb + 0.012f, z1), new Vector3(x1, Kerb + 0.012f, z0),
                        Vector2.zero, Vector2.up, Vector2.one, Vector2.right);
-            spillGo = b.Bake("ShopLight", root, shadows: false, receive: false);
+            spillGo = b.Bake("ShopLight", root, shadows: false, receive: false, keepReadable: false);
         }
 
-        void Puddles()
-        {
-            var b = new MeshBuilder();
-            for (int r = 0; r < d.Rows; r++)
-                for (int c = 0; c < d.Cols; c++)
-                {
-                    if (!Road(c, r) || Hash(c * 3 + 11, r * 5 + 7) > 0.32f) continue;
-                    Rect(c, r, out float x0, out float z0, out _, out _);
-                    int count = Hash(c, r * 13) > 0.6f ? 2 : 1;
-                    for (int i = 0; i < count; i++)
-                    {
-                        float cx = x0 + 1.5f + 7f * Hash(c + i * 7, r), cz = z0 + 1.5f + 7f * Hash(r + i * 3, c);
-                        float rx = 0.7f + 1.6f * Hash(c * 7, r + i), rz = 0.5f + 1.2f * Hash(r * 7, c + i);
-                        const int sides = 10;
-                        var centre = new Vector3(cx, 0.008f, cz);
-                        for (int s = 0; s < sides; s++)
-                        {
-                            float a0 = s * Mathf.PI * 2 / sides, a1 = (s + 1) * Mathf.PI * 2 / sides;
-                            float w0 = 0.8f + 0.35f * Hash(c * 31 + s, r + i), w1 = 0.8f + 0.35f * Hash(c * 31 + (s + 1) % sides, r + i);
-                            var p0 = centre + new Vector3(Mathf.Cos(a0) * rx * w0, 0, Mathf.Sin(a0) * rz * w0);
-                            var p1 = centre + new Vector3(Mathf.Cos(a1) * rx * w1, 0, Mathf.Sin(a1) * rz * w1);
-                            b.Quad(puddle, centre, p1, p0, centre, Vector2.zero, Vector2.up, Vector2.one, Vector2.right);
-                        }
-                    }
-                }
-            puddles = b.Bake("Puddles", root, shadows: false);
-            puddles.SetActive(false);
-        }
+        /// <summary>Puddles are part of NGCity now (the ground atlas's puddle mask fills as the street soaks).</summary>
+        void Puddles() { }
 
         float wetShown = -1;
 
@@ -355,6 +373,7 @@ namespace NeonGateway
             wet = Mathf.Clamp01(wet);
             if (Mathf.Abs(wet - wetShown) < 0.01f) return;
             wetShown = wet;
+            Shader.SetGlobalFloat(WetId, wet);
             void Wet(Material m, float dry, float soaked, float dark)
             {
                 if (m == null) return;
@@ -366,16 +385,20 @@ namespace NeonGateway
             Wet(plaza, 0.3f, 0.55f, 0.75f);
             Wet(alley, 0.25f, 0.62f, 0.65f);
             Wet(dock, 0.2f, 0.6f, 0.65f);
-            if (puddles != null && puddles.activeSelf != wet > 0.35f) puddles.SetActive(wet > 0.35f);
         }
 
-        public bool PuddlesShown => puddles != null && puddles.activeSelf;
+        public bool PuddlesShown => wetShown > 0.35f;
 
-        /// <summary>Per frame: shop light on the pavement and the flickering neon follow the night.</summary>
+        float signalClock;
+        bool signalPhase;
+
+        /// <summary>Per frame: shop light on the pavement, the flickering neon, the traffic signals and the fog banks.</summary>
         public void TickNeon(float night, float time)
         {
             if (spill != null) spill.SetColor("_Color", new Color(1f, 0.78f, 0.5f, 0.3f * night));
             if (spillGo != null && spillGo.activeSelf != night > 0.05f) spillGo.SetActive(night > 0.05f);
+            TickSignals(time);
+            TickBackdrop(time, night);
             if (signsFlicker == null) return;
             // Mostly on, with stutters: a fast buzz plus a slow chance of dropping out.
             float slow = Mathf.PerlinNoise(time * 0.7f, 0.37f);

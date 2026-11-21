@@ -126,7 +126,14 @@ namespace NeonCore
             ZoneID.Pier4, ZoneID.Pier9, ZoneID.LanternAlleyDrop, ZoneID.ParkLantern, ZoneID.ContainerLantern,
             ZoneID.AlleyLantern, ZoneID.NeonRowBay, ZoneID.MarketLane, ZoneID.SignalLantern, ZoneID.TideLantern,
             ZoneID.PrintShop, ZoneID.FlyerHarbor, ZoneID.FlyerNeonRow, ZoneID.FlyerTideRoad, ZoneID.FlyerAlleys,
+            // The region's (a district uses the ones it has).
+            ZoneID.HeightsPark, ZoneID.EmberSteps, ZoneID.PalomaCourt, ZoneID.AuroraPlaza, ZoneID.SatelliteDiner,
+            ZoneID.DriftwoodMotel, ZoneID.SunburstFuel, ZoneID.IronsideGate, ZoneID.WharfMarket, ZoneID.SundialPier,
+            ZoneID.Boardwalk,
         };
+
+        /// <summary>On a big map each checkpoint is at most this far (points) from the last, so a route fits the clock.</summary>
+        public const double LargeMapLeg = 4200.0;
 
         public static int Week(DateTime utc) => (int)Math.Floor((utc.ToUniversalTime() - Epoch).TotalSeconds / (7 * 86400.0));
         public static DateTime Ends(int week) => Epoch.AddSeconds((week + 1) * 7 * 86400.0);
@@ -141,7 +148,8 @@ namespace NeonCore
             var route = new List<ZoneID>();
             while (route.Count < CheckpointCount && left.Count > 0)
             {
-                var far = left.FindAll(z => (district.Zones[z].Rect.Center - from).Length > 900);
+                var far = left.FindAll(z => (district.Zones[z].Rect.Center - from).Length > 900
+                                            && (!district.IsLarge || (district.Zones[z].Rect.Center - from).Length < LargeMapLeg));
                 var choices = far.Count == 0 ? left : far;
                 var pick = choices[(int)(rng.Next() % (ulong)choices.Count)];
                 route.Add(pick);

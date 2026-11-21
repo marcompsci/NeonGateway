@@ -5,10 +5,15 @@ namespace NeonGateway
     /// <summary>
     /// Facial animation through the head's blend shapes (and the beard's, which carries the same
     /// shapes): blinks at natural random intervals (now and then a double blink), quick eye
-    /// saccades between fixation points with the eyeballs turning, a talking mouth (jaw, rounded
-    /// and stretched lips in syllable rhythm) and expressions from what the body is doing:
-    /// fear when fleeing, a scowl when punching, effort when running, a resting half-smile now
-    /// and then, eyes shut when down.
+    /// saccades between fixation points with the eyeballs turning, and expressions from what the
+    /// body is doing.
+    ///
+    /// Round 4: speech is phrases of syllables with pauses between them, each syllable a mouth
+    /// shape (open, wide, rounded, closed lips, lip-to-teeth) with the jaw leading; listeners
+    /// smile and raise their brows. Expressions follow the moment: fear when fleeing, dodging or
+    /// startled, a wince when hit, a scowl squared up or punching, effort running, focus driving
+    /// fast, a smile idling or chatting, eyes shut when down. The eyes jump ahead of quick head
+    /// turns and often blink as they do.
     /// </summary>
     public sealed class HumanFace
     {
@@ -25,6 +30,13 @@ namespace NeonGateway
         Vector2 gaze, gazeTarget;
         uint rng;
         public bool Talking;
+        /// <summary>In a conversation: speaking (mouth moves) or listening (the partner speaks).</summary>
+        public bool Speaking = true;
+        /// <summary>Chatting while walking along with someone.</summary>
+        public bool WalkTalk;
+        // Speech: phrase / pause timing and the current syllable's mouth shape.
+        float phraseLeft, pauseLeft, sylT, sylDur = 0.18f, sylJaw, sylWide, sylRound, sylPress;
+        bool turnBlinked;
         /// <summary>World point the eyes should fixate (null = wander). Set by HumanView.SetAttention.</summary>
         public Vector3? Target;
         Vector3? lastTarget;
@@ -56,6 +68,8 @@ namespace NeonGateway
             nextSaccade = Rand();
         }
 
+        static float Smooth(float x) { x = Mathf.Clamp01(x); return x * x * (3f - 2f * x); }
+
         float Rand()
         {
             rng ^= rng << 13; rng ^= rng >> 17; rng ^= rng << 5;
@@ -69,37 +83,84 @@ namespace NeonGateway
             var m = anim.Motion;
             bool down = m == HumanMotion.Down;
 
-            // Mood.
-            if (anim.Fleeing)
+            // Mood, strongest first.
+            float fear = anim.Fear, wince = anim.Wince, anger = anim.Anger, focus = anim.Focus, effort = anim.Effort;
+            bool talkingNow = (Talking || WalkTalk) && !down;
+            if (wince > 0.05f)
             {
-                want[BrowUp] = 85f; want[Wide] = 35f; want[Jaw] = 28f; want[Frown] = 25f;
+                // A blow: eyes screwed up, teeth clenched, mouth stretched.
+                want[Squint] = 85f * wince; want[Frown] = 60f * wince; want[BrowDown] = 70f * wince; want[Wide] = 45f * wince;
+                want[BlinkL] = Mathf.Max(want[BlinkL], 55f * wince); want[BlinkR] = Mathf.Max(want[BlinkR], 65f * wince);
             }
-            else if (anim.Punching)
+            if (fear > 0.05f)
             {
-                want[BrowDown] = 95f; want[Squint] = 55f; want[Frown] = 35f; want[Wide] = 20f;
+                want[BrowUp] = Mathf.Max(want[BrowUp], 85f * fear); want[Wide] = Mathf.Max(want[Wide], 40f * fear);
+                want[Jaw] = Mathf.Max(want[Jaw], 30f * fear); want[Frown] = Mathf.Max(want[Frown], 25f * fear);
+                want[Smile] = 0f;
             }
-            else if (m == HumanMotion.Sit)
+            else if (anger > 0.05f)
             {
-                want[BrowDown] = 12f; want[Squint] = 10f;
+                want[BrowDown] = Mathf.Max(want[BrowDown], 90f * anger); want[Squint] = Mathf.Max(want[Squint], 50f * anger);
+                want[Frown] = Mathf.Max(want[Frown], 35f * anger); want[Wide] = Mathf.Max(want[Wide], 22f * anger);
+                want[Smile] = 0f;
             }
-            else
+            else if (m == HumanMotion.Sit || m == HumanMotion.Ride)
+            {
+                // Driving: relaxed, focused as the speed climbs.
+                want[BrowDown] = 10f + 35f * focus; want[Squint] = 8f + 30f * focus;
+                want[Smile] = Mathf.Max(0f, Mathf.Sin(time * 0.11f + (rng % 5u)) - 0.5f) * 30f * (1f - focus);
+            }
+            else if (wince < 0.05f)
             {
                 float rest = Mathf.Max(0f, Mathf.Sin(time * 0.13f + (rng % 7u)) - 0.2f) * 45f;
                 want[Smile] = rest * (1f - anim.RunAmount);
-                want[Jaw] = anim.RunAmount * anim.Moving * (12f + 8f * Mathf.Sin(time * 9f));   // breathing hard
+                want[Jaw] = effort * (12f + 8f * Mathf.Sin(time * 9f));   // breathing hard
+                want[BrowDown] = Mathf.Max(want[BrowDown], 25f * effort);
+                want[Squint] = Mathf.Max(want[Squint], 18f * effort);
                 want[BrowUp] = Mathf.Max(0f, Mathf.Sin(time * 0.31f + 1.7f) - 0.7f) * 60f;
+                if (talkingNow) want[Smile] = Mathf.Max(want[Smile], Speaking ? 22f : 38f);
             }
 
-            // Talking: syllables at ~4-5 per second, alternating open, rounded and wide shapes.
-            if (Talking && !down)
+            // Speech: phrases of syllables with pauses; each syllable a mouth shape, the jaw leading.
+            if (talkingNow && Speaking && fear < 0.5f)
             {
-                float s1 = Mathf.Abs(Mathf.Sin(time * 13.7f)) * (0.55f + 0.45f * Mathf.Sin(time * 3.1f));
-                float s2 = Mathf.Max(0f, Mathf.Sin(time * 5.3f + 1f));
-                float s3 = Mathf.Max(0f, Mathf.Sin(time * 7.9f + 2f));
-                want[Jaw] = Mathf.Max(want[Jaw], 15f + 45f * s1);
-                want[Pucker] = 45f * s2 * (1f - s1 * 0.5f);
-                want[Wide] = Mathf.Max(want[Wide], 40f * s3);
-                want[BrowUp] = Mathf.Max(want[BrowUp], 25f * Mathf.Max(0f, Mathf.Sin(time * 1.3f)));
+                if (pauseLeft > 0f)
+                {
+                    pauseLeft -= dt;
+                    if (pauseLeft <= 0f) { phraseLeft = 0.7f + Rand() * 2.1f; sylT = sylDur; }
+                }
+                else
+                {
+                    phraseLeft -= dt;
+                    sylT += dt;
+                    if (sylT >= sylDur)
+                    {
+                        sylT = 0f;
+                        sylDur = 0.11f + Rand() * 0.13f;
+                        float r = Rand();
+                        // open "ah", wide "ee", rounded "oo", closed "m/b/p", lip-teeth "f/v", neutral
+                        if (r < 0.3f) { sylJaw = 50f + Rand() * 20f; sylWide = 8f; sylRound = 0f; sylPress = 0f; }
+                        else if (r < 0.5f) { sylJaw = 20f; sylWide = 55f; sylRound = 0f; sylPress = 0f; }
+                        else if (r < 0.66f) { sylJaw = 28f; sylWide = 0f; sylRound = 70f; sylPress = 0f; }
+                        else if (r < 0.78f) { sylJaw = 0f; sylWide = 10f; sylRound = 12f; sylPress = 1f; }
+                        else if (r < 0.88f) { sylJaw = 10f; sylWide = 20f; sylRound = 0f; sylPress = 0.5f; }
+                        else { sylJaw = 26f; sylWide = 22f; sylRound = 18f; sylPress = 0f; }
+                    }
+                    if (phraseLeft <= 0f) pauseLeft = 0.25f + Rand() * 0.7f;
+                }
+                float u = sylT / Mathf.Max(0.05f, sylDur);
+                float env = pauseLeft > 0f ? 0f : (u < 0.35f ? u / 0.35f : 1f - 0.55f * Smooth((u - 0.35f) / 0.65f));
+                want[Jaw] = Mathf.Max(want[Jaw] * 0.4f, sylJaw * env);
+                want[Wide] = Mathf.Max(want[Wide] * 0.5f, sylWide * env);
+                want[Pucker] = sylRound * env + 15f * sylPress * env;
+                want[Frown] = Mathf.Max(want[Frown], 12f * sylPress * env);
+                // Brows lift on stressed syllables.
+                want[BrowUp] = Mathf.Max(want[BrowUp], (sylJaw > 45f ? 30f : 10f) * env);
+            }
+            else if (talkingNow && !Speaking)
+            {
+                // Listening: an interested face, brows going up now and then.
+                want[BrowUp] = Mathf.Max(want[BrowUp], Mathf.Max(0f, Mathf.Sin(time * 0.9f + 0.6f) - 0.4f) * 45f);
             }
 
             // Blinks.
@@ -122,7 +183,8 @@ namespace NeonGateway
                     }
                 }
             }
-            want[BlinkL] = Mathf.Max(blink, rest[BlinkL]); want[BlinkR] = Mathf.Max(blink, rest[BlinkR]);
+            float screw = 60f * anim.Wince + 20f * anim.Effort * anim.Moving;
+            want[BlinkL] = Mathf.Max(Mathf.Max(blink, rest[BlinkL]), screw * 0.9f); want[BlinkR] = Mathf.Max(Mathf.Max(blink, rest[BlinkR]), screw);
             // Looking down lowers the upper lids with the gaze.
             float lidFollow = Mathf.Clamp01(-gaze.y / 25f) * 35f;
             want[BlinkL] = Mathf.Max(want[BlinkL], lidFollow); want[BlinkR] = Mathf.Max(want[BlinkR], lidFollow);
@@ -170,7 +232,16 @@ namespace NeonGateway
                     if (Rand() < 0.4f) gazeTarget = Vector2.zero;
                     nextSaccade = time + 0.35f + Rand() * (anim.Fleeing ? 0.6f : 2.2f);
                 }
-                var goal = gazeTarget + new Vector2(Mathf.Clamp(turnLook, -20f, 20f), 0f);
+                // Quick head turns: the eyes jump ahead in the direction of the turn, often with a blink.
+                float hv = anim.LookYawVelocity;
+                float lead = Mathf.Clamp(hv * 0.12f, -18f, 18f);
+                if (Mathf.Abs(hv) > 140f)
+                {
+                    if (!turnBlinked && blinkT < 0f && Rand() < 0.55f) { blinkT = 0f; doubleBlink = false; }
+                    turnBlinked = true;
+                }
+                else if (Mathf.Abs(hv) < 40f) turnBlinked = false;
+                var goal = gazeTarget + new Vector2(Mathf.Clamp(turnLook + lead, -24f, 24f), 0f);
                 gaze = Vector2.Lerp(gaze, goal, 1f - Mathf.Exp(-dt * 30f));
                 var q = Quaternion.Euler(-gaze.y, gaze.x, 0f);
                 eyeL.localRotation = q;

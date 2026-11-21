@@ -9,6 +9,10 @@ namespace NeonGateway
     /// Sun, sky, fog and post-processing (ACES tonemapping, bloom for the neon and lamps, a touch
     /// of vignette), all built at runtime. SetHour drives the day-night cycle: sun angle and colour,
     /// ambient light, fog, and the emission of windows, signs and street lamps.
+    /// Round 4 (California): a clear, high-contrast midday with a deep blue sky and long sight lines to the hills;
+    /// a saturated golden hour and a warm evening haze; a morning marine layer that rolls in thick over the bay and
+    /// the beach (thinner up on the hills) and burns off by late morning; a realtime reflection probe that follows
+    /// the camera for the cars' paint and the towers' glass. The night neon and the rain look are unchanged.
     /// </summary>
     public sealed class Atmosphere
     {
@@ -20,6 +24,15 @@ namespace NeonGateway
         SplitToning split;
         FilmGrain grain;
         static readonly int RimId = Shader.PropertyToID("_NGRim");
+        static readonly int NightId = Shader.PropertyToID("_NGNight");
+        /// <summary>The camera's far plane: fog ends before it (Bootstrap sets it from the graphics setting).</summary>
+        public float ViewDistance { get; set; } = 3000f;
+        /// <summary>The marine layer now, 0…1 (also drives the fog banks through CityBuilder.MarineLayer).</summary>
+        public float Marine { get; private set; }
+        ReflectionProbe probe;
+        Vector3 probeAt = new Vector3(1e6f, 0, 0);
+        float probeHour = -10f, probeClock;
+        Vector3 focus = new Vector3(400f, 0f, 300f);
         readonly List<(Material mat, Color day, Color night)> glow;
         readonly List<Light> lampLights = new List<Light>();
         public float Night { get; private set; }
@@ -48,6 +61,7 @@ namespace NeonGateway
                 grade.saturation.value = -6f + gradeSat;
                 grade.contrast.value = 14f + gradeContrast;
             }
+            SetHour(currentHour);
         }
 
         public Atmosphere(Transform parent, List<(Material, Color, Color)> nightGlow, List<Vector3> lamps)
@@ -118,6 +132,22 @@ namespace NeonGateway
             vig.smoothness.Override(0.45f);
             vol.sharedProfile = profile;
 
+            // Reflections: one realtime probe that follows the camera, re-rendered a face a frame when the light
+            // changes or the camera has moved on.
+            var probeGo = new GameObject("ReflectionProbe");
+            probeGo.transform.SetParent(parent, false);
+            probe = probeGo.AddComponent<ReflectionProbe>();
+            probe.mode = ReflectionProbeMode.Realtime;
+            probe.refreshMode = ReflectionProbeRefreshMode.ViaScripting;
+            probe.timeSlicingMode = ReflectionProbeTimeSlicingMode.IndividualFaces;
+            probe.resolution = 128;
+            probe.size = new Vector3(4000f, 1500f, 4000f);
+            probe.nearClipPlane = 0.5f;
+            probe.farClipPlane = 900f;
+            probe.hdr = true;
+            probe.intensity = 1f;
+            probe.boxProjection = false;
+
             // A few real lights on the nearest lamps (mobile URP keeps a small per-object budget).
             for (int i = 0; i < 6; i++)
             {
@@ -144,33 +174,51 @@ namespace NeonGateway
         /// <summary>Hour 0-24.</summary>
         public void SetHour(float hour)
         {
-            // Sun: rises at 6, sets at 20, highest at 13.
+            // Sun: rises at 6, sets at 20, highest at 13 (a Californian summer day, the sun to the south).
             float day = Mathf.InverseLerp(6f, 20f, hour);
-            float elev = Mathf.Sin(Mathf.Clamp01(day) * Mathf.PI) * 62f;
+            float elev = Mathf.Sin(Mathf.Clamp01(day) * Mathf.PI) * 66f;
             bool up = hour > 6f && hour < 20f;
             float azim = Mathf.Lerp(-110f, 110f, Mathf.Clamp01(day)) + 30f;
             Sun.transform.rotation = Quaternion.Euler(up ? Mathf.Max(elev, 4f) : 35f, azim, 0f);
-            float golden = up ? Mathf.Clamp01(1f - elev / 25f) : 0f;
+            float golden = up ? Mathf.Clamp01(1f - elev / 22f) : 0f;
             Night = up ? Mathf.Clamp01(1f - elev / 8f) * 0.6f : 1f;
             if (hour > 19.5f || hour < 6.5f) Night = Mathf.Max(Night, hour > 12 ? Mathf.InverseLerp(19.5f, 20.5f, hour) : Mathf.InverseLerp(6.5f, 5.5f, hour));
+            bool evening = hour > 13f;
 
-            var noon = new Color(1f, 0.96f, 0.9f);
-            var dusk = new Color(1f, 0.6f, 0.35f);
+            // The marine layer: in before dawn, thickest around 7, burnt off by 11; thinner on the hills.
+            float marine = hour < 12f ? Mathf.Clamp01(Mathf.InverseLerp(11f, 8.5f, hour)) * Mathf.Clamp01(Mathf.InverseLerp(4f, 6f, hour)) : 0f;
+            float lowland = Mathf.Clamp01(1f - (focus.z - 300f) / 300f) * 0.6f + (focus.x > 950f ? 0.4f : 0.2f);
+            Marine = marine * Mathf.Clamp01(0.45f + lowland) * (1f - Overcast);
+            CityBuilder.MarineLayer = Marine;
+
+            var noon = new Color(1f, 0.97f, 0.92f);
+            var dusk = evening ? new Color(1f, 0.56f, 0.26f) : new Color(1f, 0.7f, 0.45f);
             var moon = new Color(0.45f, 0.55f, 0.8f);
-            Sun.color = up ? Color.Lerp(Color.Lerp(noon, dusk, golden), new Color(0.78f, 0.8f, 0.84f), Overcast * 0.7f) : moon;
-            Sun.intensity = (up ? Mathf.Lerp(1.6f, 0.7f, golden) : 0.18f) * (1f - 0.55f * Overcast * (1f - Night));
-            Sun.shadowStrength = Mathf.Lerp(0.85f, 0.35f, Overcast * (1f - Night));
+            var hazeSun = new Color(0.92f, 0.9f, 0.86f);
+            Sun.color = up ? Color.Lerp(Color.Lerp(Color.Lerp(noon, dusk, golden), hazeSun, Marine * 0.6f), new Color(0.78f, 0.8f, 0.84f), Overcast * 0.7f) : moon;
+            Sun.intensity = (up ? Mathf.Lerp(1.9f, 0.85f, golden) : 0.18f) * (1f - 0.55f * Overcast * (1f - Night)) * (1f - 0.45f * Marine);
+            Sun.shadowStrength = Mathf.Lerp(0.9f, 0.35f, Mathf.Max(Overcast, Marine * 0.7f) * (1f - Night));
 
-            // Trilight ambient (what people's SH lighting comes from): a brighter, bluer sky above,
-            // a neutral horizon and a darker warm bounce from the street, so faces and bodies get
-            // form (lit tops of heads and shoulders, shaded chins) even in the shade. Night: the
-            // sky goes deep blue and the street bounce picks up the sodium lamps and the neon.
-            RenderSettings.ambientSkyColor = Color.Lerp(Color.Lerp(new Color(0.6f, 0.7f, 0.88f), new Color(0.62f, 0.48f, 0.5f), golden), new Color(0.07f, 0.09f, 0.18f), Night);
-            RenderSettings.ambientEquatorColor = Color.Lerp(Color.Lerp(new Color(0.54f, 0.55f, 0.57f), new Color(0.55f, 0.4f, 0.32f), golden), new Color(0.1f, 0.07f, 0.12f), Night);
-            RenderSettings.ambientGroundColor = Color.Lerp(Color.Lerp(new Color(0.2f, 0.18f, 0.16f), new Color(0.24f, 0.16f, 0.11f), golden), new Color(0.08f, 0.05f, 0.04f), Night);
+            // Trilight ambient (what people's SH lighting comes from): a deep clear blue sky above at midday, a warm
+            // bounce off the pale stucco and concrete below, gold at the ends of the day. Night: deep blue above, the
+            // street bounce picks up the sodium lamps and the neon.
+            var skyNoon = new Color(0.5f, 0.64f, 0.9f);
+            var skyGold = new Color(0.66f, 0.5f, 0.46f);
+            var marineSky = new Color(0.66f, 0.68f, 0.7f);
+            RenderSettings.ambientSkyColor = Color.Lerp(Color.Lerp(Color.Lerp(skyNoon, skyGold, golden), marineSky, Marine), new Color(0.07f, 0.09f, 0.18f), Night);
+            RenderSettings.ambientEquatorColor = Color.Lerp(Color.Lerp(Color.Lerp(new Color(0.56f, 0.56f, 0.56f), new Color(0.62f, 0.44f, 0.32f), golden), new Color(0.6f, 0.6f, 0.6f), Marine), new Color(0.1f, 0.07f, 0.12f), Night);
+            RenderSettings.ambientGroundColor = Color.Lerp(Color.Lerp(new Color(0.26f, 0.23f, 0.19f), new Color(0.3f, 0.19f, 0.12f), golden), new Color(0.08f, 0.05f, 0.04f), Night);
             // People shaders: a faint rim from the city glow at night (cool) and the low sun at dusk (warm).
-            Shader.SetGlobalColor(RimId, Color.Lerp(new Color(0.06f, 0.05f, 0.04f), new Color(0.35f, 0.18f, 0.08f), golden * (1f - Night)) + new Color(0.12f, 0.16f, 0.3f) * Night);
-            RenderSettings.fogColor = Color.Lerp(Color.Lerp(new Color(0.68f, 0.74f, 0.82f), new Color(0.85f, 0.6f, 0.5f), golden), new Color(0.04f, 0.05f, 0.1f), Night);
+            Shader.SetGlobalColor(RimId, Color.Lerp(new Color(0.06f, 0.05f, 0.04f), new Color(0.4f, 0.2f, 0.08f), golden * (1f - Night)) + new Color(0.12f, 0.16f, 0.3f) * Night);
+            Shader.SetGlobalFloat(NightId, Night);
+            // Fog: a pale blue haze far off at midday, warm haze at golden hour, dense grey-white marine layer.
+            var fogDay = new Color(0.72f, 0.8f, 0.9f);
+            var fogGold = evening ? new Color(0.96f, 0.72f, 0.52f) : new Color(0.92f, 0.78f, 0.66f);
+            var fogMarine = new Color(0.8f, 0.82f, 0.84f);
+            RenderSettings.fogColor = Color.Lerp(Color.Lerp(Color.Lerp(fogDay, fogGold, golden), fogMarine, Marine), new Color(0.04f, 0.05f, 0.1f), Night);
+            float start = Mathf.Lerp(Mathf.Lerp(260f, 150f, golden), 25f, Marine);
+            float end = Mathf.Lerp(Mathf.Lerp(2600f, 1700f, golden), 520f, Marine);
+            end = Mathf.Lerp(end, 1500f, Night);
             if (Overcast > 0.001f)
             {
                 // Rain clouds: a flatter, greyer sky light by day; at night only a little haze, so the neon still pops.
@@ -178,27 +226,41 @@ namespace NeonGateway
                 var grey = new Color(0.42f, 0.45f, 0.5f) * (1f - 0.85f * Night);
                 RenderSettings.ambientSkyColor = Color.Lerp(RenderSettings.ambientSkyColor, grey, o * 0.6f);
                 RenderSettings.fogColor = Color.Lerp(RenderSettings.fogColor, grey * 1.2f, o * 0.7f);
+                start = Mathf.Lerp(start, 45f, Overcast);
+                end = Mathf.Lerp(end, 380f, Overcast);
             }
-            RenderSettings.fogStartDistance = Mathf.Lerp(120f, 45f, Overcast);
-            RenderSettings.fogEndDistance = Mathf.Lerp(520f, 300f, Overcast);
+            RenderSettings.fogStartDistance = start;
+            RenderSettings.fogEndDistance = Mathf.Min(end, ViewDistance - 60f);
             if (sky != null)
             {
                 sky.SetFloat("_SunSize", 0.035f);
-                sky.SetFloat("_AtmosphereThickness", Mathf.Lerp(0.9f, 1.5f, golden));
-                sky.SetFloat("_Exposure", Mathf.Lerp(1.25f, 0.08f, Night) * (1f - 0.45f * Overcast));
-                sky.SetColor("_SkyTint", Color.Lerp(Color.Lerp(new Color(0.5f, 0.55f, 0.65f), new Color(0.45f, 0.47f, 0.5f), Overcast), new Color(0.2f, 0.15f, 0.35f), Night));
-                sky.SetColor("_GroundColor", Color.Lerp(new Color(0.4f, 0.4f, 0.42f), new Color(0.03f, 0.03f, 0.06f), Night));
+                sky.SetFloat("_AtmosphereThickness", Mathf.Lerp(Mathf.Lerp(0.82f, 1.65f, golden), 1.3f, Marine));
+                sky.SetFloat("_Exposure", Mathf.Lerp(1.3f, 0.08f, Night) * (1f - 0.45f * Overcast));
+                var tint = Color.Lerp(new Color(0.4f, 0.55f, 0.78f), new Color(0.55f, 0.5f, 0.5f), golden * 0.5f);
+                sky.SetColor("_SkyTint", Color.Lerp(Color.Lerp(Color.Lerp(tint, new Color(0.45f, 0.47f, 0.5f), Overcast), new Color(0.6f, 0.62f, 0.64f), Marine), new Color(0.2f, 0.15f, 0.35f), Night));
+                sky.SetColor("_GroundColor", Color.Lerp(new Color(0.52f, 0.5f, 0.46f), new Color(0.03f, 0.03f, 0.06f), Night));
             }
             foreach (var (mat, d, n) in glow) mat.SetColor("_EmissionColor", Color.Lerp(d, n, Night));
-            if (bloom != null) bloom.intensity.value = Mathf.Lerp(0.35f, 1.15f, Night);
-            if (grade != null) grade.postExposure.value = Mathf.Lerp(0.2f, 0.5f, Night) + gradeExposure;
-            if (balance != null) balance.temperature.value = Mathf.Lerp(Mathf.Lerp(0f, 10f, golden), -10f, Night) - 6f * Overcast * (1f - Night) + gradeTemp;
-            if (grain != null) grain.intensity.value = Mathf.Lerp(0.12f, 0.22f, Night);
+            if (bloom != null) bloom.intensity.value = Mathf.Lerp(0.3f, 1.15f, Night);
+            if (grade != null)
+            {
+                grade.postExposure.value = Mathf.Lerp(0.15f, 0.5f, Night) + gradeExposure;
+                // Midday is crisper and more saturated; the marine layer flattens it.
+                grade.contrast.value = 14f + 8f * (1f - golden) * (1f - Night) * (1f - Marine) + gradeContrast;
+                grade.saturation.value = -6f + 10f * (1f - Night) * (1f - Marine) + gradeSat;
+            }
+            if (balance != null) balance.temperature.value = Mathf.Lerp(Mathf.Lerp(2f, evening ? 14f : 8f, golden), -10f, Night) - 6f * Overcast * (1f - Night) - 5f * Marine + gradeTemp;
+            if (grain != null) grain.intensity.value = Mathf.Lerp(0.1f, 0.22f, Night);
+            currentHour = hour;
         }
+
+        float currentHour;
 
         /// <summary>Turns the real point lights on for the lamps nearest the camera at night.</summary>
         public void UpdateLamps(Vector3 focus)
         {
+            this.focus = focus;
+            UpdateProbe(focus);
             bool on = Night > 0.5f;
             if (!on) { foreach (var l in lampLights) l.enabled = false; return; }
             // The nearest few, picked without sorting (no closure, no allocation).
@@ -218,6 +280,31 @@ namespace NeonGateway
                 l.enabled = nearest[i] >= 0;
                 if (l.enabled) { l.transform.position = lamps[nearest[i]]; l.intensity = 55f * Night; }
             }
+        }
+
+        /// <summary>Re-renders the reflection probe (a face a frame) when the camera moved on or the light changed.</summary>
+        void UpdateProbe(Vector3 at)
+        {
+            if (probe == null) return;
+            probeClock += 0.5f;
+            bool moved = (at - probeAt).sqrMagnitude > 140f * 140f;
+            bool light = Mathf.Abs(Mathf.DeltaAngle(currentHour * 15f, probeHour * 15f)) > 7.5f;
+            if (!moved && !light && probeClock < 20f) return;
+            probeAt = at;
+            probeHour = currentHour;
+            probeClock = 0;
+            probe.transform.position = at + Vector3.up * 3f;
+            probe.RenderProbe();
+        }
+
+        /// <summary>For preview renders (no frame loop): place the probe and render all its faces now.</summary>
+        public void ProbeForShot(Vector3 at)
+        {
+            if (probe == null) return;
+            focus = at;
+            probe.timeSlicingMode = ReflectionProbeTimeSlicingMode.NoTimeSlicing;
+            probe.transform.position = at + Vector3.up * 3f;
+            probe.RenderProbe();
         }
     }
 }

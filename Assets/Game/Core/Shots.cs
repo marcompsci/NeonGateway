@@ -17,6 +17,10 @@ namespace NeonGateway
             public string Name;
             public float Hour;
             public Func<Transform, Atmosphere, (Vector3 eye, Vector3 at, float fov)> Build;
+            /// <summary>Sequence shots (round 4): after Build, Frame(i) advances the scene to frame i and
+            /// returns its framing; the frames are tiled into one contact sheet.</summary>
+            public int Frames;
+            public Func<int, (Vector3 eye, Vector3 at, float fov)> Frame;
         }
 
         public static List<Shot> All()
@@ -38,6 +42,8 @@ namespace NeonGateway
             list.Add(new Shot { Name = "people_shoes", Hour = 13.5f, Build = (root, sky) => Shoes(root) });
             list.Add(new Shot { Name = "people_dusk", Hour = 19.7f, Build = (root, sky) => People(root) });
             list.Add(new Shot { Name = "people_night", Hour = 22.5f, Build = (root, sky) => Night(root, sky) });
+            AnimSequences.Add(list);
+            WorldShots.Add(list);
             return list;
         }
 
@@ -45,9 +51,9 @@ namespace NeonGateway
         // height of the tile under them (raised sidewalk/plaza or road).
         static readonly Vector3 Plaza = new Vector3(34.2f, 0f, 106f);
 
-        static float GroundAt(Vector3 p)
+        internal static float GroundAt(Vector3 p)
         {
-            var k = District.PortAuroraDocks.Tile(Units.ToSim(p));
+            var k = District.PortAurora.Tile(Units.ToSim(p));
             return k == TileKind.Sidewalk || k == TileKind.Plaza ? CityBuilder.Kerb : 0f;
         }
 
@@ -304,16 +310,27 @@ namespace NeonGateway
             var root = new GameObject("Shot " + shot.Name).transform;
             try
             {
-                var builder = new CityBuilder(District.PortAuroraDocks, root);
+                var builder = new CityBuilder(District.PortAurora, root);
                 builder.Build();
                 var sky = new Atmosphere(root, builder.NightGlow, builder.LampPositions);
                 sky.SetHour(shot.Hour);
+                var groundWas = HumanView.GroundHeight;
+                HumanView.GroundHeight = GroundAt;
                 var (eye, at, fov) = shot.Build(root, sky);
                 var cam = new ChaseCamera(root).Cam;
                 cam.transform.SetPositionAndRotation(eye, Quaternion.LookRotation(at - eye));
                 cam.fieldOfView = fov;
-                if (shot.Name.StartsWith("people")) cam.nearClipPlane = 0.05f;
+                if (shot.Name.StartsWith("people") || shot.Name.StartsWith("anim")) cam.nearClipPlane = 0.05f;
+                if (shot.Name.StartsWith("world") || shot.Name == "aerial") { cam.farClipPlane = 3000f; sky.ViewDistance = 3000f; sky.SetHour(shot.Hour); }
                 sky.UpdateLamps(eye);
+                sky.ProbeForShot(eye);
+                if (shot.Frames > 0)
+                {
+                    var sheet = AnimSequences.Sheet(shot, cam, sky);
+                    HumanView.GroundHeight = groundWas;
+                    return sheet;
+                }
+                HumanView.GroundHeight = groundWas;
                 const int W = 1600, H = 740;
                 var rt = new RenderTexture(W, H, 24, RenderTextureFormat.ARGB32) { antiAliasing = 4 };
                 cam.targetTexture = rt;

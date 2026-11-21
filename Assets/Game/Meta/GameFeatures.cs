@@ -497,7 +497,7 @@ namespace NeonGateway
         void RefreshHomes()
         {
             HomeSpots.Clear();
-            foreach (var h in Homes.Owned(Session.Progress)) HomeSpots.Add(City != null ? Homes.Spawn(h, City.District).Position : Homes.Spawn(h, District.PortAuroraDocks).Position);
+            foreach (var h in Homes.Owned(Session.Progress)) HomeSpots.Add(City != null ? Homes.Spawn(h, City.District).Position : Homes.Spawn(h, District.PortAurora).Position);
             Hud?.Minimap.SetHomes(HomeSpots);
         }
 

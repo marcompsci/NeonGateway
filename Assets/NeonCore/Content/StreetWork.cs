@@ -10,13 +10,19 @@ namespace NeonCore
     /// </summary>
     public static class StreetWork
     {
-        /// <summary>Stops a car can reach on the docks map.</summary>
+        /// <summary>Stops a car can reach (the docks ones, then the region's; a district uses those it has).</summary>
         public static readonly ZoneID[] Stops =
         {
             ZoneID.Pier4, ZoneID.Pier9, ZoneID.LanternAlleyDrop, ZoneID.ParkLantern, ZoneID.ContainerLantern,
             ZoneID.AlleyLantern, ZoneID.NeonRowBay, ZoneID.MarketLane, ZoneID.SignalLantern, ZoneID.TideLantern,
             ZoneID.PrintShop, ZoneID.OverlookGate, ZoneID.Pier15, ZoneID.NightMarket,
+            ZoneID.HeightsPark, ZoneID.EmberSteps, ZoneID.PalomaCourt, ZoneID.AuroraPlaza, ZoneID.SatelliteDiner,
+            ZoneID.DriftwoodMotel, ZoneID.SunburstFuel, ZoneID.IronsideGate, ZoneID.WharfMarket, ZoneID.SundialPier,
+            ZoneID.GullLookout, ZoneID.Boardwalk,
         };
+
+        /// <summary>On a big map a fare or parcel goes no further than this (points), so jobs stay a few minutes long.</summary>
+        public const double LargeMapReach = 7000.0;
 
         static readonly string[] Riders =
         {
@@ -57,7 +63,8 @@ namespace NeonCore
             for (int f = 0; f < 2; f++)
             {
                 var pickup = stops[(int)(rng.Next() % (ulong)Math.Min(5, stops.Count))];
-                var far = stops.FindAll(z => z != pickup && (C(z) - C(pickup)).Length > 1100);
+                var far = stops.FindAll(z => z != pickup && (C(z) - C(pickup)).Length > 1100
+                                             && (!district.IsLarge || (C(z) - C(pickup)).Length < LargeMapReach));
                 if (far.Count == 0) far = stops.FindAll(z => z != pickup);
                 var drop = far[(int)(rng.Next() % (ulong)far.Count)];
                 string rider = Riders[(int)(rng.Next() % (ulong)Riders.Length)];
@@ -72,7 +79,7 @@ namespace NeonCore
                     new[] { $"Pick up at {pickName}", $"Drop off at {dropName}" }, collectLabel: "TAXI", startsHere: true));
             }
             {
-                var far = stops.FindAll(z => (C(z) - from).Length > 900);
+                var far = stops.FindAll(z => (C(z) - from).Length > 900 && (!district.IsLarge || (C(z) - from).Length < LargeMapReach));
                 if (far.Count == 0) far = stops;
                 var to = far[(int)(rng.Next() % (ulong)far.Count)];
                 string cargo = Parcels[(int)(rng.Next() % (ulong)Parcels.Length)];

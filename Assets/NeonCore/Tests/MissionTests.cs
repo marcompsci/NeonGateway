@@ -292,7 +292,7 @@ namespace NeonCore.Tests
     /// <summary>Mission content checks (Swift ContentValidationTests' mission tests, now that missions are ported).</summary>
     public sealed class MissionContentTests
     {
-        readonly District district = District.PortAuroraDocks;
+        readonly District district = District.PortAurora;   // round 4: the jobs run in the region
 
         /// <summary>Drives a job with the autopilot through the real physics and walls (no patrols), always heading
         /// for the nearest unfinished target. Returns the finished run and the hard knocks.</summary>
@@ -390,13 +390,18 @@ namespace NeonCore.Tests
 
         public void TestStreetWorkIsReachableAndBeatable()
         {
-            var starts = new[] { GameCoreSpawns.SafehouseRoad.Position, district.Center(new TileCoord(15, 44)), district.Center(new TileCoord(2, 29)), district.Center(new TileCoord(30, 9)) };
+            var starts = new[]
+            {
+                GameCoreSpawns.SafehouseRoad.Position, district.Center(District.FromDocks(15, 44)), district.Center(District.FromDocks(2, 29)),
+                district.Center(District.FromDocks(30, 9)), district.Center(new TileCoord(99, 30)), district.Center(new TileCoord(60, 36)),
+                district.Center(new TileCoord(86, 10)),
+            };
             var from = starts[0];
             for (ulong seed = 1; seed <= 24; seed++)
             {
                 from = starts[(int)(seed % (ulong)starts.Length)];
                 Check.False(district.Tile(from).IsSolid(), "test start on a road");
-                var board = StreetWork.Board(seed, from);
+                var board = StreetWork.Board(seed, from, district);
                 Check.Equal(3, board.Count);
                 Check.Equal(MissionKind.Taxi, board[0].Kind);
                 Check.Equal(MissionID.Courier, board[2].Id);
@@ -411,8 +416,8 @@ namespace NeonCore.Tests
                 }
                 if (board[0].Objectives[0].Zones[0] == board[0].Objectives[1].Zones[0]) Check.Fail("pickup and drop-off are the same");
             }
-            var a = StreetWork.Board(3, from);
-            var b = StreetWork.Board(3, from);
+            var a = StreetWork.Board(3, from, district);
+            var b = StreetWork.Board(3, from, district);
             Check.Equal(a[0].Title, b[0].Title, "same seed, same board");
         }
 

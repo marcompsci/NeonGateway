@@ -324,7 +324,8 @@ namespace NeonCore.Tests
     {
         public void TestEveryHomeIsOnOpenGroundInItsNeighbourhood()
         {
-            var d = District.PortAuroraDocks;
+            // Home tiles are Port Aurora region tiles (round 4); the docks homes keep their docks world positions.
+            var d = District.PortAurora;
             foreach (var h in Homes.AllCases)
             {
                 var spec = h.Spec();
@@ -335,6 +336,8 @@ namespace NeonCore.Tests
                 Check.Equal(h, Homes.FromRaw(h.RawValue()).Value);
             }
             Check.Equal(GameCoreSpawns.SafehouseRoad.Position, Homes.Spawn(HomeID.SafehouseRow, d).Position);
+            Check.Equal(GameCoreSpawns.SafehouseRoad.Position, Homes.Spawn(HomeID.SafehouseRow, District.PortAuroraDocks).Position);
+            Check.Equal(7, Homes.ForSale.Count);
         }
 
         public void TestBuyingAHome()

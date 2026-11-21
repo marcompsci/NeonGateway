@@ -3,8 +3,9 @@ using System.Collections.Generic;
 
 namespace NeonCore
 {
-    /// <summary>Places the player can live: the Safehouse garage (always theirs) and four more to buy.</summary>
-    public enum HomeID { SafehouseRow, HillsideLoft, EastHarborFlat, DocksLockup, AlleysWalkup }
+    /// <summary>Places the player can live: the Safehouse garage (always theirs) and seven more to buy, three of them in
+    /// the new Port Aurora neighbourhoods (Lantern Heights, Paloma Hills, Sundial Beach).</summary>
+    public enum HomeID { SafehouseRow, HillsideLoft, EastHarborFlat, DocksLockup, AlleysWalkup, GaslightVictorian, PalomaBungalow, SundialCottage }
 
     public sealed class HomeSpec
     {
@@ -15,7 +16,8 @@ namespace NeonCore
         public readonly string Blurb;
         public readonly int Price;
         public readonly int RequiredRepLevel;
-        /// <summary>Road tile the player wakes up on, and the heading.</summary>
+        /// <summary>Road tile the player wakes up on, and the heading (Port Aurora region tiles; the docks map
+        /// sits in the region at the same world positions, 16 rows down).</summary>
         public readonly TileCoord SpawnTile;
         public readonly double Heading;
         /// <summary>Road tile where the player's car waits.</summary>
@@ -42,19 +44,25 @@ namespace NeonCore
         static readonly Dictionary<HomeID, HomeSpec> Specs = new Dictionary<HomeID, HomeSpec>
         {
             [HomeID.SafehouseRow] = new HomeSpec(HomeID.SafehouseRow, "The Safehouse", "Safehouse Row",
-                "Your garage off Harbor Avenue. Where it all started.", 0, 0, new TileCoord(19, 18), -Math.PI / 2, new TileCoord(18, 18)),
+                "Your garage off Harbor Avenue. Where it all started.", 0, 0, District.FromDocks(19, 18), -Math.PI / 2, District.FromDocks(18, 18)),
             [HomeID.AlleysWalkup] = new HomeSpec(HomeID.AlleysWalkup, "Lantern Walk-up", "The Alleys",
-                "A third-floor walk-up over a noodle bar. Cheap, loud, close to everything west.", 4_500, 0, new TileCoord(2, 23), -Math.PI / 2, new TileCoord(3, 25)),
+                "A third-floor walk-up over a noodle bar. Cheap, loud, close to everything west.", 4_500, 0, District.FromDocks(2, 23), -Math.PI / 2, District.FromDocks(3, 25)),
             [HomeID.DocksLockup] = new HomeSpec(HomeID.DocksLockup, "Pier Row Lock-up", "The Docks",
-                "A roller-door lock-up between the container rows. Smells of salt and diesel.", 6_000, 0, new TileCoord(12, 41), 0, new TileCoord(14, 41)),
+                "A roller-door lock-up between the container rows. Smells of salt and diesel.", 6_000, 0, District.FromDocks(12, 41), 0, District.FromDocks(14, 41)),
             [HomeID.EastHarborFlat] = new HomeSpec(HomeID.EastHarborFlat, "Beacon Street Flat", "East Harbor",
-                "A corner flat above a laundromat with a view of the night market.", 9_000, 1, new TileCoord(30, 28), 0, new TileCoord(32, 28)),
+                "A corner flat above a laundromat with a view of the night market.", 9_000, 1, District.FromDocks(30, 28), 0, District.FromDocks(32, 28)),
             [HomeID.HillsideLoft] = new HomeSpec(HomeID.HillsideLoft, "Ridgeview Loft", "Hillside",
-                "A glass-fronted loft up on the hill. The whole bay lights up below you at night.", 12_000, 2, new TileCoord(10, 9), 0, new TileCoord(8, 9)),
+                "A glass-fronted loft up on the hill. The whole bay lights up below you at night.", 12_000, 2, District.FromDocks(10, 9), 0, District.FromDocks(8, 9)),
+            [HomeID.GaslightVictorian] = new HomeSpec(HomeID.GaslightVictorian, "Gaslight Street Victorian", "Lantern Heights",
+                "A pastel Victorian with a bay window and a stoop, high on the hill. Fog in the morning, the whole skyline at night.", 15_000, 2, new TileCoord(13, 10), 0, new TileCoord(15, 10)),
+            [HomeID.PalomaBungalow] = new HomeSpec(HomeID.PalomaBungalow, "Calle Alba Bungalow", "Paloma Hills",
+                "A white stucco bungalow under red clay tiles, a lemon tree by the porch and a garage for one.", 18_000, 3, new TileCoord(86, 10), 0, new TileCoord(88, 10)),
+            [HomeID.SundialCottage] = new HomeSpec(HomeID.SundialCottage, "Sundial Beach Cottage", "Sundial Beach",
+                "A weathered cottage on the boardwalk. You can hear the surf and see the wheel turning from bed.", 25_000, 4, new TileCoord(99, 30), -Math.PI / 2, new TileCoord(99, 32)),
         };
 
         /// <summary>The homes that can be bought (all but the Safehouse).</summary>
-        public static readonly IReadOnlyList<HomeID> ForSale = new[] { HomeID.AlleysWalkup, HomeID.DocksLockup, HomeID.EastHarborFlat, HomeID.HillsideLoft };
+        public static readonly IReadOnlyList<HomeID> ForSale = new[] { HomeID.AlleysWalkup, HomeID.DocksLockup, HomeID.EastHarborFlat, HomeID.HillsideLoft, HomeID.GaslightVictorian, HomeID.PalomaBungalow, HomeID.SundialCottage };
 
         public static HomeSpec Spec(this HomeID id) => Specs[id];
 
@@ -117,8 +125,10 @@ namespace NeonCore
             return list;
         }
 
-        public static SpawnPoint Spawn(HomeID id, District d) => new SpawnPoint(d.Center(id.Spec().SpawnTile), id.Spec().Heading);
-        public static Vec2 Parking(HomeID id, District d) => d.Center(id.Spec().ParkTile);
+        /// <summary>Where the player wakes up at a home. Home tiles are region tiles; the docks map keeps the same world
+        /// positions, so the answer is the same for either district (`d` is kept for the callers).</summary>
+        public static SpawnPoint Spawn(HomeID id, District d) => new SpawnPoint(District.PortAurora.Center(id.Spec().SpawnTile), id.Spec().Heading);
+        public static Vec2 Parking(HomeID id, District d) => District.PortAurora.Center(id.Spec().ParkTile);
 
         /// <summary>The owned home closest to `position` (ties go to the earlier one, the Safehouse first).</summary>
         public static HomeID Nearest(PlayerProgress p, District d, Vec2 position)
@@ -128,7 +138,7 @@ namespace NeonCore
             foreach (var h in AllCases)
             {
                 if (!Owns(h, p)) continue;
-                double dist = (d.Center(h.Spec().SpawnTile) - position).Length;
+                double dist = (Spawn(h, d).Position - position).Length;
                 if (dist < bestD) { bestD = dist; best = h; }
             }
             return best;

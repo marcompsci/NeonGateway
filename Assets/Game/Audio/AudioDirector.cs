@@ -181,8 +181,9 @@ namespace NeonGateway
                     double d = (p.Car.Position - me).Length / Units.PointsPerMetre;
                     siren = Mathf.Max(siren, Mathf.Clamp01(1f - (float)d / 140f));
                 }
-                // The harbour is the south of the map (the docks, rows 38+).
-                double dockY = (city.District.Rows - 38) * city.District.TileSize;
+                // The harbour is the docks' quay line (same world position on the old docks map and
+                // inside the bigger Port Aurora region).
+                const double dockY = 1280;
                 Street.Harbour = Mathf.Clamp01((float)((dockY + 400 - me.Y) / 800));
                 Street.Ambience = 1;
             }

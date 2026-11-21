@@ -120,6 +120,9 @@ namespace NeonCore
         SunsetPier, AuroraNeedle, MirrorLake,
         /// <summary>A spot the player picked on the phone's Map.</summary>
         Waypoint,
+        // The Port Aurora region (round 4): the new neighbourhoods.
+        HeightsPark, EmberSteps, PalomaCourt, AuroraPlaza, SatelliteDiner, DriftwoodMotel, SunburstFuel, IronsideGate,
+        WharfMarket, SundialPier, GullLookout, Boardwalk,
     }
 
     public static class ZoneIDExtensions
@@ -343,7 +346,8 @@ namespace NeonCore
         /// <summary>The neighbourhood name at `p`, or the district name (Swift `neighborhood(at:)`).</summary>
         public string NeighborhoodName(Vec2 p)
         {
-            foreach (var n in Neighborhoods) if (n.Rect.Contains(p)) return n.Name;
+            // An index loop: the HUD asks every frame and an interface foreach would allocate.
+            for (int i = 0; i < Neighborhoods.Count; i++) if (Neighborhoods[i].Rect.Contains(p)) return Neighborhoods[i].Name;
             return Name;
         }
 
@@ -412,15 +416,21 @@ namespace NeonCore
         }
 
         /// <summary>A comfortable driving route: like `Path`, but steps next to a wall cost 3 and off-road
-        /// costs 2. Dijkstra on a binary heap; ties break on (cost, column, row).</summary>
+        /// costs 2; driving against a divided road's flow (the region's expressway) costs `WrongWayCost` more.
+        /// Dijkstra on a binary heap; ties break on (cost, column, row).</summary>
         public List<TileCoord> DrivingRoute(TileCoord a, TileCoord b)
         {
             if (Tile(a).IsSolid() || Tile(b).IsSolid()) return null;
             int StepCost(TileCoord c)
             {
+                // A divided highway's barriers (fence tiles beside it) don't count as walls: its lanes are built for them.
+                bool highway = Tile(c) == TileKind.Highway;
                 for (int dc = -1; dc <= 1; dc++)
                     for (int dr = -1; dr <= 1; dr++)
-                        if (Tile(new TileCoord(c.Col + dc, c.Row + dr)).IsSolid()) return 3;
+                    {
+                        var k = Tile(new TileCoord(c.Col + dc, c.Row + dr));
+                        if (k.IsSolid() && !(highway && k == TileKind.Fence)) return 3;
+                    }
                 return Tile(c).IsOffRoad() ? 2 : 1;
             }
             var cost = new Dictionary<TileCoord, int> { [a] = 0 };
@@ -438,7 +448,7 @@ namespace NeonCore
                 {
                     var n = new TileCoord(current.Col + dc, current.Row + dr);
                     if (Tile(n).IsSolid() || done.Contains(n)) continue;
-                    int candidate = top.Cost + StepCost(n);
+                    int candidate = top.Cost + StepCost(n) + (WrongWay(n, dc) ? WrongWayCost : 0);
                     int existing = cost.TryGetValue(n, out var e) ? e : int.MaxValue;
                     if (candidate < existing)
                     {

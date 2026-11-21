@@ -44,7 +44,7 @@ namespace NeonGateway
             int car = game.ScriptDriveOwnCar();
             Ticks(game, 5, dt);
             var heading = Math.PI;
-            game.City.Teleport(game.City.District.Center(new TileCoord(19, 18)), heading);
+            game.City.Teleport(game.City.District.Center(District.FromDocks(19, 18)), heading);
             bool hit = false;
             for (int i = 0; i < 90 && !hit; i++)
             {
@@ -66,7 +66,7 @@ namespace NeonGateway
 
             // Tyres: a sideways slide leaves skid marks and smoke.
             int marks = game.Fx.SkidSegments;
-            game.City.Teleport(game.City.District.Center(new TileCoord(10, 20)), 0);
+            game.City.Teleport(game.City.District.Center(District.FromDocks(10, 20)), 0);
             for (int i = 0; i < 40; i++)
             {
                 game.City.CurrentVehicle.State.Velocity = new Vec2(250, 160);
@@ -108,7 +108,7 @@ namespace NeonGateway
             p.Credits += 10_000;
             game.BuyHome(HomeID.DocksLockup);
             Need(Homes.Owns(HomeID.DocksLockup, p), "home not bought");
-            game.City.Teleport(game.City.District.Center(new TileCoord(30, 43)), 0);
+            game.City.Teleport(game.City.District.Center(District.FromDocks(30, 43)), 0);
             Ticks(game, 5, dt);
             Need(game.HomeNow == HomeID.DocksLockup, "nearest home isn't the lock-up");
             game.RestartAtSafehouse();
@@ -246,7 +246,125 @@ namespace NeonGateway
             Ticks(game, 10, dt);
             Need(!Fader.ReducedMotion && !Ui.ColourBlind && Mathf.Approximately(Ui.TextScale, 1f), "accessibility didn't switch back");
             Debug.Log("[NG Smoke] accessibility ok: reduced motion, subtitles, high contrast, colour-blind markers, text size");
+            Animation(game, dt);
             game.Weather.Release();
+        }
+
+        /// <summary>Round 4 animation: getting into and out of a car completes (and the controls come
+        /// back), a near miss makes someone dodge, a fall ends lying down and getting up completes,
+        /// punches land, and every motion poses without exceptions or broken (NaN) bones.</summary>
+        static void Animation(Bootstrap game, float dt)
+        {
+            game.RestartAtSafehouse();
+            Ticks(game, 20, dt);
+            if (game.City.EnterableVehicle == null)
+            {
+                int own = game.OwnedCarIndex();
+                Need(own >= 0, "no car to get into");
+                var cs = game.City.Vehicles[own].State;
+                game.City.Teleport(cs.Position + cs.Right * -40, cs.Heading);
+                Ticks(game, 5, dt);
+            }
+            Need(game.City.IsOnFoot && game.City.EnterableVehicle != null, "no enterable car beside the player");
+            int done = game.AnimTransitions;
+            game.ScriptEnterExit();
+            Ticks(game, 3, dt);
+            Need(game.City.CurrentVehicle != null && game.AnimTransitionActive && game.AnimHoldsInput, "entry didn't start a transition");
+            int n = 0;
+            while (game.AnimTransitionActive && n++ < 300) game.Tick(dt);
+            Ticks(game, 20, dt);
+            Need(game.AnimTransitions == done + 1 && !game.AnimHoldsInput, $"entry didn't finish ({n} ticks)");
+            Need(game.PlayerView.SitAmount > 0.9f, $"not seated after getting in (sit {game.PlayerView.SitAmount:0.00})");
+            int inTicks = n;
+            game.ScriptEnterExit();
+            Ticks(game, 3, dt);
+            Need(game.City.IsOnFoot && game.AnimTransitionActive, "exit didn't start a transition");
+            n = 0;
+            while (game.AnimTransitionActive && n++ < 300) game.Tick(dt);
+            Ticks(game, 10, dt);
+            Need(game.AnimTransitions == done + 2 && game.PlayerView.SitAmount < 0.1f, "exit didn't finish");
+            Need(Vector3.Distance(game.PlayerView.DrawnPosition, Units.ToWorld(game.City.Foot.Position, game.PlayerView.DrawnPosition.y)) < 0.6f, "body not where the sim put it after getting out");
+            Debug.Log($"[NG Smoke] anim enter/exit ok: in {inTicks} ticks, out {n} ticks");
+
+            var holder = new GameObject("AnimSmoke").transform;
+            try
+            {
+                var basePos = Units.ToWorld(game.City.Foot.Position) + new Vector3(0f, 0f, 30f);
+                // A near miss: a car coming straight at someone at 12 m/s.
+                var crowd = new CrowdDirector();
+                var person = new HumanView(HumanLook.Random(4242), holder, false);
+                var cars = new System.Collections.Generic.List<(Vector3, Vector3)>();
+                bool dodged = false;
+                for (int i = 0; i < 90; i++)
+                {
+                    var carPos = basePos + new Vector3(-14f + 12f * i * dt, 0f, 0.6f);
+                    cars.Clear(); cars.Add((carPos, new Vector3(12f, 0f, 0f)));
+                    crowd.Begin(Vector3.up * 1.6f, false, cars, dt);
+                    person.AbsorbPushes = true; person.TrustSpeed = false;
+                    person.Pose(basePos, 0f, 0f, HumanMotion.Stand, dt);
+                    crowd.Drive(1, person, 0f, HumanMotion.Stand, dt);
+                    dodged |= person.Dodging;
+                }
+                Need(dodged && crowd.Dodges > 0, "no dodge from a near miss");
+                Need(Vector3.Distance(person.DrawnPosition, basePos) > 0.2f, "the dodge didn't move the body");
+                // A noise: a startle.
+                crowd.Noise(basePos + new Vector3(3f, 0f, 0f), 1f);
+                for (int i = 0; i < 60; i++) { crowd.Begin(Vector3.up * 1.6f, false, null, dt); person.Pose(basePos, 0f, 0f, HumanMotion.Stand, dt); crowd.Drive(1, person, 0f, HumanMotion.Stand, dt); }
+                Need(crowd.Startles > 0, "no startle at a crash nearby");
+                Debug.Log($"[NG Smoke] anim reactions ok: {crowd.Dodges} dodge, {crowd.Startles} startle");
+
+                // Punches, a fall and getting up.
+                var a = new HumanView(HumanLook.Player(), holder, true);
+                var b = new HumanView(HumanLook.Random(777), holder, true);
+                var pa = basePos + new Vector3(4f, 0f, 0f); var pb = pa + new Vector3(0.9f, 0f, 0f);
+                for (int i = 0; i < 70; i++)
+                {
+                    var m = (i % 25) < 10 ? HumanMotion.Punch : HumanMotion.Stand;
+                    if (i % 25 == 0) b.Hit(pa, 0.8f, a.PunchContact, true);
+                    a.Pose(pa, 90f, 0f, m, dt);
+                    b.Pose(pb, -90f, 0f, HumanMotion.Stand, dt);
+                }
+                Need(a.Animator.StrikesThrown >= 3 && b.Animator.HitsTaken >= 3, $"punches didn't land ({a.Animator.StrikesThrown} thrown, {b.Animator.HitsTaken} taken)");
+                b.Knock(pb - pa, 0.6f, false);
+                int f = 0;
+                while (!b.Lying && f++ < 200) b.Pose(pb, -90f, 0f, HumanMotion.Down, dt);
+                Need(b.Lying && b.Animator.FallsCompleted == 1, $"the fall didn't end lying down ({f} ticks)");
+                for (int i = 0; i < 30; i++) b.Pose(pb, -90f, 0f, HumanMotion.Down, dt);
+                int g = 0;
+                b.Pose(pb, -90f, 0f, HumanMotion.Stand, dt);
+                Need(b.Animator.GettingUp, "getting up didn't start");
+                while (b.Animator.GettingUp && g++ < 300) b.Pose(pb, -90f, 0f, HumanMotion.Stand, dt);
+                Need(b.Animator.GetUpsCompleted == 1 && b.DownAmount < 0.01f, "getting up didn't finish");
+                Debug.Log($"[NG Smoke] anim fall ok: down in {f} ticks, up in {g} ticks, {a.Animator.StrikesThrown} punches thrown");
+
+                // Every motion poses cleanly (and the vehicle ones with a vehicle).
+                var car = new VehicleView("kestrel", Color.gray, holder);
+                var bike = new VehicleView("vexa", Color.gray, holder);
+                var c = basePos + new Vector3(-6f, 0f, 0f);
+                car.Pose(c, 0f, 0f, 0f, false, false, dt);
+                bike.Pose(c + new Vector3(-4f, 0f, 0f), 0f, 0f, 0f, false, false, dt);
+                foreach (HumanMotion m in Enum.GetValues(typeof(HumanMotion)))
+                {
+                    for (int i = 0; i < 40; i++)
+                    {
+                        if (m == HumanMotion.Sit) { a.SetVehicle(car, 0.5f, 0f); a.Tilt = car.SeatRotation; a.Pose(car.SeatWorld, 0f, 0f, m, dt); }
+                        else if (m == HumanMotion.Ride) { a.SetVehicle(bike, 0.5f, 0f); a.Tilt = bike.SeatRotation; a.Pose(bike.SeatWorld, 0f, 0f, m, dt); }
+                        else { a.Tilt = Quaternion.identity; a.Pose(pa + new Vector3(0f, m == HumanMotion.Seated ? 0.5f : 0f, 0f), 90f, m == HumanMotion.Walk ? 1.4f : m == HumanMotion.Run || m == HumanMotion.Flee ? 5f : 0f, m, dt); }
+                    }
+                    var hp = a.HeadPosition;
+                    Need(!float.IsNaN(hp.x) && !float.IsNaN(hp.y) && hp.y > a.Root.transform.position.y - 0.5f && hp.y < a.Root.transform.position.y + 2.5f, $"broken pose in {m}: head at {hp}");
+                }
+                // Doors and the steering wheel.
+                car.DoorOpen = 1f;
+                Need(car.HasDoor && Vector3.Distance(car.DoorHandleWorld, car.DoorStandWorld) < 2.5f, "door points out of place");
+                car.DoorOpen = 0f;
+                Debug.Log("[NG Smoke] anim motions ok: every HumanMotion posed, door and wheel parts built");
+                person.Destroy(); a.Destroy(); b.Destroy(); car.Dispose(); bike.Dispose();
+            }
+            finally
+            {
+                UnityEngine.Object.DestroyImmediate(holder.gameObject);
+            }
         }
     }
 }

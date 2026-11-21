@@ -55,7 +55,9 @@ namespace NeonGateway
                 // Inertia: the hanging part lags behind the acceleration, in the parent's frame.
                 var parent = s.T.parent;
                 var la = parent != null ? parent.InverseTransformDirection(a) : a;
-                var force = new Vector2(la.z, -la.x) * s.Gain;                     // forward acceleration swings the hanging end back (+pitch), sideways rolls it
+                // Forward acceleration swings the hanging end back (+pitch), sideways rolls it; the
+                // up-and-down of a run or a landing gives it a little flick too (round 4).
+                var force = new Vector2(la.z + Mathf.Abs(la.y) * 0.25f * Mathf.Sign(s.Angle.x + 0.001f), -la.x) * s.Gain;
                 var acc = -s.Stiffness * s.Angle - s.Damping * s.AngVel + force;
                 s.AngVel += acc * dt;
                 s.Angle += s.AngVel * dt;

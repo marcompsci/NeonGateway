@@ -3,7 +3,9 @@ using UnityEngine;
 
 namespace NeonGateway
 {
-    public enum HumanMotion { Stand, Walk, Run, Sit, Punch, Down, Flee }
+    /// <summary>What a body is doing. Sit: a car seat; Ride: on a bike; Seated: a bench or ledge (the
+    /// root is the seat); Cower: crouched, hands over the head; Surrender: hands up, then kneeling.</summary>
+    public enum HumanMotion { Stand, Walk, Run, Sit, Punch, Down, Flee, Ride, Seated, Cower, Surrender }
 
     // The order of these matches Tools/people (file names are the lower-case names).
     public enum HairStyle { Bald, Buzz, Crop, Fade, Afro, CurlyTop, Braids, Locs, Ponytail, Bob, Long, Bun, Cornrows }

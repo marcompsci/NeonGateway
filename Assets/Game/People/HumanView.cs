@@ -97,6 +97,7 @@ namespace NeonGateway
 
         public void SetLook(HumanLook look)
         {
+            ResetMotionState();
             Look = look.Clone();
             var l = Look;
             l.Frame = Mathf.Clamp(l.Frame, 0, 1);
@@ -219,6 +220,7 @@ namespace NeonGateway
                 eyeR = Eye("EyeR", headBone, A.EyeR - headJoint, l.EyeColour, A);
             }
             face = new HumanFace(faceRenderers.ToArray(), eyeL, eyeR, seed);
+            anim.Ground = GroundHeight;
             face.SetCharacter(l.Marks);
 
             // Accessories (original shapes, no brands).
@@ -245,6 +247,8 @@ namespace NeonGateway
                 anim.Phone = phone.transform;
             }
             else anim.Phone = null;
+            carryShown = CarryKind.None; carryProp = null; carryPhone = null;
+            phoneOwned = anim.Phone;
             if (l.Bag == 2)
             {
                 var pivot = Pivot("PackPivot", chest, Vector3.zero);
@@ -507,12 +511,34 @@ namespace NeonGateway
         /// </summary>
         public void Pose(Vector3 position, float yaw, float speed, HumanMotion motion, float dt)
         {
-            Root.transform.SetPositionAndRotation(position, Quaternion.Euler(0f, yaw, 0f));
             dt = Mathf.Clamp(dt, 0f, 0.1f);
+            // A punch that knocks someone down: they go down when the fist lands, not before.
+            if (fallDelay > 0f) { fallDelay -= dt; if (motion == HumanMotion.Down) motion = HumanMotion.Stand; }
+            var at = VisualPosition(position, speed, motion, dt);
+            float y = VisualYaw(yaw, dt);
+            Root.transform.SetPositionAndRotation(at, Quaternion.Euler(0f, y, 0f) * Tilt);
+            TickHits(dt);
+            // Far crowd: animate at half rate (alternate frames per person), skip the face and springs.
+            bool far = farLod && !HiDetail;
+            anim.Cheap = far;
+            anim.TrustSpeed = TrustSpeed;
+            if (far)
+            {
+                skipDt += dt;
+                skipFrame++;
+                if (((skipFrame + (int)(seed & 1)) & 1) == 0 && motion == lastMotionSeen) { UpdateLod(); return; }
+                dt = skipDt;
+            }
+            skipDt = 0f;
+            lastMotionSeen = motion;
             anim.Update(speed, motion, dt, Vector3.zero);
-            secondary.Update(dt, secondaryRest);
-            secondaryRest = false;
-            face.Update(dt, anim, 0f);
+            if (!far)
+            {
+                secondary.Update(dt, secondaryRest);
+                secondaryRest = false;
+                face.Update(dt, anim, 0f);
+            }
+            UpdateCarry(dt);
             UpdateShadows(motion);
             UpdateLod();
         }
@@ -522,7 +548,10 @@ namespace NeonGateway
             if (blob == null) return;
             float down = anim.DownAmount, sit = anim.SitAmount;
             blob.gameObject.SetActive(sit < 0.5f);
-            blob.localPosition = new Vector3(0f, 0.006f, -0.72f * down);
+            // Lying: the shadow stretches along the body, whichever way it fell.
+            var along = Quaternion.Euler(0f, anim.DownYaw, 0f) * new Vector3(0f, 0f, anim.DownFront ? 0.72f : -0.72f);
+            blob.localPosition = new Vector3(along.x * down, 0.006f, along.z * down);
+            blob.localRotation = Quaternion.Euler(0f, anim.DownYaw * down, 0f);
             blob.localScale = new Vector3(Mathf.Lerp(0.62f, 0.75f, down), 1f, Mathf.Lerp(0.5f, 1.9f, down));
             if (blobL == null) return;
             float ground = Root.transform.position.y;
@@ -553,6 +582,301 @@ namespace NeonGateway
         {
             Clear();
             HumanLibrary.Kill(Root);
+        }
+
+        // ------------------------------------------------------------ round 4: motion on top of the sim
+
+        /// <summary>Ground height (world y) under a world point - the city's kerbs and steps. Set once by
+        /// the game (and the preview shots); null means flat ground at the feet.</summary>
+        public static System.Func<Vector3, float> GroundHeight;
+        /// <summary>Player: the body swings round to a new heading with a little weight instead of snapping.</summary>
+        public bool SmoothYaw;
+        /// <summary>Crowd: a small jump in the sim position (a shove from a punch) plays as a stagger.</summary>
+        public bool AbsorbPushes;
+        /// <summary>False: measure the ground speed from how the body really moved (crowd, officers).</summary>
+        public bool TrustSpeed = true;
+        /// <summary>Extra rotation after the yaw: a driver rolls and pitches with the car body, a rider leans with the bike.</summary>
+        public Quaternion Tilt = Quaternion.identity;
+        public HumanAnimator Animator => anim;
+        public HumanControls Controls { get => anim.Controls; set => anim.Controls = value; }
+        /// <summary>Where the body is drawn (the sim position plus any stagger, dodge or slide).</summary>
+        public Vector3 DrawnPosition => Root.transform.position;
+        public Vector3 HeadPosition => bones[skel["head"]].position;
+        public bool Dodging => anim.Dodging;
+        public bool Lying => anim.Lying;
+        public float SitAmount => anim.SitAmount;
+        public float DownAmount => anim.DownAmount;
+
+        Vector3 lastSim, pushOff, pushOffV, dodgeDir, knockDir;
+        bool simValid;
+        float visYaw, visYawV, dodgeOffT = -1f, dodgeDist, knockT = -1f, knockDist, knockBack;
+        float skipDt;
+        int skipFrame;
+        HumanMotion lastMotionSeen;
+
+        void ResetMotionState()
+        {
+            simValid = false; pushOff = pushOffV = Vector3.zero; dodgeOffT = -1f; knockT = -1f; knockBack = 0f; fallDelay = 0f;
+            visYawV = 0f; Tilt = Quaternion.identity; AbsorbPushes = false; SmoothYaw = false; TrustSpeed = true;
+            for (int i = 0; i < pending.Length; i++) pending[i].T = -1f;
+            if (anim != null) anim.Controls = HumanControls.None;
+        }
+
+        Vector3 VisualPosition(Vector3 sim, float speed, HumanMotion motion, float dt)
+        {
+            if (simValid && dt > 0f)
+            {
+                var d = sim - lastSim; d.y = 0f;
+                float expect = Mathf.Max(0f, speed) * dt * 2.5f + 0.15f;
+                float m = d.magnitude;
+                if (m > 3f) pushOff = pushOffV = Vector3.zero;                 // a respawn: no stagger across town
+                else if (AbsorbPushes && m > expect && m < 2.2f) pushOff -= d * (1f - expect / m);
+            }
+            lastSim = sim; simValid = true;
+            // The shove plays out over ~0.35 s (critically damped).
+            if (pushOff.sqrMagnitude > 1e-6f)
+            {
+                const float w = 9f;
+                var a = -w * w * pushOff - 2f * w * pushOffV;
+                pushOffV += a * dt; pushOff += pushOffV * dt;
+            }
+            var off = pushOff;
+            if (dodgeOffT >= 0f)
+            {
+                dodgeOffT += dt;
+                float t = dodgeOffT;
+                float k = t < 0.32f ? Smooth01(0f, 0.32f, t) : t < 1.3f ? 1f : 1f - Smooth01(1.3f, 3f, t);
+                off += dodgeDir * (dodgeDist * k);
+                if (t > 3f) dodgeOffT = -1f;
+            }
+            if (knockT >= 0f)
+            {
+                knockT += dt;
+                // Thrown along the ground, slowing as it scrapes; slowly given back once up again.
+                float k = 1f - Mathf.Pow(1f - Mathf.Clamp01(knockT / 0.55f), 2.5f);
+                if (motion != HumanMotion.Down) knockBack = Mathf.MoveTowards(knockBack, 1f, dt / 1.6f);
+                off += knockDir * (knockDist * k * (1f - knockBack));
+                if (knockBack >= 1f) { knockT = -1f; knockBack = 0f; }
+            }
+            off.y = 0f;
+            var at = sim + off;
+            if (off.sqrMagnitude > 1e-6f && GroundHeight != null) at.y = sim.y + (GroundHeight(at) - GroundHeight(sim));
+            return at;
+        }
+
+        float VisualYaw(float yaw, float dt)
+        {
+            if (!SmoothYaw || !simValid || dt <= 0f) { visYaw = yaw; visYawV = 0f; return yaw; }
+            // Critically damped toward the sim heading (a 180 takes ~0.2 s).
+            float d = Mathf.DeltaAngle(visYaw, yaw);
+            const float w = 20f;
+            float a = w * w * d - 2f * w * visYawV;
+            visYawV += a * dt;
+            visYaw += visYawV * dt;
+            if (Mathf.Abs(Mathf.DeltaAngle(visYaw, yaw)) > 150f) visYaw = yaw - Mathf.Sign(d) * 150f;
+            return visYaw;
+        }
+
+        // ---- reactions
+
+        struct PendingHit { public float T; public Vector3 From; public float Strength; public bool Head; }
+        readonly PendingHit[] pending = new PendingHit[3];
+
+        /// <summary>A blow from `fromWorld` lands after `delay` seconds (so it meets the attacker's fist).</summary>
+        public void Hit(Vector3 fromWorld, float strength, float delay, bool head = true)
+        {
+            for (int i = 0; i < pending.Length; i++)
+            {
+                if (pending[i].T >= 0f) continue;
+                pending[i] = new PendingHit { T = Mathf.Max(0f, delay), From = fromWorld, Strength = strength, Head = head };
+                return;
+            }
+        }
+
+        void TickHits(float dt)
+        {
+            for (int i = 0; i < pending.Length; i++)
+            {
+                if (pending[i].T < 0f) continue;
+                pending[i].T -= dt;
+                if (pending[i].T > 0f) continue;
+                pending[i].T = -1f;
+                var travel = Root.transform.position - pending[i].From; travel.y = 0f;
+                anim.Hit(Root.transform.InverseTransformDirection(travel), pending[i].Strength, pending[i].Head);
+            }
+        }
+
+        /// <summary>A startle at a sudden noise or crash at `sourceWorld`.</summary>
+        public void Flinch(Vector3 sourceWorld, float strength)
+        {
+            if (anim.DownAmount > 0.1f) return;
+            var d = sourceWorld - Root.transform.position; d.y = 0f;
+            anim.Flinch(Root.transform.InverseTransformDirection(d), strength);
+        }
+
+        /// <summary>Jump clear of a car at `threat` moving at `threatVel` (m/s). False if already busy.</summary>
+        public bool Dodge(Vector3 threat, Vector3 threatVel, float strength)
+        {
+            if (anim.Dodging || anim.DownAmount > 0.1f || anim.SitAmount > 0.2f) return false;
+            var p = Root.transform.position;
+            var v = threatVel; v.y = 0f;
+            var rel = p - threat; rel.y = 0f;
+            Vector3 away;
+            if (v.sqrMagnitude > 1f)
+            {
+                var vn = v.normalized;
+                var perp = rel - vn * Vector3.Dot(rel, vn);
+                away = perp.sqrMagnitude > 0.01f ? perp.normalized : new Vector3(-vn.z, 0f, vn.x);
+            }
+            else away = rel.sqrMagnitude > 1e-4f ? rel.normalized : -Root.transform.forward;
+            dodgeDir = away;
+            dodgeDist = Mathf.Lerp(0.45f, 1.05f, Mathf.Clamp01(strength));
+            dodgeOffT = 0f;
+            anim.Dodge(Root.transform.InverseTransformDirection(away), Root.transform.InverseTransformDirection(-rel), strength);
+            return true;
+        }
+
+        /// <summary>The next fall goes this way (world), thrown `strength` (0..1; a car ~1 slides the body along).</summary>
+        public void Knock(Vector3 dirWorld, float strength, bool slide)
+        {
+            dirWorld.y = 0f;
+            if (dirWorld.sqrMagnitude < 1e-4f) return;
+            dirWorld.Normalize();
+            anim.SetFall(Root.transform.InverseTransformDirection(dirWorld), strength);
+            if (slide) { knockDir = dirWorld; knockDist = 0.6f + 1.4f * Mathf.Clamp01(strength); knockT = 0f; knockBack = 0f; }
+        }
+
+        float fallDelay;
+
+        /// <summary>If the sim puts this person down within `seconds`, hold the fall until then.</summary>
+        public void DelayFall(float seconds) => fallDelay = Mathf.Max(fallDelay, seconds);
+
+        /// <summary>Raise the fists (squaring up to someone).</summary>
+        public void RaiseGuard(float seconds) => anim.RaiseGuard(seconds);
+
+        /// <summary>Seconds from a punch starting to the fist landing (the victim's reaction waits this long).</summary>
+        public float PunchContact => anim.ContactTime;
+
+        /// <summary>Put a foot down at a world point (vehicle transitions).</summary>
+        public void PlantFoot(int side, Vector3 world, float yaw) => anim.PlantFoot(side, world, yaw);
+
+        /// <summary>Talking idle: speaking or listening (turn-taking).</summary>
+        public void SetSpeaking(bool speaking)
+        {
+            anim.Speaking = speaking;
+            if (face != null) face.Speaking = speaking;
+        }
+
+        /// <summary>Walking with someone and chatting (0..1).</summary>
+        public float WalkTalk { get => anim.WalkTalk; set { anim.WalkTalk = value; if (face != null) face.WalkTalk = value > 0.1f && anim.Speaking; } }
+
+        // ---- vehicles
+
+        /// <summary>Feeds the driver or rider with the vehicle's controls and forces (call before Pose with Sit or Ride).</summary>
+        public void SetVehicle(VehicleView v, float throttle, float brake)
+        {
+            if (v == null) { anim.Drive = default; return; }
+            var d = new DriveInput
+            {
+                LatAccel = v.LateralAccel, LonAccel = v.ForwardAccel, Speed = Mathf.Abs(v.Speed), YawRate = v.YawRate,
+                Throttle = throttle, Brake = brake,
+            };
+            if (v.IsBike)
+            {
+                d.Bars = true;
+                v.Grips(out d.GripL, out d.GripR);
+                v.Pegs(out d.PegL, out d.PegR);
+                d.Lean = v.Lean;
+                d.FootDown = Mathf.Abs(v.Speed) < 1.2f;
+                d.FootDownAt = v.FootDownPoint;
+            }
+            else if (v.HasSteeringWheel)
+            {
+                d.Wheel = true;
+                d.WheelCentre = v.SteeringWheelWorld;
+                d.WheelAxis = v.BodyForward;
+                d.WheelUp = v.BodyUp;
+                d.WheelRadius = v.SteeringWheelRadius;
+                d.WheelAngle = v.SteeringWheelAngle;
+            }
+            anim.Drive = d;
+        }
+
+        // ---- things carried
+
+        GameObject carryProp, carryPhone;
+        Transform phoneOwned;
+        CarryKind carryShown;
+        float bagSwing, bagSwingV, bagRoll, bagRollV;
+        Vector3 bagLastVel, bagLastPos;
+
+        public CarryKind Carry => anim.Carry;
+
+        /// <summary>Carry a cup, a shopping bag or a phone while walking (CrowdDirector picks; None to stop).</summary>
+        public void SetCarry(CarryKind kind)
+        {
+            if (kind == carryShown) return;
+            if (carryProp != null) { parts.Remove(carryProp); HumanLibrary.Kill(carryProp); carryProp = null; }
+            carryShown = kind;
+            anim.Carry = kind;
+            switch (kind)
+            {
+                case CarryKind.Coffee:
+                {
+                    carryProp = CarryProps.Make("Cup", bones[skel["handR"]], CarryProps.Cup(), CarryProps.CupMaterial(Look.Persona), HiDetail);
+                    carryProp.transform.localPosition = new Vector3(0.015f, -0.085f, 0.035f);
+                    break;
+                }
+                case CarryKind.Bag:
+                {
+                    carryProp = CarryProps.Make("ShoppingBag", bones[skel["handL"]], CarryProps.ShoppingBag(), CarryProps.BagMaterial(Look.Persona), HiDetail);
+                    carryProp.transform.localPosition = new Vector3(0f, -0.07f, 0f);
+                    break;
+                }
+                case CarryKind.Phone:
+                    if (phoneOwned == null)
+                    {
+                        if (carryPhone == null)
+                        {
+                            carryPhone = CarryProps.Make("Phone", bones[skel["handR"]], HumanMeshes.Phone(), CarryProps.PhoneMaterial(), HiDetail);
+                            carryPhone.transform.localPosition = new Vector3(-0.012f, -0.075f, 0.012f);
+                            carryPhone.transform.localRotation = Quaternion.AngleAxis(90f, Vector3.up) * Quaternion.AngleAxis(90f, Vector3.right);
+                        }
+                        anim.Phone = carryPhone.transform;
+                    }
+                    break;
+            }
+            if (carryProp != null) parts.Add(carryProp);
+            if (carryPhone != null && !parts.Contains(carryPhone)) parts.Add(carryPhone);
+        }
+
+        void UpdateCarry(float dt)
+        {
+            if (carryProp == null) return;
+            float yaw = Root.transform.eulerAngles.y;
+            if (carryShown == CarryKind.Coffee)
+            {
+                // A cup stays upright whatever the wrist does.
+                carryProp.transform.rotation = Quaternion.Euler(0f, yaw, 0f);
+                return;
+            }
+            // A bag swings from the hand: a pendulum pushed by the hand's acceleration.
+            var p = carryProp.transform.parent.position;
+            if (dt > 0f)
+            {
+                var v = (p - bagLastPos) / dt;
+                var a = (v - bagLastVel) / dt;
+                if (a.sqrMagnitude > 400f) a = a.normalized * 20f;
+                bagLastVel = v;
+                var la = Quaternion.Inverse(Quaternion.Euler(0f, yaw, 0f)) * a;
+                const float w = 6.5f, z = 0.25f;
+                bagSwingV += (-w * w * bagSwing - 2f * z * w * bagSwingV + la.z * 9f) * dt;
+                bagRollV += (-w * w * bagRoll - 2f * z * w * bagRollV - la.x * 9f) * dt;
+                bagSwing = Mathf.Clamp(bagSwing + bagSwingV * dt, -35f, 35f);
+                bagRoll = Mathf.Clamp(bagRoll + bagRollV * dt, -25f, 25f);
+            }
+            bagLastPos = p;
+            carryProp.transform.rotation = Quaternion.Euler(0f, yaw, 0f) * Quaternion.Euler(bagSwing, 0f, bagRoll);
         }
     }
 }
