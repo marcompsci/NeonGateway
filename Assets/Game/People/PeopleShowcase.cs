@@ -3,7 +3,7 @@ using UnityEngine;
 
 namespace NeonGateway
 {
-    /// <summary>A row of varied people for screenshots and quick looks.</summary>
+    /// <summary>Rows and groups of varied people for screenshots and quick looks.</summary>
     public static class PeopleShowcase
     {
         /// <summary>
@@ -28,5 +28,45 @@ namespace NeonGateway
             }
             return list;
         }
+
+        /// <summary>One person in a group shot.</summary>
+        public struct Spot
+        {
+            public HumanLook Look;
+            public Vector3 Position;
+            public float Yaw, Speed;
+            public HumanMotion Motion;
+            public IdleActivity Idle;
+            public Vector3? LookAt;
+        }
+
+        /// <summary>
+        /// Builds and settles a group: each person is posed for `frames` steps of `dt` so idle
+        /// activities, head turns and eye fixations have blended in. Returns the views.
+        /// </summary>
+        public static List<HumanView> Group(Transform parent, IList<Spot> spots, int frames = 45, float dt = 1f / 30f, System.Func<Vector3, float> ground = null)
+        {
+            if (ground != null)
+                for (int i = 0; i < spots.Count; i++) { var sp = spots[i]; sp.Position.y += ground(sp.Position); spots[i] = sp; }
+            var views = new List<HumanView>();
+            foreach (var s in spots)
+            {
+                var v = new HumanView(s.Look, parent, true);
+                v.SetIdle(s.Idle);
+                v.SetAttention(s.LookAt);
+                views.Add(v);
+            }
+            for (int f = 0; f < frames; f++)
+                for (int i = 0; i < views.Count; i++)
+                {
+                    var s = spots[i];
+                    var pos = s.Position + (s.Motion == HumanMotion.Walk || s.Motion == HumanMotion.Run ? Quaternion.Euler(0f, s.Yaw, 0f) * Vector3.forward * s.Speed * dt * (f - frames) : Vector3.zero);
+                    views[i].Pose(pos, s.Yaw, s.Speed, s.Motion, dt);
+                }
+            return views;
+        }
+
+        /// <summary>A look from a seed (the player's look for seed 0).</summary>
+        public static HumanLook LookFor(ulong seed) => seed == 0 ? HumanLook.Player() : HumanLook.Random(seed);
     }
 }

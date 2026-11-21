@@ -4,18 +4,22 @@ using UnityEngine;
 namespace NeonGateway
 {
     /// <summary>
-    /// Paints the per-look textures at runtime: the face (skin tone with baked shading and warmth,
-    /// lips, brows, lash line, stubble, scalp under short hair; painted eyes at low detail), the
-    /// body skin, clothes (patterns and prints at real-world scale over the shared metre-scaled
-    /// atlas, multiplied by baked cloth folds), hair strands and eyes. Materials are reference
-    /// counted and shared between characters that look the same (a crowd reuses a handful).
-    /// Formulas match Tools/people/texture.py.
+    /// Paints the per-look textures at runtime and builds the people materials:
+    ///   skin (NGSkin: albedo with an oil mask in alpha, crease/wrinkle normal map, tiled pores),
+    ///   eyes (NGEye eyeball + wet cornea layer), hair (NGHair strands, shells, cards, lashes),
+    ///   clothes and shoes (URP Lit with fold/seam normal maps, weave detail maps and a
+    ///   smoothness map), plain parts and the contact shadow.
+    /// Every material is a clone of a base material saved by NGBuild.MakeMaterials into
+    /// Resources/Materials (so the shader variants ship); if a custom shader is missing it falls
+    /// back to URP Lit. Materials are reference counted and shared between characters that look
+    /// the same (a crowd reuses a handful). Colour-independent maps (normals, tiles) are shared
+    /// for the whole session.
     /// </summary>
     public static class HumanTextures
     {
         public static readonly Color[] SkinTones =
         {
-            new Color(0.97f, 0.82f, 0.72f), new Color(0.94f, 0.76f, 0.63f), new Color(0.89f, 0.69f, 0.55f), new Color(0.82f, 0.61f, 0.46f),
+            new Color(0.96f, 0.83f, 0.76f), new Color(0.93f, 0.78f, 0.68f), new Color(0.88f, 0.71f, 0.6f), new Color(0.8f, 0.62f, 0.5f),
             new Color(0.74f, 0.53f, 0.38f), new Color(0.64f, 0.45f, 0.31f), new Color(0.55f, 0.37f, 0.25f), new Color(0.46f, 0.30f, 0.20f),
             new Color(0.37f, 0.24f, 0.16f), new Color(0.29f, 0.19f, 0.13f),
         };
@@ -27,39 +31,57 @@ namespace NeonGateway
 
         public const float AtlasW = 3.2f, AtlasH = 1.6f;   // metres covered by the body/clothes atlas
 
-        // ------------------------------------------------------------ shared, ref-counted materials
+        // ------------------------------------------------------------ base materials
 
-        sealed class Entry { public Material Mat; public Texture2D Tex; public int Refs; }
-        static readonly Dictionary<string, Entry> cache = new Dictionary<string, Entry>();
+        static Material baseSkin, baseHair, baseEye, baseCloth, baseLit, baseClear;
+        static bool loaded;
 
-        static Material Acquire(string key, System.Func<Texture2D> paint, float smooth, float metal = 0f)
+        static Material LoadBase(string name, string shader, string fallback)
         {
-            if (cache.TryGetValue(key, out var e))
-            {
-                e.Refs++;
-                return e.Mat;
-            }
-            var tex = paint != null ? paint() : null;
-            var m = new Material(Mats.Lit("ppl.base", Color.white, 0.4f)) { name = key };
-            m.SetColor("_BaseColor", Color.white);
-            if (tex != null) m.SetTexture("_BaseMap", tex);
-            m.SetFloat("_Smoothness", smooth);
-            m.SetFloat("_Metallic", metal);
-            cache[key] = new Entry { Mat = m, Tex = tex, Refs = 1 };
-            return m;
+            var m = Resources.Load<Material>("Materials/" + name);
+            if (m != null && m.shader != null && m.shader.isSupported) return m;
+            var sh = Shader.Find(shader);
+            if (sh != null && sh.isSupported) return new Material(sh) { name = name };
+            return null;
         }
 
-        /// <summary>A plain coloured material (shoe parts, caps, glasses), shared.</summary>
-        public static Material Plain(Color c, float smooth, float metal = 0f)
+        static void Load()
         {
-            string key = "plain:" + Hex(c) + ":" + smooth.ToString("0.00") + ":" + metal.ToString("0.00");
+            if (loaded) return;
+            loaded = true;
+            baseLit = Mats.Lit("ppl.base", Color.white, 0.4f);
+            baseClear = Mats.Clear("ppl.clear", Color.black, 0f);
+            baseCloth = LoadBase("NGLitCloth", "Universal Render Pipeline/Lit", null);
+            if (baseCloth != null && Resources.Load<Material>("Materials/NGLitCloth") == null)
+            {
+                baseCloth.EnableKeyword("_NORMALMAP");
+                baseCloth.EnableKeyword("_DETAIL_MULX2");
+                baseCloth.EnableKeyword("_SMOOTHNESS_TEXTURE_ALBEDO_CHANNEL_A");
+                baseCloth.SetFloat("_SmoothnessTextureChannel", 1f);
+            }
+            if (baseCloth == null) baseCloth = baseLit;
+            baseSkin = LoadBase("NGSkin", "NeonGetaway/Skin", null);
+            baseHair = LoadBase("NGHair", "NeonGetaway/Hair", null);
+            baseEye = LoadBase("NGEye", "NeonGetaway/Eye", null);
+        }
+
+        /// <summary>True when the custom people shaders are available (else URP Lit stands in).</summary>
+        public static bool CustomShaders { get { Load(); return baseSkin != null && baseHair != null && baseEye != null; } }
+
+        // ------------------------------------------------------------ shared, ref-counted materials
+
+        sealed class Entry { public Material Mat; public List<Texture2D> Tex = new List<Texture2D>(); public int Refs; }
+        static readonly Dictionary<string, Entry> cache = new Dictionary<string, Entry>();
+
+        static Material Acquire(string key, System.Func<Entry, Material> make)
+        {
+            Load();
             if (cache.TryGetValue(key, out var e)) { e.Refs++; return e.Mat; }
-            var m = new Material(Mats.Lit("ppl.base", Color.white, 0.4f)) { name = key };
-            m.SetColor("_BaseColor", c);
-            m.SetFloat("_Smoothness", smooth);
-            m.SetFloat("_Metallic", metal);
-            cache[key] = new Entry { Mat = m, Refs = 1 };
-            return m;
+            e = new Entry { Refs = 1 };
+            e.Mat = make(e);
+            e.Mat.name = key;
+            cache[key] = e;
+            return e.Mat;
         }
 
         public static void Release(Material m)
@@ -69,52 +91,83 @@ namespace NeonGateway
             if (--e.Refs > 0) return;
             cache.Remove(m.name);
             HumanLibrary.Kill(e.Mat);
-            HumanLibrary.Kill(e.Tex);
+            foreach (var t in e.Tex) HumanLibrary.Kill(t);
         }
 
         static string Hex(Color c) => ColorUtility.ToHtmlStringRGBA(c);
-
-        static Texture2D NewTex(int w, int h, bool repeat)
-        {
-            var t = new Texture2D(w, h, TextureFormat.RGBA32, true, false)
-            {
-                wrapMode = repeat ? TextureWrapMode.Repeat : TextureWrapMode.Clamp,
-                filterMode = FilterMode.Bilinear,
-                anisoLevel = 2,
-            };
-            return t;
-        }
-
-        static Texture2D Finish(Texture2D t, Color32[] px)
-        {
-            t.SetPixels32(px);
-            t.Apply(true, true);
-            return t;
-        }
 
         static Color Lerp(Color a, Color b, float t) => new Color(a.r + (b.r - a.r) * t, a.g + (b.g - a.g) * t, a.b + (b.b - a.b) * t, 1f);
         static Color Mul(Color a, Color b) => new Color(a.r * b.r, a.g * b.g, a.b * b.b, 1f);
         static Color Scale(Color a, float k) => new Color(a.r * k, a.g * k, a.b * k, 1f);
         static float Lum(Color c) => 0.299f * c.r + 0.587f * c.g + 0.114f * c.b;
+        static byte B(float v) => (byte)(Mathf.Clamp01(v) * 255f + 0.5f);
+        static Color32 To32(Color c, float a = 1f) => new Color32(B(c.r), B(c.g), B(c.b), B(a));
+        static float Hash(int x, int y, int s = 0) => HumanDetail.Hash(x, y, s);
+        static float Smooth(float a, float b, float x) { float t = Mathf.Clamp01((x - a) / (b - a)); return t * t * (3f - 2f * t); }
 
-        static Color32 To32(Color c) =>
-            new Color32((byte)(Mathf.Clamp01(c.r) * 255f + 0.5f), (byte)(Mathf.Clamp01(c.g) * 255f + 0.5f), (byte)(Mathf.Clamp01(c.b) * 255f + 0.5f), 255);
-
-        static float Hash(int x, int y, int s = 0)
+        /// <summary>A Lit (cloth base: normal + detail + smoothness-in-alpha) material.</summary>
+        static Material ClothMat(Texture2D albedo, Texture2D normal, float normalScale, HumanDetail.Weave? weave, Vector2 tiling, float smooth)
         {
-            unchecked
-            {
-                uint h = (uint)(x * 374761393 + y * 668265263 + s * 2147483647);
-                h = (h ^ (h >> 13)) * 1274126177u;
-                h ^= h >> 16;
-                return (h & 0xFFFF) / 65535f;
-            }
+            // Keywords are never toggled here (only the base material's variant ships): no weave
+            // means neutral detail maps, no normal map means the flat default.
+            var m = new Material(baseCloth);
+            m.SetColor("_BaseColor", Color.white);
+            m.SetTexture("_BaseMap", albedo);
+            m.SetFloat("_Smoothness", smooth);
+            m.SetFloat("_Metallic", 0f);
+            if (normal != null) { m.SetTexture("_BumpMap", normal); m.SetFloat("_BumpScale", normalScale); }
+            if (baseCloth == baseLit) m.EnableKeyword("_NORMALMAP");   // editor fallback only
+            var wv = weave ?? HumanDetail.Weave.Jersey;
+            m.SetTexture("_DetailNormalMap", weave.HasValue ? HumanDetail.WeaveNormal(wv) : HumanDetail.FlatNormal());
+            m.SetTexture("_DetailAlbedoMap", weave.HasValue ? HumanDetail.WeaveAlbedo(wv) : HumanDetail.NeutralGrey());
+            m.SetFloat("_DetailNormalMapScale", wv == HumanDetail.Weave.Leather ? 0.6f : wv == HumanDetail.Weave.Knit ? 0.5f : 0.9f);
+            m.SetFloat("_DetailAlbedoMapScale", 1f);
+            m.SetTextureScale("_DetailAlbedoMap", tiling);
+            return m;
         }
+
+        /// <summary>A plain coloured material (caps, glasses, metal), shared.</summary>
+        public static Material Plain(Color c, float smooth, float metal = 0f)
+        {
+            string key = "plain:" + Hex(c) + ":" + smooth.ToString("0.00") + ":" + metal.ToString("0.00");
+            return Acquire(key, e =>
+            {
+                var m = new Material(baseLit);
+                m.SetColor("_BaseColor", c);
+                m.SetFloat("_Smoothness", smooth);
+                m.SetFloat("_Metallic", metal);
+                return m;
+            });
+        }
+
+        public static Material Metal(bool gold) => Plain(gold ? new Color(0.95f, 0.72f, 0.36f) : new Color(0.86f, 0.86f, 0.88f), 0.82f, 1f);
 
         public static Color Skin(HumanLook l)
         {
             var c = SkinTones[Mathf.Clamp(l.SkinTone, 0, SkinTones.Length - 1)];
             return new Color(Mathf.Clamp01(c.r * l.SkinTint.r), Mathf.Clamp01(c.g * l.SkinTint.g), Mathf.Clamp01(c.b * l.SkinTint.b), 1f);
+        }
+
+        static Material SkinMat(Entry e, Texture2D albedo, Texture2D normal, Vector2 poreTiling, float poreStrength, float lum)
+        {
+            if (baseSkin == null)
+            {
+                // Fallback: URP Lit with the same maps (oil mask drives smoothness).
+                return ClothMat(albedo, normal, 1f, null, Vector2.one, 0.55f);
+            }
+            var m = new Material(baseSkin);
+            m.SetTexture("_BaseMap", albedo);
+            if (normal != null) m.SetTexture("_BumpMap", normal);
+            m.SetTexture("_DetailBump", HumanDetail.Pores());
+            m.SetVector("_DetailTiling", new Vector4(poreTiling.x, poreTiling.y, 0, 0));
+            m.SetFloat("_DetailStrength", poreStrength);
+            // Deeper skin: a little more specular reads as healthy sheen; lighter skin scatters redder.
+            m.SetFloat("_SpecWeight", Mathf.Lerp(0.95f, 0.75f, lum));
+            m.SetFloat("_Smoothness", 0.5f);
+            m.SetFloat("_Sheen", 0.3f);
+            m.SetColor("_ScatterColor", Color.Lerp(new Color(0.75f, 0.3f, 0.2f), new Color(0.95f, 0.35f, 0.25f), lum));
+            m.SetFloat("_Wrap", Mathf.Lerp(0.36f, 0.46f, lum));
+            return m;
         }
 
         // ------------------------------------------------------------ face
@@ -134,162 +187,360 @@ namespace NeonGateway
             }
         }
 
+        static int AgeBand(float age) => age < 32f ? 0 : age < 45f ? 1 : age < 60f ? 2 : 3;
+
         public static Material Face(HumanLook l, bool hi)
         {
-            float stubble = l.Beard == BeardStyle.None ? (l.Frame == 0 && l.Age > 17 ? 0.08f : 0f)
-                          : l.Beard == BeardStyle.Stubble ? 0.42f : l.Beard == BeardStyle.Moustache || l.Beard == BeardStyle.Goatee ? 0.18f : 0.5f;
+            float stubble = l.Beard == BeardStyle.None ? (l.Frame == 0 && l.Age > 17 ? 0.1f : 0f)
+                          : l.Beard == BeardStyle.Stubble ? 0.5f : l.Beard == BeardStyle.Moustache || l.Beard == BeardStyle.Goatee ? 0.22f : 0.55f;
             float scalp = l.Hat != HatKind.None && l.Hair == HairStyle.Bald ? 0f : ScalpPaint(l.Hair);
             var skin = Skin(l);
-            var brow = Color.Lerp(l.HairColour, new Color(0.08f, 0.06f, 0.05f), l.Age > 45 ? 0.2f : 0.45f);
-            string key = $"face:{l.Frame}:{(hi ? 1 : 0)}:{Hex(skin)}:{Hex(l.HairColour)}:{Hex(brow)}:{l.EyeColour}:{stubble:0.00}:{scalp:0.00}:{Hex(l.Lipstick)}:{l.Liner:0.0}:{Mathf.Round(l.Age / 10)}";
-            return Acquire(key, () => PaintFace(l, hi, skin, brow, stubble, scalp), 0.32f);
+            float greyBrow = Mathf.Clamp01((l.Age - 50f) / 30f) * 0.6f;
+            var brow = Color.Lerp(Color.Lerp(l.HairColour, new Color(0.08f, 0.06f, 0.05f), l.Age > 45 ? 0.2f : 0.45f), new Color(0.7f, 0.69f, 0.67f), greyBrow);
+            string key = $"face:{l.Frame}:{(hi ? 1 : 0)}:{Hex(skin)}:{Hex(l.HairColour)}:{Hex(brow)}:{stubble:0.00}:{scalp:0.00}:{Hex(l.Lipstick)}:{l.Liner:0.0}:{AgeBand(l.Age)}:{l.Marks % 64}:{l.Freckles:0.0}";
+            return Acquire(key, e =>
+            {
+                var tex = PaintFace(l, hi, skin, brow, stubble, scalp);
+                e.Tex.Add(tex);
+                var nrm = HumanDetail.FaceNormal(l.Frame, AgeBand(l.Age), hi);
+                return SkinMat(e, tex, nrm, new Vector2(56f, 32f), hi ? 0.2f : 0.14f, Lum(skin));
+            });
         }
 
         static Texture2D PaintFace(HumanLook l, bool hi, Color skin, Color brow, float stubble, float scalp)
         {
-            string f = "face_f" + l.Frame + "_";
-            var A = HumanLibrary.Image(HumanLibrary.Heads, f + "A", out int W, out int H);
-            var Bm = HumanLibrary.Image(HumanLibrary.Heads, f + "B", out _, out _);
-            var C = HumanLibrary.Image(HumanLibrary.Heads, f + "C", out _, out _);
-            var D = HumanLibrary.Image(HumanLibrary.Heads, f + "D", out _, out _);
-            int step = hi ? 1 : 2;
-            int w = W / step, h = H / step;
-            var px = new Color32[w * h];
+            var f = HumanDetail.Face(l.Frame);
+            int R = hi ? 1024 : 256;
+            float k = f.W / (float)R;
+            float m = f.PxPerM;
+            var px = new Color32[R * R];
             float L = Lum(skin);
             var warmTint = new Color(1f, 0.82f, 0.78f);
             float warmK = 0.22f + 0.25f * L;
             var hair = l.HairColour;
-            var lipBase = Lerp(new Color(0.84f, 0.70f, 0.76f), new Color(0.93f, 0.70f, 0.70f), L);
+            var lipBase = Lerp(new Color(0.80f, 0.62f, 0.68f), new Color(0.93f, 0.68f, 0.68f), L);
             var lip = new Color(skin.r * lipBase.r + 0.02f, skin.g * lipBase.g, skin.b * lipBase.b + 0.015f, 1f);
-            if (l.Lipstick.a > 0) lip = Lerp(lip, l.Lipstick, 0.75f);
+            bool lipstick = l.Lipstick.a > 0;
+            if (lipstick) lip = Lerp(lip, l.Lipstick, 0.75f);
             var mouth = new Color(0.20f, 0.06f, 0.07f);
             var inner = Mul(skin, new Color(1f, 0.70f, 0.70f));
-            var lash = new Color(0.05f, 0.035f, 0.03f);
+            var lash = new Color(0.04f, 0.03f, 0.025f);
             var sclera = new Color(0.90f, 0.89f, 0.86f);
             var iris = EyeColours[Mathf.Clamp(l.EyeColour, 0, EyeColours.Length - 1)];
             float age = Mathf.Clamp01((l.Age - 35f) / 40f);
-            for (int y = 0; y < h; y++)
+            int seed = l.Marks;
+            // Per-person: blush strength, brow lift asymmetry, moles.
+            float blushK = (0.10f + 0.12f * Hash(seed, 1, 1)) * (0.5f + L) * (l.Frame == 1 ? 1.25f : 0.8f);
+            float browTilt = (Hash(seed, 2, 2) - 0.5f) * 0.004f * m;
+            int moles = (int)(Hash(seed, 3, 3) * 3.2f);
+            var molePos = new Vector2[moles]; var moleR = new float[moles];
+            for (int i = 0; i < moles; i++)
             {
-                for (int x = 0; x < w; x++)
+                molePos[i] = f.Nose + new Vector2((Hash(seed, 10 + i, 4) - 0.5f) * 0.11f * m, (Hash(seed, 20 + i, 5) - 0.45f) * 0.09f * m);
+                moleR[i] = (0.0007f + 0.0009f * Hash(seed, 30 + i, 6)) * m;
+            }
+            Color.RGBToHSV(hair, out _, out float hsat, out float hval);
+            var beardHair = hsat > 0.55f && hval > 0.35f ? new Color(0.09f, 0.065f, 0.05f) : hair;
+            var stubbleTint = Lerp(Scale(beardHair, 0.9f), Mul(skin, new Color(0.62f, 0.64f, 0.7f)), 0.45f);
+            float browTopY = Mathf.Max(f.Brow[0].y, f.Brow[1].y);
+            for (int y = 0; y < R; y++)
+            {
+                for (int x = 0; x < R; x++)
                 {
-                    int i = (y * step) * W + x * step;
-                    Color32 a = A[i], b = Bm[i], c = C[i], d = D[i];
-                    float shade = a.r / 255f, warm = a.g / 255f, lips = a.b / 255f, brows = a.a / 255f;
-                    float lsh = b.r / 255f, beard = b.g / 255f, sc = b.b / 255f, mth = b.a / 255f;
-                    float scl = c.r / 255f, iri = c.g / 255f, pup = c.b / 255f, inn = c.a / 255f;
-                    float lid = d.r / 255f, nos = d.g / 255f;
-                    // Age: deeper creases (a stronger shade term) and a little less warmth.
-                    float sh = 0.6f + 0.4f * Mathf.Lerp(shade, shade * shade, age * 0.6f);
+                    float fx = (x + 0.5f) * k - 0.5f, fy = (y + 0.5f) * k - 0.5f;
+                    HumanDetail.FaceMap.Bilinear(f.A, f.W, f.H, fx, fy, out var a);
+                    HumanDetail.FaceMap.Bilinear(f.Bm, f.W, f.H, fx, fy, out var b);
+                    HumanDetail.FaceMap.Bilinear(f.C, f.W, f.H, fx, fy, out var c);
+                    HumanDetail.FaceMap.Bilinear(f.D, f.W, f.H, fx, fy, out var d);
+                    float shade = a.x, warm = a.y, lips = a.z, brows = a.w;
+                    float lsh = b.x, beard = b.y, sc = b.z, mth = b.w;
+                    float scl = c.x, iri = c.y, pup = c.z, inn = c.w;
+                    float lid = d.x, nos = d.y;
+                    float sh = 0.62f + 0.38f * Mathf.Lerp(shade, shade * shade, age * 0.6f);
                     var col = Scale(skin, sh);
                     col = Mul(col, Lerp(Color.white, warmTint, warm * warmK * (1f - 0.3f * age)));
+                    // Mottling: low-frequency tone variation, a hint of redness.
+                    float mot = HumanDetail.Noise(fx, fy, 14f, 41) - 0.5f;
+                    float mot2 = HumanDetail.Noise(fx, fy, 4f, 42) - 0.5f;
+                    col = Scale(col, 1f + mot * 0.06f + mot2 * 0.025f);
+                    col = Mul(col, new Color(1f, 1f - Mathf.Max(0f, mot) * 0.05f, 1f - Mathf.Max(0f, mot) * 0.06f));
+                    float oil = 0.28f;
+                    for (int s = 0; s < 2; s++)
+                    {
+                        var e = f.Eye[s];
+                        float side = s == 0 ? -1f : 1f;
+                        // Cheek blush below and outside the eye.
+                        float g = Gauss(fx - (e.x + side * 0.012f * m), fy - (e.y - 0.032f * m), 0.016f * m, 0.012f * m);
+                        col = Mul(col, Lerp(Color.white, new Color(1f, 0.86f, 0.86f), g * blushK * 1.4f));
+                        // Under-eye: thinner, darker, slightly violet skin.
+                        float ue = Gauss(fx - e.x, fy - (e.y - 0.011f * m), 0.011f * m, 0.0045f * m);
+                        col = Mul(col, Lerp(Color.white, new Color(0.9f, 0.86f, 0.92f), ue * (0.4f + 0.6f * age)));
+                        oil += ue * 0.12f;
+                        // Eye socket: the lid and the hollow under the brow sit deeper and darker.
+                        float sock = Gauss(fx - (e.x + side * 0.002f * m), fy - (e.y + 0.003f * m), 0.017f * m, 0.011f * m);
+                        col = Mul(col, Lerp(Color.white, new Color(0.84f, 0.8f, 0.8f), sock * (0.55f + 0.3f * age)));
+                    }
+                    // Nose tip and T-zone oiliness; redness on the nose tip.
+                    float noseG = Gauss(fx - f.Nose.x, fy - (f.Nose.y + 0.012f * m), 0.009f * m, 0.02f * m);
+                    col = Mul(col, Lerp(Color.white, new Color(1f, 0.9f, 0.88f), noseG * 0.6f * (0.4f + L)));
+                    oil += noseG * 0.45f;
+                    oil += Gauss(fx - f.W * 0.5f, fy - (browTopY + 0.03f * m), 0.022f * m, 0.02f * m) * 0.3f;
+                    oil += Gauss(fx - f.Mouth.x, fy - (f.Mouth.y - 0.03f * m), 0.015f * m, 0.01f * m) * 0.15f;
                     col = Scale(col, 1f - 0.10f * lid);
                     col = Lerp(col, Scale(col, 0.35f), nos);
-                    col = Lerp(col, Lerp(hair * 0.85f, col, 0.15f), beard * stubble);
-                    col = Lerp(col, hair, sc * scalp);
-                    // Brows: individual hairs (a little noise along the arch).
-                    float bn = 0.75f + 0.25f * Hash(x, y / 2, 7);
-                    col = Lerp(col, brow, brows * 0.92f * bn);
-                    col = Lerp(col, lip, lips * 0.9f);
+                    // Stubble: a shaved-shadow tint plus follicle dots.
+                    if (beard * stubble > 0.001f)
+                    {
+                        float w = beard * stubble;
+                        float dots = Hash(Mathf.FloorToInt(fx * 1.6f), Mathf.FloorToInt(fy * 1.6f), 77) > 0.55f ? 1f : 0.35f;
+                        col = Lerp(col, stubbleTint, Mathf.Clamp01(w * 0.8f));
+                        col = Lerp(col, Scale(beardHair, 0.85f), Mathf.Clamp01(w * dots * 0.9f - 0.15f));
+                        oil -= w * 0.15f;
+                    }
+                    // Scalp under short hair, feathered with hair dots at the hairline.
+                    if (sc * scalp > 0.001f)
+                    {
+                        float hairDots = Hash(Mathf.FloorToInt(fx * 1.4f), Mathf.FloorToInt(fy * 1.4f), 78);
+                        float edge = Mathf.Clamp01(sc * scalp * (0.75f + 0.5f * hairDots));
+                        col = Lerp(col, hair, edge);
+                        oil = Mathf.Lerp(oil, 0.12f, edge);
+                    }
+                    // Freckles and moles.
+                    if (l.Freckles > 0f)
+                    {
+                        float fm = Gauss(fx - f.Nose.x, fy - (f.Nose.y + 0.018f * m), 0.035f * m, 0.02f * m);
+                        int cx = Mathf.FloorToInt(fx / (0.0022f * m)), cy = Mathf.FloorToInt(fy / (0.0022f * m));
+                        float hx = Hash(cx, cy, seed), hp = Hash(cx, cy, seed + 1);
+                        if (hx < fm * l.Freckles * 0.6f)
+                        {
+                            float ox = (fx / (0.0022f * m) - cx) - (0.3f + 0.4f * hp), oy = (fy / (0.0022f * m) - cy) - 0.5f;
+                            float dot = Smooth(0.35f, 0.15f, Mathf.Sqrt(ox * ox + oy * oy));
+                            col = Lerp(col, Mul(col, new Color(0.82f, 0.68f, 0.55f)), dot * 0.7f);
+                        }
+                    }
+                    for (int i = 0; i < moles; i++)
+                    {
+                        float dm = new Vector2(fx - molePos[i].x, fy - molePos[i].y).magnitude;
+                        if (dm < moleR[i] * 1.5f) col = Lerp(col, Mul(skin, new Color(0.45f, 0.32f, 0.26f)), Smooth(moleR[i] * 1.4f, moleR[i] * 0.7f, dm) * (1f - lips) * (1f - scl));
+                    }
+                    // Age spots on older skin.
+                    if (age > 0.5f)
+                    {
+                        float sp = HumanDetail.Noise(fx, fy, 3f, seed + 7);
+                        col = Lerp(col, Mul(col, new Color(0.85f, 0.75f, 0.65f)), Smooth(0.78f, 0.86f, sp) * (age - 0.5f) * 1.2f);
+                    }
+                    // Brows: individual hairs following the brow's growth (up at the inner end,
+                    // sweeping outwards and down at the tail), with a soft feathered edge.
+                    // Widen the painted brow a little (a real brow is fuller than the mask line).
+                    if (brows < 0.5f)
+                    {
+                        float o = 0.0016f * m;
+                        HumanDetail.FaceMap.Bilinear(f.A, f.W, f.H, fx, fy - o, out var bu);
+                        HumanDetail.FaceMap.Bilinear(f.A, f.W, f.H, fx, fy + o * 0.6f, out var bd);
+                        brows = Mathf.Max(brows, Mathf.Max(bu.w, bd.w) * 0.75f);
+                    }
+                    if (brows > 0.02f)
+                    {
+                        int s = fx < f.W * 0.5f ? 0 : 1;
+                        float side = s == 0 ? -1f : 1f;
+                        var bi = f.BrowIn[s]; var bo = f.BrowOut[s];
+                        float t = Mathf.Clamp01((fx - bi.x) / (bo.x - bi.x + (Mathf.Abs(bo.x - bi.x) < 1f ? side : 0f)));
+                        float angDeg = Mathf.Lerp(70f, 12f, Smooth(0f, 0.6f, t)) * Mathf.Deg2Rad;
+                        var dir = new Vector2(side * Mathf.Cos(angDeg), Mathf.Sin(angDeg));
+                        var across = new Vector2(-dir.y, dir.x);
+                        float py = fy - (s == 0 ? browTilt : -browTilt);
+                        float u = (fx * across.x + py * across.y) / (0.00045f * m);
+                        float along = (fx * dir.x + py * dir.y) / (0.0045f * m);
+                        int strand = Mathf.FloorToInt(u);
+                        float fu = u - strand;
+                        float seg = along + Hash(strand, 0, 61) * 7f;
+                        float present = Hash(strand, Mathf.FloorToInt(seg), 62);
+                        float hairLine = Smooth(0.5f, 0.15f, Mathf.Abs(fu - 0.5f)) * (present > 0.35f ? 1f : 0f) * Smooth(0.0f, 0.25f, seg - Mathf.Floor(seg)) * Smooth(1f, 0.75f, seg - Mathf.Floor(seg));
+                        float density = Smooth(0.05f, 0.55f, brows);
+                        float wgt = Mathf.Clamp01(density * (0.35f + 0.85f * hairLine)) * (l.Frame == 1 ? 0.85f : 1f);
+                        col = Lerp(col, brow * (0.85f + 0.3f * Hash(strand, 5, 63)), wgt);
+                        oil = Mathf.Lerp(oil, 0.15f, wgt);
+                    }
+                    // Lips: colour, darker corners and vertical lines; glossy (more with lipstick).
+                    if (lips > 0.001f)
+                    {
+                        float lines = 0.96f + 0.04f * Mathf.Abs(Mathf.Sin(fx / (0.0011f * m) * Mathf.PI + HumanDetail.Noise(fx, fy, 5f, 12) * 2f));
+                        var lc = Scale(lip, lines);
+                        float corner = Smooth(f.MouthW * 0.55f, f.MouthW * 1.05f, Mathf.Abs(fx - f.Mouth.x));
+                        lc = Scale(lc, 1f - 0.18f * corner);
+                        col = Lerp(col, lc, lips * 0.92f);
+                        oil = Mathf.Lerp(oil, lipstick ? 0.95f : 0.72f - 0.25f * age, lips);
+                    }
                     col = Lerp(col, mouth, mth);
-                    col = Lerp(col, inner, inn);
+                    // Teeth and gums: whiter at the centre, the gum line pinker, shadowed inside.
+                    if (inn > 0.001f)
+                    {
+                        float tx = Mathf.Abs(fx - f.Mouth.x) / Mathf.Max(1f, f.MouthW);
+                        var teeth = Lerp(new Color(0.86f, 0.83f, 0.76f), new Color(0.55f, 0.46f, 0.42f), Smooth(0.2f, 0.9f, tx));
+                        float gap = Mathf.Abs(Mathf.Sin(fx / (0.0045f * m) * Mathf.PI));
+                        teeth = Scale(teeth, 0.85f + 0.15f * gap);
+                        var gum = Mul(skin, new Color(1.1f, 0.62f, 0.62f));
+                        float gumW = Smooth(0.4f, 0.9f, Mathf.Abs(fy - f.Mouth.y) / Mathf.Max(1f, 0.004f * m));
+                        col = Lerp(col, Lerp(teeth, gum, gumW * 0.6f), inn);
+                        oil = Mathf.Lerp(oil, 0.85f, inn);
+                    }
                     col = Lerp(col, lash, Mathf.Clamp01(lsh * (1f + l.Liner)));
                     if (!hi)
                     {
                         col = Lerp(col, sclera, scl);
                         col = Lerp(col, iris, iri);
                         col = Lerp(col, new Color(0.03f, 0.03f, 0.03f), pup);
+                        oil = Mathf.Lerp(oil, 0.9f, scl);
                     }
-                    px[y * w + x] = To32(col);
+                    px[y * R + x] = To32(col, Mathf.Clamp01(oil - 0.1f * age));
                 }
             }
-            return Finish(NewTex(w, h, false), px);
+            return HumanDetail.Finish(HumanDetail.NewTex(R, R, false, false), px);
         }
+
+        static float Gauss(float dx, float dy, float sx, float sy) => Mathf.Exp(-(dx * dx) / (2f * sx * sx) - (dy * dy) / (2f * sy * sy));
 
         // ------------------------------------------------------------ eyes
 
         public static Material Eye(int colour)
         {
             colour = Mathf.Clamp(colour, 0, EyeColours.Length - 1);
-            return Acquire("eye:" + colour, () => PaintEye(EyeColours[colour]), 0.88f);
+            return Acquire("eye:" + colour, e =>
+            {
+                var tex = HumanDetail.Eye(EyeColours[colour], colour * 13 + 5);
+                e.Tex.Add(tex);
+                if (baseEye == null)
+                {
+                    var lm = new Material(baseLit);
+                    lm.SetColor("_BaseColor", Color.white);
+                    lm.SetTexture("_BaseMap", tex);
+                    lm.SetFloat("_Smoothness", 0.9f);
+                    return lm;
+                }
+                var m = new Material(baseEye);
+                m.SetTexture("_BaseMap", tex);
+                return m;
+            });
         }
 
-        static Texture2D PaintEye(Color eye)
+        /// <summary>The wet cornea layer (additive reflections only). Null when the eye shader is missing.</summary>
+        public static Material Cornea()
         {
-            const int S = 64;
-            var px = new Color32[S * S];
-            var sclera = new Color(0.93f, 0.91f, 0.88f);
-            for (int y = 0; y < S; y++)
+            Load();
+            if (baseEye == null) return null;
+            return Acquire("cornea", e =>
             {
-                for (int x = 0; x < S; x++)
-                {
-                    float u = (x + 0.5f) / S - 0.5f, v = (y + 0.5f) / S - 0.5f;
-                    float ang = Mathf.Sqrt(u * u + v * v) * 2f * 60f;
-                    float a = Mathf.Atan2(v, u);
-                    var c = Lerp(sclera, new Color(0.86f, 0.74f, 0.72f), Mathf.Clamp01((ang - 35f) / 15f) * 0.6f);
-                    // Round the side of the ball (only seen in the corners) it's in the lids' shadow.
-                    c = Lerp(c, new Color(0.42f, 0.26f, 0.26f), Mathf.Clamp01((ang - 46f) / 12f));
-                    float streak = 0.85f + 0.15f * Mathf.Sin(a * 23f) * Mathf.Sin(a * 7f + 1.3f);
-                    var iris = Scale(eye, streak);
-                    iris = Lerp(iris, new Color(eye.r * 1.35f + 0.04f, eye.g * 1.35f + 0.04f, eye.b * 1.35f + 0.04f), Mathf.Clamp01((16f - ang) / 5f) * 0.5f);
-                    iris = Lerp(iris, Scale(eye, 0.35f), Mathf.Clamp01((ang - 23f) / 4.5f));
-                    c = Lerp(c, iris, Mathf.Clamp01((27.5f - ang) / 1.2f));
-                    c = Lerp(c, new Color(0.02f, 0.02f, 0.025f), Mathf.Clamp01((11f - ang) / 1f));
-                    px[y * S + x] = To32(c);
-                }
-            }
-            return Finish(NewTex(S, S, false), px);
+                var m = new Material(baseEye);
+                m.SetFloat("_Cornea", 1f);
+                m.SetFloat("_SrcBlend", (float)UnityEngine.Rendering.BlendMode.One);
+                m.SetFloat("_DstBlend", (float)UnityEngine.Rendering.BlendMode.One);
+                m.SetFloat("_ZWrite", 0f);
+                m.SetOverrideTag("RenderType", "Transparent");
+                m.renderQueue = (int)UnityEngine.Rendering.RenderQueue.Transparent + 5;
+                return m;
+            });
         }
 
         // ------------------------------------------------------------ body skin
 
-        public static Material BodySkin(HumanLook l)
+        public static Material BodySkin(HumanLook l, bool hi)
         {
             var skin = Skin(l);
             string file = HumanLibrary.BodyFile(l.Build, l.Frame);
-            return Acquire("skin:" + file + ":" + Hex(skin), () =>
+            return Acquire("skin:" + file + ":" + Hex(skin) + ":" + (hi ? 1 : 0), e =>
             {
-                var shade = HumanLibrary.Image(file, "skin_shade", out int W, out int H);
+                int W = hi ? 512 : 256, H = hi ? 256 : 128;
+                var shade = HumanLibrary.Image(file, "skin_shade", out int SW, out int SH);
+                var raster = HumanDetail.RasterOf(file, "body_hi", W, H);
+                var skel = HumanLibrary.GetSkeleton(l.Build, l.Frame);
+                var knuckles = new List<Vector3>();
+                foreach (var nm in new[] { "index1", "middle1", "ring1", "pinky1", "index2", "middle2", "ring2", "pinky2", "thumb2" })
+                    foreach (var s in new[] { "L", "R" }) { int bi = skel[nm + s]; if (bi >= 0) knuckles.Add(skel.Bind[bi]); }
                 var px = new Color32[W * H];
                 float L = Lum(skin);
                 var warmTint = new Color(1f, 0.82f, 0.78f);
-                for (int i = 0; i < px.Length; i++)
-                {
-                    float ao = shade[i].r / 255f, warm = shade[i].g / 255f;
-                    var c = Scale(skin, 0.62f + 0.38f * ao);
-                    c = Mul(c, Lerp(Color.white, warmTint, warm * (0.25f + 0.3f * L)));
-                    px[i] = To32(c);
-                }
-                return Finish(NewTex(W, H, false), px);
-            }, 0.32f);
+                var palmTint = Lerp(new Color(1.0f, 0.95f, 0.92f), new Color(1.55f, 1.45f, 1.4f), 1f - L);
+                for (int y = 0; y < H; y++)
+                    for (int x = 0; x < W; x++)
+                    {
+                        float su = (x + 0.5f) / W, sv = (y + 0.5f) / H;
+                        float ao = HumanDetail.SampleR(shade, SW, SH, su, sv), warm = HumanDetail.SampleG(shade, SW, SH, su, sv);
+                        var c = Scale(skin, 0.64f + 0.36f * ao);
+                        c = Mul(c, Lerp(Color.white, warmTint, warm * (0.25f + 0.3f * L)));
+                        float mot = HumanDetail.Noise(x, y, hi ? 9f : 5f, 43) - 0.5f;
+                        c = Scale(c, 1f + mot * 0.06f);
+                        float oil = 0.22f;
+                        int i = y * W + x;
+                        if (raster.In[i])
+                        {
+                            var p = raster.P[i]; var n = raster.N[i];
+                            // Hands: lighter palms (most visible on deeper skin), darker knuckles, pink nails.
+                            if (Mathf.Abs(p.x) > 0.36f && p.y < 1.0f)
+                            {
+                                float inward = Vector3.Dot(n, new Vector3(-Mathf.Sign(p.x), 0f, 0f));
+                                float palm = Smooth(0.15f, 0.6f, inward);
+                                c = Mul(c, Lerp(Color.white, palmTint, palm * 0.6f));
+                                float kn = 0f;
+                                foreach (var kp in knuckles) kn = Mathf.Max(kn, Smooth(0.012f, 0.004f, (p - kp).magnitude));
+                                c = Scale(c, 1f - kn * (0.22f - 0.12f * L) * (1f - palm));
+                                if (p.y < 0.86f) { float tip = Smooth(0.86f, 0.83f, p.y) * (1f - palm); c = Lerp(c, Mul(skin, new Color(1.15f, 0.95f, 0.95f)), tip * 0.35f); oil += tip * 0.3f; }
+                            }
+                            // Knees and elbows a touch darker and drier.
+                        }
+                        px[i] = To32(c, oil);
+                    }
+                var tex = HumanDetail.Finish(HumanDetail.NewTex(W, H, false, false), px);
+                e.Tex.Add(tex);
+                return SkinMat(e, tex, null, new Vector2(AtlasW / 0.02f, AtlasH / 0.02f), hi ? 0.3f : 0.2f, L);
+            });
         }
 
         // ------------------------------------------------------------ clothes
+
+        static HumanDetail.Weave WeaveFor(string kind, ClothPattern p, Color main)
+        {
+            if (p == ClothPattern.Denim) return HumanDetail.Weave.Denim;
+            if (p == ClothPattern.Knit || kind == "knit") return HumanDetail.Weave.Knit;
+            if (kind == "shirt" || p == ClothPattern.Plaid || p == ClothPattern.Stripes && kind != "tee") return HumanDetail.Weave.Shirting;
+            if (kind == "jacket") return main.r > main.b * 1.4f && main.grayscale < 0.4f ? HumanDetail.Weave.Leather : HumanDetail.Weave.Canvas;
+            if (kind == "trousers" || kind == "shorts" || kind == "skirt") return HumanDetail.Weave.Canvas;
+            return HumanDetail.Weave.Jersey;
+        }
 
         public static Material Cloth(int build, int frame, string kind, Color main, Color accent, ClothPattern pattern, int print, bool hi)
         {
             string file = HumanLibrary.BodyFile(build, frame);
             string key = $"cloth:{file}:{kind}:{Hex(main)}:{Hex(accent)}:{(int)pattern}:{print}:{(hi ? 1 : 0)}";
-            float smooth = kind == "jacket" ? 0.38f : pattern == ClothPattern.Denim ? 0.12f : 0.18f;
-            return Acquire(key, () => PaintCloth(file, kind, main, accent, pattern, print, hi), smooth);
+            return Acquire(key, e =>
+            {
+                var weave = WeaveFor(kind, pattern, main);
+                float smooth = weave == HumanDetail.Weave.Leather ? 0.42f : weave == HumanDetail.Weave.Denim ? 0.28f : weave == HumanDetail.Weave.Shirting ? 0.34f : 0.24f;
+                var tex = PaintCloth(file, kind, main, accent, pattern, print, hi, weave);
+                e.Tex.Add(tex);
+                var skel = HumanLibrary.GetSkeleton(build, frame);
+                var nrm = HumanDetail.ClothNormal(file, kind, skel, hi);
+                float tile = HumanDetail.TileMetres(weave);
+                return ClothMat(tex, nrm, 1f, weave, new Vector2(AtlasW / tile, AtlasH / tile), smooth);
+            });
         }
 
-        static Texture2D PaintCloth(string file, string kind, Color main, Color accent, ClothPattern pattern, int print, bool hi)
+        static Texture2D PaintCloth(string file, string kind, Color main, Color accent, ClothPattern pattern, int print, bool hi, HumanDetail.Weave weave)
         {
             var shade = HumanLibrary.Image(file, "cloth_" + kind + "_shade", out int SW, out int SH);
             int w = hi ? 512 : 256, h = hi ? 256 : 128;
+            var stitch = HumanDetail.ClothStitch(file, kind, w, h);
             var px = new Color32[w * h];
             float mpp = AtlasW / w;                         // metres per pixel
             var dark = Scale(main, 0.55f);
+            bool leather = weave == HumanDetail.Weave.Leather;
             for (int y = 0; y < h; y++)
             {
-                // Texture row y = 0 is the bottom (v = 0); the atlas measures metres from the top.
                 float my = (h - 1 - y + 0.5f) * mpp;
                 for (int x = 0; x < w; x++)
                 {
                     float mx = (x + 0.5f) * mpp;
                     var c = Pattern(pattern, main, accent, mx, my, x, y);
                     c = Details(kind, c, main, accent, dark, print, mx, my);
-                    // Baked folds and occlusion (bilinear from the smaller shade map).
                     float sx = (x + 0.5f) / w * SW - 0.5f, sy = (y + 0.5f) / h * SH - 0.5f;
                     int x0 = Mathf.Clamp((int)sx, 0, SW - 1), y0 = Mathf.Clamp((int)sy, 0, SH - 1);
                     int x1 = Mathf.Min(x0 + 1, SW - 1), y1 = Mathf.Min(y0 + 1, SH - 1);
@@ -297,10 +548,20 @@ namespace NeonGateway
                     float s0 = Mathf.Lerp(shade[y0 * SW + x0].r, shade[y0 * SW + x1].r, fx);
                     float s1 = Mathf.Lerp(shade[y1 * SW + x0].r, shade[y1 * SW + x1].r, fx);
                     float ao = Mathf.Lerp(s0, s1, fy) / 255f;
-                    px[y * w + x] = To32(Scale(c, 0.5f + 0.5f * ao));
+                    // Wear: lighter, rougher on raised folds (denim fades, leather scuffs).
+                    float wear = HumanDetail.Noise(x, y, 7f, 51);
+                    float sm = 1f;
+                    if (pattern == ClothPattern.Denim) { c = Lerp(c, Scale(c, 1.35f), Smooth(0.55f, 0.95f, ao) * 0.35f * wear); }
+                    if (leather) { sm = 0.55f + 0.45f * (1f - wear) * ao; c = Lerp(c, Scale(c, 1.25f), Smooth(0.7f, 0.95f, wear) * 0.2f); }
+                    else sm = 0.7f + 0.3f * wear;
+                    // Stitching along hems and seams (thread a little lighter or darker than the cloth).
+                    float st = stitch[y * w + x] * 0.55f;                            // a thread line (dashes would be sub-texel)
+                    var thread = pattern == ClothPattern.Denim ? new Color(0.78f, 0.6f, 0.3f) : Scale(main, main.grayscale > 0.5f ? 0.8f : 1.3f);
+                    c = Lerp(c, thread, st * 0.75f);
+                    px[y * w + x] = To32(Scale(c, 0.52f + 0.48f * ao), sm);
                 }
             }
-            return Finish(NewTex(w, h, false), px);
+            return HumanDetail.Finish(HumanDetail.NewTex(w, h, false, false), px);
         }
 
         static float Frac(float v) => v - Mathf.Floor(v);
@@ -323,12 +584,11 @@ namespace NeonGateway
                 }
                 case ClothPattern.Denim:
                 {
-                    float twill = ((x + y) % 4 == 0) ? 1.08f : 0.96f;
                     float fade = 0.92f + 0.12f * Hash(x / 6, y / 3, 11);
-                    return Scale(a, twill * fade * (0.95f + 0.05f * n));
+                    return Scale(a, fade * (0.96f + 0.04f * n));
                 }
                 case ClothPattern.Knit:
-                    return Scale(a, 0.88f + 0.12f * Mathf.Abs(Mathf.Sin(mx * Mathf.PI / 0.006f)) + 0.03f * n);
+                    return Scale(a, 0.94f + 0.06f * n);
                 case ClothPattern.Dots:
                 {
                     float fx = Frac(mx / 0.05f) - 0.5f, fy = Frac(my / 0.05f + (Mathf.Floor(mx / 0.05f) % 2) * 0.5f) - 0.5f;
@@ -339,75 +599,80 @@ namespace NeonGateway
             }
         }
 
-        // Atlas positions (metres): torso front centre is at u = 0.55, chest height y 1.30 -> 0.50 down.
         const float FrontX = 0.55f;
 
         static Color Details(string kind, Color c, Color main, Color accent, Color dark, int print, float mx, float my)
         {
             bool torso = mx < 1.1f;
-            float fx = mx - FrontX;                        // across the front, metres
+            float fx = mx - FrontX;
             if (torso && print > 0 && (kind == "tee" || kind == "hoodie"))
             {
                 float py = my - (kind == "hoodie" ? 0.52f : 0.50f);
                 bool ink = false;
                 switch (print)
                 {
-                    case 1:   // a ring with a dot
-                    {
-                        float r = Mathf.Sqrt(fx * fx + py * py);
-                        ink = (r > 0.045f && r < 0.06f) || r < 0.018f;
-                        break;
-                    }
-                    case 2:   // three bold bars, stepped
-                        ink = Mathf.Abs(fx) < 0.075f && ((py > -0.04f && py < -0.022f) || (py > -0.01f && py < 0.008f && fx > -0.05f) || (py > 0.02f && py < 0.038f && fx > -0.025f));
-                        break;
-                    case 3:   // a five-pointed star
+                    case 1: { float r = Mathf.Sqrt(fx * fx + py * py); ink = (r > 0.045f && r < 0.06f) || r < 0.018f; break; }
+                    case 2: ink = Mathf.Abs(fx) < 0.075f && ((py > -0.04f && py < -0.022f) || (py > -0.01f && py < 0.008f && fx > -0.05f) || (py > 0.02f && py < 0.038f && fx > -0.025f)); break;
+                    case 3:
                     {
                         float a = Mathf.Atan2(py, fx), r = Mathf.Sqrt(fx * fx + py * py);
                         float edge = 0.032f + 0.03f * Mathf.Pow(Mathf.Abs(Mathf.Cos(2.5f * (a + Mathf.PI / 2f))), 3f);
                         ink = r < edge;
                         break;
                     }
-                    case 4:   // waves
-                        ink = Mathf.Abs(fx) < 0.08f && Mathf.Abs(py) < 0.05f && Frac((py + 0.012f * Mathf.Sin(fx * 90f)) / 0.025f) < 0.4f;
-                        break;
+                    case 4: ink = Mathf.Abs(fx) < 0.08f && Mathf.Abs(py) < 0.05f && Frac((py + 0.012f * Mathf.Sin(fx * 90f)) / 0.025f) < 0.4f; break;
                 }
-                if (ink) return accent;
+                // Screen print: slightly cracked ink.
+                if (ink) return Lerp(accent, c, Hash(Mathf.FloorToInt(mx * 900f), Mathf.FloorToInt(my * 900f), 8) > 0.93f ? 0.6f : 0f);
             }
             if (kind == "shirt" && torso)
             {
-                if (Mathf.Abs(fx) < 0.0035f) return Scale(c, 0.8f);                  // placket
+                if (Mathf.Abs(fx) < 0.0035f) return Scale(c, 0.8f);
                 if (Mathf.Abs(fx) < 0.006f && Frac(my / 0.085f) < 0.08f && my > 0.25f) return Lerp(c, new Color(0.92f, 0.9f, 0.86f), 0.8f);
             }
             if (kind == "hoodie")
             {
-                if (torso && my > 0.86f && my < 0.93f) return Scale(c, 0.85f);           // rib at the hem
+                if (torso && my > 0.86f && my < 0.93f) return Scale(c, 0.85f);
                 if (torso && Mathf.Abs(fx) < 0.09f && my > 0.73f && my < 0.86f && (Mathf.Abs(Mathf.Abs(fx) - 0.088f) < 0.004f || Mathf.Abs(my - 0.735f) < 0.004f)) return Scale(c, 0.75f);
-                if (!torso && mx < 1.82f && my > 0.47f && my < 0.53f) return Scale(c, 0.85f);  // cuffs
+                if (!torso && mx < 1.82f && my > 0.47f && my < 0.53f) return Scale(c, 0.85f);
             }
             if (kind == "jacket")
             {
-                if (torso && Mathf.Abs(Mathf.Abs(fx) - 0.03f) < 0.004f && my > 0.38f) return Scale(c, 0.6f);   // zip tracks
+                if (torso && Mathf.Abs(Mathf.Abs(fx) - 0.03f) < 0.004f && my > 0.38f) return Scale(c, 0.6f);
+                if (torso && Mathf.Abs(fx) < 0.0015f && my > 0.38f) return new Color(0.6f, 0.6f, 0.62f);
                 if (torso && my > 0.86f && my < 0.94f) return Scale(c, 0.85f);
             }
             if (kind == "trousers" || kind == "shorts")
             {
-                if (torso && my > 0.80f && my < 0.84f) return Scale(c, 0.85f);           // waistband
-                if (torso && Mathf.Abs(fx) < 0.003f && my > 0.84f) return Scale(c, 0.75f); // fly seam
+                if (torso && my > 0.80f && my < 0.84f) return Scale(c, 0.85f);
+                if (torso && Mathf.Abs(fx) < 0.003f && my > 0.84f) return Scale(c, 0.75f);
                 if (!torso && mx > 1.82f && mx < 3.02f)
                 {
-                    float lu = (mx - 1.82f) % 0.6f;                                        // round each leg
-                    if (Mathf.Abs(lu - 0.15f) < 0.003f || Mathf.Abs(lu - 0.45f) < 0.003f) return Scale(c, 0.8f);  // side seams
+                    float lu = (mx - 1.82f) % 0.6f;
+                    if (Mathf.Abs(lu - 0.15f) < 0.003f || Mathf.Abs(lu - 0.45f) < 0.003f) return Scale(c, 0.8f);
                 }
             }
             if (kind == "tee" || kind == "longsleeve" || kind == "tank")
             {
-                if (torso && my > 0.27f && my < 0.30f && Mathf.Abs(fx) < 0.12f && kind != "tank") return Scale(c, 0.9f);  // neck rib
+                if (torso && my > 0.27f && my < 0.30f && Mathf.Abs(fx) < 0.12f && kind != "tank") return Scale(c, 0.9f);
             }
             return c;
         }
 
-        // ------------------------------------------------------------ hair and knit
+        // ------------------------------------------------------------ shoes
+
+        public static Material Shoe(ShoeKind kind, Color upper, Color sole, Color accent, int variant)
+        {
+            string key = $"shoe:{kind}:{Hex(upper)}:{Hex(sole)}:{Hex(accent)}:{variant % 3}";
+            return Acquire(key, e =>
+            {
+                HumanDetail.Shoe(kind, upper, sole, accent, variant, out var alb, out var nrm);
+                e.Tex.Add(alb); e.Tex.Add(nrm);
+                return ClothMat(alb, nrm, 1f, null, Vector2.one, 1f);
+            });
+        }
+
+        // ------------------------------------------------------------ hair
 
         public static int HairTexKind(HairStyle s)
         {
@@ -419,53 +684,112 @@ namespace NeonGateway
             }
         }
 
-        public static Material Hair(Color colour, int kind)
+        /// <summary>
+        /// Hair: `cards` for strand cards (alpha-tested wisps), else the opaque shell. `radial`
+        /// flows away from the crown (scalp hair, head-joint space), else down the surface
+        /// (beards). Root/tip tones come from the colour; greyer hair is less glossy.
+        /// </summary>
+        public static Material Hair(Color colour, int kind, bool cards = false, bool radial = true)
         {
-            return Acquire("hair:" + Hex(colour) + ":" + kind, () => PaintHair(colour, kind), kind == 0 ? 0.42f : 0.22f);
+            string key = $"hair:{Hex(colour)}:{kind}:{(cards ? 1 : 0)}:{(radial ? 1 : 0)}";
+            return Acquire(key, e =>
+            {
+                var tex = HumanDetail.Strands(kind, cards);
+                if (baseHair == null)
+                {
+                    var lm = new Material(baseLit);
+                    lm.SetColor("_BaseColor", colour);
+                    lm.SetTexture("_BaseMap", tex);
+                    lm.SetFloat("_Smoothness", 0.35f);
+                    if (cards) { lm.SetFloat("_AlphaClip", 1f); lm.SetFloat("_Cutoff", 0.4f); lm.EnableKeyword("_ALPHATEST_ON"); }
+                    return lm;
+                }
+                var m = new Material(baseHair);
+                m.SetTexture("_BaseMap", tex);
+                float grey = Mathf.Clamp01((colour.grayscale - 0.4f) / 0.4f) * (1f - Mathf.Abs(colour.r - colour.b) * 3f);
+                float L = colour.grayscale;
+                m.SetColor("_BaseColor", colour);
+                m.SetColor("_RootColor", Scale(colour, kind == 1 ? 0.7f : 0.62f));
+                m.SetColor("_TipColor", Lerp(Scale(colour, 1.18f), new Color(colour.r * 1.3f + 0.03f, colour.g * 1.25f + 0.02f, colour.b * 1.15f + 0.01f), 0.4f));
+                m.SetFloat("_Cutoff", cards ? 0.4f : kind == 3 ? 0.42f : 0.05f);
+                m.SetVector("_Crown", new Vector4(HumanMeshes.Crown.x, HumanMeshes.Crown.y, HumanMeshes.Crown.z, radial ? 1f : 0f));
+                // Dark hair shows a whiter primary highlight; coily hair a broader, softer one.
+                m.SetFloat("_Spec1", (kind == 1 ? 0.12f : 0.22f) * Mathf.Lerp(1.2f, 0.7f, L) * (1f - 0.4f * grey));
+                m.SetFloat("_Spec2", kind == 1 ? 0.2f : 0.4f);
+                m.SetFloat("_Exp1", kind == 1 ? 40f : 110f);
+                m.SetFloat("_Exp2", kind == 1 ? 12f : 26f);
+                m.SetFloat("_Occlusion", cards ? 0.45f : 0.2f);
+                m.SetFloat("_EdgeFade", cards ? 0f : 1f);
+                return m;
+            });
         }
 
-        static Texture2D PaintHair(Color baseCol, int kind)
+        public static Material Lashes(Color colour)
         {
-            const int S = 64;
-            var px = new Color32[S * S];
-            for (int y = 0; y < S; y++)
+            return Acquire("lashes:" + Hex(colour), e =>
             {
-                for (int x = 0; x < S; x++)
+                var tex = HumanDetail.LashTex();
+                if (baseHair == null)
                 {
-                    float v;
-                    if (kind == 0)
-                    {
-                        int col = (x + Mathf.RoundToInt(2f * Mathf.Sin(y * 2f * Mathf.PI / S)) + S) % S;
-                        v = 0.62f + 0.55f * (Hash(col, 0, 1) * 0.45f + Hash(col / 3, 0, 101) * 0.25f);
-                    }
-                    else if (kind == 1)
-                    {
-                        float fx = (x % 4) / 4f - 0.5f, fy = (y % 4) / 4f - 0.5f;
-                        float r = Mathf.Sqrt(fx * fx + fy * fy);
-                        v = 0.6f + 0.5f * Hash(x / 4, y / 4, 5) * (1f - Mathf.Clamp01(r * 1.6f)) + 0.15f * (1f - Mathf.Clamp01(r * 2f));
-                    }
-                    else
-                    {
-                        float t = ((x + Mathf.Abs((y % 16) - 8)) % 8) / 8f;
-                        v = 0.65f + 0.45f * Mathf.Sin(t * Mathf.PI) + 0.1f * Hash(x, y, 9);
-                    }
-                    px[y * S + x] = To32(Scale(baseCol, v));
+                    var lm = new Material(baseLit);
+                    lm.SetColor("_BaseColor", colour);
+                    lm.SetTexture("_BaseMap", tex);
+                    lm.SetFloat("_AlphaClip", 1f); lm.SetFloat("_Cutoff", 0.5f); lm.EnableKeyword("_ALPHATEST_ON");
+                    return lm;
                 }
-            }
-            return Finish(NewTex(S, S, true), px);
+                var m = new Material(baseHair);
+                m.SetTexture("_BaseMap", tex);
+                m.SetColor("_RootColor", colour);
+                m.SetColor("_TipColor", Scale(colour, 1.3f));
+                m.SetFloat("_Cutoff", 0.45f);
+                m.SetVector("_Crown", new Vector4(0, 0, 0, 0));
+                m.SetFloat("_Spec1", 0.05f);
+                m.SetFloat("_Spec2", 0.05f);
+                m.SetFloat("_Occlusion", 0f);
+                return m;
+            });
         }
 
         public static Material Knit(Color colour)
         {
-            return Acquire("knit:" + Hex(colour), () =>
+            return Acquire("knit:" + Hex(colour), e =>
             {
-                const int S = 32;
+                const int S = 64;
                 var px = new Color32[S * S];
                 for (int y = 0; y < S; y++)
                     for (int x = 0; x < S; x++)
-                        px[y * S + x] = To32(Scale(colour, 0.8f + 0.25f * Mathf.Abs(Mathf.Sin((x + 0.5f) * Mathf.PI / 4f)) + 0.05f * Hash(x, y, 4)));
-                return Finish(NewTex(S, S, true), px);
-            }, 0.1f);
+                        px[y * S + x] = To32(Scale(colour, 0.82f + 0.2f * Mathf.Abs(Mathf.Sin((x + 0.5f) * Mathf.PI / 4f)) + 0.05f * Hash(x, y, 4)), 0.6f);
+                var tex = HumanDetail.Finish(HumanDetail.NewTex(S, S, true, false), px);
+                e.Tex.Add(tex);
+                return ClothMat(tex, null, 1f, HumanDetail.Weave.Knit, new Vector2(4f, 4f), 0.15f);
+            });
+        }
+
+        public static Material Bag(Color colour, bool leather)
+        {
+            return Acquire("bag:" + Hex(colour) + (leather ? ":l" : ":c"), e =>
+            {
+                const int S = 32;
+                var px = new Color32[S * S];
+                for (int i = 0; i < px.Length; i++) px[i] = To32(colour, leather ? 0.8f : 0.6f);
+                var tex = HumanDetail.Finish(HumanDetail.NewTex(S, S, true, false), px);
+                e.Tex.Add(tex);
+                return ClothMat(tex, null, 1f, leather ? HumanDetail.Weave.Leather : HumanDetail.Weave.Canvas, new Vector2(leather ? 6f : 25f, leather ? 6f : 25f), leather ? 0.55f : 0.22f);
+            });
+        }
+
+        // ------------------------------------------------------------ contact shadow
+
+        public static Material Blob()
+        {
+            return Acquire("blob", e =>
+            {
+                var m = new Material(baseClear);
+                m.SetColor("_BaseColor", new Color(0f, 0f, 0f, 0.55f));
+                m.SetTexture("_BaseMap", HumanDetail.BlobTex());
+                m.SetFloat("_Smoothness", 0f);
+                return m;
+            });
         }
     }
 }

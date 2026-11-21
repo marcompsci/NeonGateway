@@ -52,6 +52,17 @@ namespace NeonGateway
         public Color Lipstick = new Color(0, 0, 0, 0);   // alpha 0 = none
         public float Liner;               // eyeliner 0..1
 
+        // Realism pass: skin marks, accessories and personality of movement.
+        public int Marks;                 // seed for moles, freckle placement, blush strength, facial asymmetry
+        public float Freckles;            // 0..1
+        public int Watch;                 // 0 none, 1 classic, 2 sport
+        public int Chain;                 // 0 none, 1 fine, 2 heavy
+        public int Earrings;              // 0 none, 1 studs, 2 hoops
+        public int Bag;                   // 0 none, 1 crossbody, 2 backpack
+        public bool Gold;                 // metal colour of jewellery
+        public Color BagColour = new Color(0.12f, 0.12f, 0.13f);
+        public int Persona;               // seed for gait and idle habits
+
         public HumanLook Clone() => (HumanLook)MemberwiseClone();
 
         /// <summary>The player's default look.</summary>
@@ -66,6 +77,7 @@ namespace NeonGateway
                 Bottom = BottomKind.Trousers, BottomColour = new Color(0.12f, 0.16f, 0.26f), BottomPattern = ClothPattern.Denim,
                 Shoes = ShoeKind.Sneaker, ShoeColour = new Color(0.95f, 0.95f, 0.95f), SoleColour = new Color(0.95f, 0.95f, 0.94f),
                 ShoeAccent = new Color(0.1f, 0.75f, 0.85f),
+                Marks = 17, Watch = 2, Chain = 1, Gold = true, Persona = 3,
             };
         }
 
@@ -161,6 +173,7 @@ namespace NeonGateway
             Color hair = l.SkinTone >= 6 ? NaturalHair[r.Range(3)] : NaturalHair[r.Range(NaturalHair.Length)];
             if (l.Age < 35 && r.Chance(0.07f)) hair = Pick(ref r, DyedHair);
             float grey = Mathf.Clamp01((l.Age - 38f) / 35f) * r.Range(0.6f, 1.1f);
+            if (l.Age > 30f && r.Chance(0.2f)) grey = Mathf.Max(grey, r.Range(0.15f, 0.35f));   // early salt-and-pepper
             l.HairColour = Color.Lerp(Jitter(ref r, hair, 0.1f), new Color(0.78f, 0.77f, 0.75f), grey);
             if (!fem)
             {
@@ -224,6 +237,17 @@ namespace NeonGateway
             l.Glasses = r.Chance(l.Age > 45 ? 0.35f : 0.12f) ? (r.Chance(0.3f) ? GlassesKind.Sun : GlassesKind.Clear) : GlassesKind.None;
             if (fem && r.Chance(0.4f)) l.Lipstick = Lipsticks[r.Range(Lipsticks.Length)];
             l.Liner = fem ? r.Range(0.1f, 0.6f) : 0f;
+
+            // Marks, accessories (unbranded) and movement personality.
+            l.Marks = r.Range(1 << 20);
+            l.Freckles = l.SkinTone <= 3 && r.Chance(0.3f) ? r.Range(0.3f, 1f) : l.SkinTone <= 6 && r.Chance(0.08f) ? r.Range(0.2f, 0.5f) : 0f;
+            l.Watch = r.Chance(l.Age > 30 ? 0.4f : 0.22f) ? (r.Chance(0.5f) ? 1 : 2) : 0;
+            l.Chain = r.Chance(fem ? 0.3f : 0.15f) ? (r.Chance(fem ? 0.85f : 0.5f) ? 1 : 2) : 0;
+            l.Earrings = r.Chance(fem ? 0.6f : 0.1f) ? (r.Chance(fem ? 0.5f : 0.1f) ? 2 : 1) : 0;
+            l.Bag = r.Chance(0.25f) ? (r.Chance(0.5f) ? 1 : 2) : 0;
+            l.Gold = r.Chance(0.5f);
+            l.BagColour = Jitter(ref r, new[] { new Color(0.08f, 0.08f, 0.09f), new Color(0.3f, 0.2f, 0.12f), new Color(0.25f, 0.3f, 0.22f), new Color(0.18f, 0.22f, 0.35f), new Color(0.6f, 0.52f, 0.4f) }[r.Range(5)], 0.06f);
+            l.Persona = r.Range(1 << 20);
             return l;
         }
     }

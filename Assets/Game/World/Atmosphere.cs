@@ -16,6 +16,10 @@ namespace NeonGateway
         Material sky;
         Bloom bloom;
         ColorAdjustments grade;
+        WhiteBalance balance;
+        SplitToning split;
+        FilmGrain grain;
+        static readonly int RimId = Shader.PropertyToID("_NGRim");
         readonly List<(Material mat, Color day, Color night)> glow;
         readonly List<Light> lampLights = new List<Light>();
         public float Night { get; private set; }
@@ -51,19 +55,41 @@ namespace NeonGateway
             var vol = volGo.AddComponent<Volume>();
             vol.isGlobal = true;
             var profile = ScriptableObject.CreateInstance<VolumeProfile>();
+            // Cinematic grade, cheap on mobile: everything but bloom and grain is baked into the
+            // colour-grading LUT (one texture lookup in the final pass). Filmic ACES curve, a
+            // touch less saturation (skin doesn't go orange), cool shadows and warm highlights,
+            // gentle contrast, soft bloom at quarter resolution and a light film grain.
             var tone = profile.Add<Tonemapping>(true);
             tone.mode.Override(TonemappingMode.ACES);
             bloom = profile.Add<Bloom>(true);
-            bloom.threshold.Override(1.0f);
-            bloom.intensity.Override(0.8f);
-            bloom.scatter.Override(0.65f);
+            bloom.threshold.Override(1.05f);
+            bloom.intensity.Override(0.6f);
+            bloom.scatter.Override(0.62f);
+            bloom.highQualityFiltering.Override(false);
+            bloom.downscale.Override(BloomDownscaleMode.Quarter);
+            bloom.maxIterations.Override(5);
             grade = profile.Add<ColorAdjustments>(true);
-            grade.postExposure.Override(0.15f);
-            grade.contrast.Override(12f);
-            grade.saturation.Override(8f);
+            grade.postExposure.Override(0.2f);
+            grade.contrast.Override(14f);
+            grade.saturation.Override(-6f);
+            balance = profile.Add<WhiteBalance>(true);
+            balance.temperature.Override(4f);
+            balance.tint.Override(1f);
+            split = profile.Add<SplitToning>(true);
+            split.shadows.Override(new Color(0.42f, 0.5f, 0.62f));
+            split.highlights.Override(new Color(0.62f, 0.53f, 0.42f));
+            split.balance.Override(-15f);
+            var smh = profile.Add<ShadowsMidtonesHighlights>(true);
+            smh.shadows.Override(new Vector4(0.97f, 0.99f, 1.04f, -0.02f));
+            smh.midtones.Override(new Vector4(1f, 1f, 1f, 0f));
+            smh.highlights.Override(new Vector4(1.03f, 1.0f, 0.96f, 0f));
+            grain = profile.Add<FilmGrain>(true);
+            grain.type.Override(FilmGrainLookup.Thin1);
+            grain.intensity.Override(0.14f);
+            grain.response.Override(0.85f);
             var vig = profile.Add<Vignette>(true);
-            vig.intensity.Override(0.22f);
-            vig.smoothness.Override(0.5f);
+            vig.intensity.Override(0.24f);
+            vig.smoothness.Override(0.45f);
             vol.sharedProfile = profile;
 
             // A few real lights on the nearest lamps (mobile URP keeps a small per-object budget).
@@ -73,7 +99,7 @@ namespace NeonGateway
                 lg.transform.SetParent(parent, false);
                 var l = lg.AddComponent<Light>();
                 l.type = LightType.Point;
-                l.range = 16f;
+                l.range = 20f;
                 l.color = new Color(1f, 0.82f, 0.6f);
                 l.shadows = LightShadows.None;
                 l.enabled = false;
@@ -83,6 +109,9 @@ namespace NeonGateway
         }
 
         readonly List<Vector3> lamps;
+
+        /// <summary>Street lamp head positions (for previews that want a figure under a lamp).</summary>
+        public IReadOnlyList<Vector3> Lamps => lamps;
 
         /// <summary>Hour 0-24.</summary>
         public void SetHour(float hour)
@@ -103,9 +132,15 @@ namespace NeonGateway
             Sun.color = up ? Color.Lerp(noon, dusk, golden) : moon;
             Sun.intensity = up ? Mathf.Lerp(1.6f, 0.7f, golden) : 0.18f;
 
-            RenderSettings.ambientSkyColor = Color.Lerp(Color.Lerp(new Color(0.55f, 0.65f, 0.8f), new Color(0.6f, 0.45f, 0.45f), golden), new Color(0.07f, 0.08f, 0.16f), Night);
-            RenderSettings.ambientEquatorColor = Color.Lerp(Color.Lerp(new Color(0.5f, 0.52f, 0.55f), new Color(0.55f, 0.4f, 0.3f), golden), new Color(0.09f, 0.06f, 0.12f), Night);
-            RenderSettings.ambientGroundColor = Color.Lerp(new Color(0.22f, 0.21f, 0.2f), new Color(0.03f, 0.03f, 0.05f), Night);
+            // Trilight ambient (what people's SH lighting comes from): a brighter, bluer sky above,
+            // a neutral horizon and a darker warm bounce from the street, so faces and bodies get
+            // form (lit tops of heads and shoulders, shaded chins) even in the shade. Night: the
+            // sky goes deep blue and the street bounce picks up the sodium lamps and the neon.
+            RenderSettings.ambientSkyColor = Color.Lerp(Color.Lerp(new Color(0.6f, 0.7f, 0.88f), new Color(0.62f, 0.48f, 0.5f), golden), new Color(0.07f, 0.09f, 0.18f), Night);
+            RenderSettings.ambientEquatorColor = Color.Lerp(Color.Lerp(new Color(0.54f, 0.55f, 0.57f), new Color(0.55f, 0.4f, 0.32f), golden), new Color(0.1f, 0.07f, 0.12f), Night);
+            RenderSettings.ambientGroundColor = Color.Lerp(Color.Lerp(new Color(0.2f, 0.18f, 0.16f), new Color(0.24f, 0.16f, 0.11f), golden), new Color(0.08f, 0.05f, 0.04f), Night);
+            // People shaders: a faint rim from the city glow at night (cool) and the low sun at dusk (warm).
+            Shader.SetGlobalColor(RimId, Color.Lerp(new Color(0.06f, 0.05f, 0.04f), new Color(0.35f, 0.18f, 0.08f), golden * (1f - Night)) + new Color(0.12f, 0.16f, 0.3f) * Night);
             RenderSettings.fogColor = Color.Lerp(Color.Lerp(new Color(0.68f, 0.74f, 0.82f), new Color(0.85f, 0.6f, 0.5f), golden), new Color(0.04f, 0.05f, 0.1f), Night);
             if (sky != null)
             {
@@ -116,8 +151,10 @@ namespace NeonGateway
                 sky.SetColor("_GroundColor", Color.Lerp(new Color(0.4f, 0.4f, 0.42f), new Color(0.03f, 0.03f, 0.06f), Night));
             }
             foreach (var (mat, d, n) in glow) mat.SetColor("_EmissionColor", Color.Lerp(d, n, Night));
-            if (bloom != null) bloom.intensity.value = Mathf.Lerp(0.5f, 1.3f, Night);
-            if (grade != null) grade.postExposure.value = Mathf.Lerp(0.15f, 0.45f, Night);
+            if (bloom != null) bloom.intensity.value = Mathf.Lerp(0.35f, 1.15f, Night);
+            if (grade != null) grade.postExposure.value = Mathf.Lerp(0.2f, 0.5f, Night);
+            if (balance != null) balance.temperature.value = Mathf.Lerp(Mathf.Lerp(0f, 10f, golden), -10f, Night);
+            if (grain != null) grain.intensity.value = Mathf.Lerp(0.12f, 0.22f, Night);
         }
 
         /// <summary>Turns the real point lights on for the lamps nearest the camera at night.</summary>
@@ -130,7 +167,7 @@ namespace NeonGateway
             {
                 var l = lampLights[i];
                 l.enabled = i < lamps.Count;
-                if (l.enabled) { l.transform.position = lamps[i]; l.intensity = 9f * Night; }
+                if (l.enabled) { l.transform.position = lamps[i]; l.intensity = 55f * Night; }
             }
         }
     }

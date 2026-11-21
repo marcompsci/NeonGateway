@@ -65,6 +65,11 @@ namespace NeonCore.Tests
             if (!(a >= b)) throw new CheckFailed(With($"expected {a} >= {b}", message));
         }
 
+        public static void InRange(double value, double low, double high, string message = null)
+        {
+            if (!(value >= low && value <= high)) throw new CheckFailed(With($"expected {low}...{high}, got {value}", message));
+        }
+
         public static void Null(object value, string message = null)
         {
             if (value != null) throw new CheckFailed(With($"expected null, got {Show(value)}", message));

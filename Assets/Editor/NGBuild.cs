@@ -187,6 +187,21 @@ namespace NeonGateway.EditorTools
             tex.EnableKeyword("_EMISSION");
             tex.SetTexture("_EmissionMap", Texture2D.whiteTexture);
             Save(tex, "NGLitMapped");
+            // People: normal-mapped cloth (fold/seam normals, weave detail, smoothness in albedo alpha)
+            // and the custom skin, hair and eye shaders (each falls back to Lit at runtime if missing).
+            var cloth = new Material(lit) { name = "NGLitCloth" };
+            cloth.SetTexture("_BaseMap", Texture2D.whiteTexture);
+            cloth.EnableKeyword("_NORMALMAP");
+            cloth.EnableKeyword("_DETAIL_MULX2");
+            cloth.SetFloat("_SmoothnessTextureChannel", 1f);
+            cloth.EnableKeyword("_SMOOTHNESS_TEXTURE_ALBEDO_CHANNEL_A");
+            Save(cloth, "NGLitCloth");
+            foreach (var (shaderName, matName) in new[] { ("NeonGetaway/Skin", "NGSkin"), ("NeonGetaway/Hair", "NGHair"), ("NeonGetaway/Eye", "NGEye") })
+            {
+                var sh = Shader.Find(shaderName);
+                if (sh == null || !sh.isSupported) { Debug.LogWarning($"[NG Setup] shader {shaderName} missing or unsupported; people fall back to Lit"); continue; }
+                Save(new Material(sh) { name = matName }, matName);
+            }
             if (unlit != null) Save(new Material(unlit) { name = "NGUnlit" }, "NGUnlit");
             if (simple != null) Save(new Material(simple) { name = "NGSimple" }, "NGSimple");
             var skyShader = Shader.Find("Skybox/Procedural");
@@ -247,13 +262,28 @@ namespace NeonGateway.EditorTools
         [MenuItem("Neon Getaway/Smoke Test")]
         public static void Smoke()
         {
+            int exceptions = 0;
+            string firstException = null;
+            Application.LogCallback onLog = (msg, trace, type) =>
+            {
+                if (type != LogType.Exception) return;
+                exceptions++;
+                firstException ??= msg + "\n" + trace;
+            };
+            var clock = System.Diagnostics.Stopwatch.StartNew();
+            Application.logMessageReceived += onLog;
             try
             {
                 Directory.CreateDirectory("Logs/shots");
                 EditorSceneManager.NewScene(NewSceneSetup.EmptyScene, NewSceneMode.Single);
+                // Saves go to memory (never the developer's PlayerPrefs); boot straight into the street.
+                SaveBridge.UseMemory = true;
+                SaveBridge.Memory.Clear();
+                Bootstrap.SkipTitle = true;
                 var go = new GameObject("Neon Getaway");
                 var game = go.AddComponent<Bootstrap>();
                 game.Boot();
+                if (game.State != Bootstrap.Mode.Playing) throw new Exception("did not boot into gameplay");
                 const float dt = 1f / 60f;
                 for (int i = 0; i < 30; i++) game.Tick(dt);
                 File.WriteAllBytes("Logs/shots/play_start.png", Shots.Grab(game.Camera.Cam));
@@ -280,6 +310,106 @@ namespace NeonGateway.EditorTools
                 var at = cam.position + cam.forward * 6f;
                 cam.SetPositionAndRotation(at - cam.forward * 9f + Vector3.up * 7f, Quaternion.LookRotation(at - (at - cam.forward * 9f + Vector3.up * 7f)));
                 File.WriteAllBytes("Logs/shots/play_walk_high.png", Shots.Grab(game.Camera.Cam));
+
+                // Pause: the street and the player hold still; settings apply live and persist.
+                game.OpenPause();
+                if (!game.Paused || !game.Frozen) throw new Exception("pause did not open");
+                var held = game.City.PlayerPosition;
+                game.ScriptStick = new Vector2(0, 1);
+                for (int i = 0; i < 60; i++) game.Tick(dt);
+                if ((game.City.PlayerPosition - held).Length > 0.001) throw new Exception("the street moved while paused");
+                game.ScriptStick = Vector2.zero;
+                game.OpenSettings();
+                game.Settings.ScriptChooseUnits(1);
+                if (!game.Session.Settings.UseMph) throw new Exception("settings change not applied");
+                if (NeonCore.SaveCodec.DecodeSettings(SaveBridge.Read(NeonCore.SaveCodec.UnitySettingsKey))?.UseMph != true) throw new Exception("settings not saved");
+                game.Settings.ScriptChooseUnits(0);
+                game.Settings.Close();
+                game.ClosePause();
+                for (int i = 0; i < 10; i++) game.Tick(dt);
+                if (game.Paused || game.Frozen) throw new Exception("pause did not close");
+                Debug.Log("[NG Smoke] pause ok");
+
+                // Save → load round trip, and the one-way Swift import (the Swift key is never written).
+                game.Session.Progress.Credits += 1234;
+                game.Session.Save();
+                var reloaded = NeonCore.SaveCodec.Decode(SaveBridge.Read(NeonCore.SaveCodec.UnityProgressKey));
+                if (reloaded == null || reloaded.Credits != game.Session.Progress.Credits) throw new Exception("save round trip failed");
+                if (GameSession.Load().Progress.Credits != game.Session.Progress.Credits) throw new Exception("session reload failed");
+                if (SaveBridge.Memory.ContainsKey(NeonCore.SaveCodec.SwiftProgressKey)) throw new Exception("wrote the Swift key");
+                if (SaveBridge.Write(NeonCore.SaveCodec.SwiftProgressKey, "{}")) throw new Exception("the Swift key must be read-only");
+                var unitySave = SaveBridge.Memory[NeonCore.SaveCodec.UnityProgressKey];
+                SaveBridge.Memory.Remove(NeonCore.SaveCodec.UnityProgressKey);
+                SaveBridge.Memory[NeonCore.SaveCodec.SwiftProgressKey] = NeonCore.Tests.SaveCodecTests.SwiftSchema4;
+                var imported = GameSession.Load();
+                if (!imported.Imported || imported.Progress.Credits != 5230) throw new Exception("Swift import failed");
+                if (SaveBridge.Memory[NeonCore.SaveCodec.SwiftProgressKey] != NeonCore.Tests.SaveCodecTests.SwiftSchema4) throw new Exception("Swift save changed");
+                SaveBridge.Memory.Remove(NeonCore.SaveCodec.SwiftProgressKey);
+                SaveBridge.Memory[NeonCore.SaveCodec.UnityProgressKey] = unitySave;
+                Debug.Log("[NG Smoke] save ok");
+
+                // A story job: take it from the phone's board, drive into the drop, get paid.
+                int before = game.Session.Progress.Credits;
+                game.OpenPhone(PhoneUI.App.Jobs);
+                for (int i = 0; i < 5; i++) game.Tick(dt);
+                game.StartJob(NeonCore.Missions.ColdCrate);
+                for (int i = 0; i < 10; i++) game.Tick(dt);
+                if (!game.Missions.Active) throw new Exception("job did not start");
+                var drop = game.City.District.Zones[NeonCore.ZoneID.LanternAlleyDrop].Rect.Center;
+                game.City.Teleport(drop, Math.PI / 2);
+                for (int i = 0; i < 10; i++) game.Tick(dt);
+                var report = game.Missions.LastReport;
+                if (report == null || !report.Success) throw new Exception("job did not complete: " + (report?.Outcome.ToString() ?? "still running"));
+                if (game.Session.Progress.Credits <= before) throw new Exception("job paid nothing");
+                if (!game.Results.IsOpen) throw new Exception("results screen not shown");
+                game.Results.Close();
+                for (int i = 0; i < 20; i++) game.Tick(dt);
+                // Street work: a courier run from where the player is.
+                var courier = game.Missions.Board(game.City)[2];
+                game.StartJob(courier);
+                for (int i = 0; i < 5; i++) game.Tick(dt);
+                var target = game.Missions.ActiveZones()[0];
+                game.City.Teleport(game.City.District.Zones[target].Rect.Center, 0);
+                for (int i = 0; i < 10; i++) game.Tick(dt);
+                if (game.Missions.LastReport == null || !game.Missions.LastReport.Success) throw new Exception("courier job did not complete");
+                game.Results.Close();
+                for (int i = 0; i < 20; i++) game.Tick(dt);
+                Debug.Log($"[NG Smoke] jobs ok: paid {game.Session.Progress.Credits - before}, haptics {Haptics.Count}");
+
+                // A business: buy, let the till fill for two business hours of play, collect.
+                game.Session.Progress.Credits += 5000;
+                game.Session.BuyBusiness(NeonCore.PropertyID.TacoTruck);
+                if (NeonCore.Properties.Owned(NeonCore.PropertyID.TacoTruck, game.Session.Progress) == null) throw new Exception("business not bought");
+                game.Session.AddPlaytime(NeonCore.Properties.SecondsPerHour * 2);
+                var till = game.Session.CollectBusiness(NeonCore.PropertyID.TacoTruck);
+                if (till == null || till.Value.Profit <= 0) throw new Exception("business paid nothing");
+                Debug.Log($"[NG Smoke] business ok: {till.Value.Revenue} in, {till.Value.Costs} costs, {till.Value.Profit} profit");
+
+                // Every phone app opens and closes.
+                game.OpenPhone();
+                foreach (PhoneUI.App app in Enum.GetValues(typeof(PhoneUI.App)))
+                {
+                    game.Phone.Open(app);
+                    for (int i = 0; i < 3; i++) game.Tick(dt);
+                }
+                game.Phone.Close();
+                for (int i = 0; i < 20; i++) game.Tick(dt);
+                if (game.Frozen) throw new Exception("phone did not close");
+
+                // Quit to the title, then make a character the way a new player would.
+                game.QuitToTitle();
+                for (int i = 0; i < 30; i++) game.Tick(dt);
+                if (game.State != Bootstrap.Mode.Title) throw new Exception("quit to title failed");
+                game.Session.NewGame();
+                game.Title.ScriptContinue();
+                if (game.State != Bootstrap.Mode.Creating) throw new Exception("no create-a-player on a fresh save");
+                game.Creator.ScriptRandomize();
+                for (int i = 0; i < 10; i++) game.Tick(dt);
+                game.Creator.ScriptFinish("Smoke Test");
+                if (game.State != Bootstrap.Mode.Playing || game.Session.Progress.Profile == null) throw new Exception("create-a-player failed");
+                for (int i = 0; i < 30; i++) game.Tick(dt);
+                Debug.Log("[NG Smoke] title and create-a-player ok");
+
                 // A knockout must not leave the game stuck: the player wakes at the safehouse.
                 game.City.SetHealth(0);
                 for (int i = 0; i < 10; i++) game.Tick(dt);
@@ -288,12 +418,27 @@ namespace NeonGateway.EditorTools
                 bool back = game.Recovering <= 0 && game.City.Health >= NeonCore.City.MaxHealth && game.City.IsOnFoot;
                 Debug.Log($"[NG Smoke] knockout paused={paused} recovered={back}");
                 if (!paused || !back) throw new Exception("knockout recovery failed");
+
+                // Steady-state allocation per frame (the sim allocates a little; the views shouldn't).
+                for (int i = 0; i < 30; i++) game.Tick(dt);
+                long alloc0 = GC.GetAllocatedBytesForCurrentThread();
+                for (int i = 0; i < 120; i++) game.Tick(dt);
+                long perFrame = (GC.GetAllocatedBytesForCurrentThread() - alloc0) / 120;
+                Debug.Log($"[NG Smoke] ~{perFrame} bytes allocated per frame; {clock.Elapsed.TotalSeconds:0.0}s");
+                if (exceptions > 0) throw new Exception($"{exceptions} exception(s) logged: {firstException}");
                 Debug.Log("[NG Smoke] OK");
             }
             catch (Exception e)
             {
                 Debug.LogError("[NG Smoke] FAILED " + e);
                 if (Application.isBatchMode) EditorApplication.Exit(1);
+                else throw;
+            }
+            finally
+            {
+                Application.logMessageReceived -= onLog;
+                SaveBridge.UseMemory = false;
+                Bootstrap.SkipTitle = false;
             }
         }
 

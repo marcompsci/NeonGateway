@@ -1,6 +1,9 @@
+using System;
 using System.Collections.Generic;
 using NeonCore;
 using UnityEngine;
+using UnityEngine.Rendering;
+using UnityEngine.Rendering.Universal;
 
 namespace NeonGateway
 {
@@ -8,26 +11,63 @@ namespace NeonGateway
     /// The game's entry point (the only object in Main.unity). Builds Port Aurora, the sky and the
     /// camera, then runs the shared street simulation (NeonCore.City, the same rules as the Swift
     /// game) at a fixed 60 Hz and mirrors it into the 3D scene every frame.
+    ///
+    /// Around the street: the title (over the live city), create-a-player and the tutorial on first launch,
+    /// the HUD and minimap, the pause menu, settings, the phone (map, jobs, garage, business, radio), jobs with
+    /// markers and a results screen, the synthesized audio and radio, haptics, and saving. The Editor smoke
+    /// test sets `SkipTitle` to boot straight into the street and drives it through `Tick`.
     /// </summary>
     public sealed class Bootstrap : MonoBehaviour
     {
+        public enum Mode { Title, Creating, Playing }
+
         public static Bootstrap Instance { get; private set; }
+        /// <summary>Boot straight into the street (no title, no create-a-player, no tutorial): the smoke test.</summary>
+        public static bool SkipTitle;
+
         public City City { get; private set; }
         public ChaseCamera Camera { get; private set; }
         public TouchControls Controls { get; private set; }
         public Hud Hud { get; private set; }
+        public GameSession Session { get; private set; }
+        public MissionDirector Missions { get; private set; }
+        public AudioDirector Audio { get; private set; }
+        public TitleScreen Title { get; private set; }
+        public PauseMenu Pause { get; private set; }
+        public SettingsPanel Settings { get; private set; }
+        public PhoneUI Phone { get; private set; }
+        public ResultsPanel Results { get; private set; }
+        public CreatePlayerScreen Creator { get; private set; }
+        public Mode State { get; private set; }
+
         Atmosphere sky;
         Transform world;
-        readonly Dictionary<int, VehicleView> cars = new Dictionary<int, VehicleView>();
+        RectTransform menus;
+        VehiclePool vehiclePool;
+        HumanPool humanPool;
+        readonly CrowdDirector crowdLife = new CrowdDirector();
+        readonly List<(Vector3 pos, Vector3 vel)> carsNow = new List<(Vector3 pos, Vector3 vel)>();
+        WorldMarkers markers;
+        readonly List<VehicleView> carViews = new List<VehicleView>();
+        /// <summary>Street vehicle index → garage slot, for the player's own cars (their paint).</summary>
+        readonly Dictionary<int, int> ownedSlot = new Dictionary<int, int>();
         readonly Dictionary<int, HumanView> people = new Dictionary<int, HumanView>();
+        readonly Dictionary<int, VehicleView> patrolViews = new Dictionary<int, VehicleView>();
+        readonly Dictionary<int, HumanView> officerViews = new Dictionary<int, HumanView>();
+        readonly HashSet<int> seen = new HashSet<int>();
+        readonly List<int> scratch = new List<int>(32);
         HumanView player;
         StickDriver stick;
         double accumulator;
         bool wantEnterExit;
         Strike? wantStrike;
         float hour = 17.6f;
-        float lampTimer;
+        float lampTimer, autosave, titleAngle, previewTime;
+        double tutorialDriven;
         const float DaySeconds = 13f * 60f;
+        /// <summary>People and parked cars further than this from the camera aren't drawn.</summary>
+        const float CullPeople = 80f, CullCars = 190f;
+        static readonly Vector3 PreviewOffset = new Vector3(0, 0, 6f);
 
         void Awake() => Boot();
 
@@ -40,9 +80,9 @@ namespace NeonGateway
         public void Boot()
         {
             Instance = this;
-            Application.targetFrameRate = 60;
             QualitySettings.vSyncCount = 0;
             Screen.sleepTimeout = SleepTimeout.NeverSleep;
+            Session = GameSession.Load();
             world = new GameObject("World").transform;
 
             var builder = new CityBuilder(District.PortAuroraDocks, world);
@@ -50,14 +90,236 @@ namespace NeonGateway
             sky = new Atmosphere(world, builder.NightGlow, builder.LampPositions);
             Camera = new ChaseCamera(world);
             Controls = new TouchControls(transform);
-            Hud = new Hud(Controls.Root);
+            Hud = new Hud(Controls.Root, District.PortAuroraDocks);
             Controls.Context += () => wantEnterExit = true;
             Controls.Punch += () => wantStrike = Strike.Jab;
-            Controls.Look += d => Camera.Orbit(d.x, -d.y * 0.5f);
+            Controls.Look += d =>
+            {
+                if (State != Mode.Playing || Frozen) return;
+                var s = Session.Settings;
+                Camera.Orbit(d.x * s.CameraSensitivity, (s.InvertLook ? d.y : -d.y) * 0.5f * s.CameraSensitivity);
+            };
+            Hud.PauseTapped += OpenPause;
+            Hud.PhoneTapped += () => OpenPhone();
+            Hud.RadioTapped += CycleStation;
+            Hud.SkipTutorial += () => { Session.Progress.TutorialDone = true; Session.Save(); Hud.Toast("Tutorial skipped"); };
 
-            City = new City(District.PortAuroraDocks, GameCoreSpawns.SafehouseRoad, VehicleID.Vesper, seed: 7, traffic: 14);
-            player = new HumanView(HumanLook.Player(), world, true);
+            vehiclePool = new VehiclePool(world);
+            humanPool = new HumanPool(world);
+            markers = new WorldMarkers(world);
+            Audio = new AudioDirector(transform);
+
+            menus = Ui.Canvas(transform, "Menus", 20, out _);
+            Title = new TitleScreen(menus);
+            Creator = new CreatePlayerScreen(menus);
+            Pause = new PauseMenu(menus);
+            Phone = new PhoneUI(menus, this);
+            Results = new ResultsPanel(menus);
+            Settings = new SettingsPanel(menus, Session);
+            Wire();
+
+            Missions = new MissionDirector(Session);
+            Missions.Finished += r => { if (r.Outcome != MissionOutcome.Quit) Results.Open(r); else Hud.Toast("Job dropped"); };
+            Missions.Notice += s => Hud.Toast(s, Ui.Gold);
+            Missions.Sound += c => Audio.Sfx(c);
+
+            NewCity();
+            player = new HumanView(Looks.FromProfile(Session.Progress.Profile), world, true);
             sky.SetHour(hour);
+            Session.SettingsChanged += ApplySettings;
+            ApplySettings();
+            Application.lowMemory -= OnLowMemory;
+            Application.lowMemory += OnLowMemory;
+
+            if (SkipTitle) EnterPlaying();
+            else EnterTitle();
+            Audio.EnsurePlaying();
+        }
+
+        void Wire()
+        {
+            Title.Continue += () =>
+            {
+                if (Session.Progress.Profile == null) EnterCreating();
+                else EnterPlaying();
+            };
+            Title.NewGame += () =>
+            {
+                Session.NewGame();
+                ResetCity();
+                EnterCreating();
+            };
+            Title.Settings += OpenSettings;
+            Creator.Changed += p => player.SetLook(Looks.FromProfile(p));
+            Creator.Done += p =>
+            {
+                Session.CreatePlayer(p);
+                player.SetLook(Looks.FromProfile(Session.Progress.Profile));
+                EnterPlaying();
+                Hud.Toast($"Welcome to Port Aurora, {Session.Progress.Profile.Name}");
+            };
+            Pause.Resume += ClosePause;
+            Pause.Settings += OpenSettings;
+            Pause.Restart += () => { ClosePause(); RestartAtSafehouse(); };
+            Pause.Quit += QuitToTitle;
+            Results.Continue += () => Results.Close();
+            Phone.Closed += () => { if (State == Mode.Playing && !Pause.IsOpen) Controls.SetVisible(true); };
+        }
+
+        // MARK: Modes and overlays
+
+        /// <summary>The street waits: paused, phone or results open, a settings panel, or making a character.</summary>
+        public bool Frozen => State == Mode.Creating || Pause.IsOpen || Phone.IsOpen || Results.IsOpen || Settings.IsOpen;
+        public bool Paused => Pause.IsOpen;
+
+        void EnterTitle()
+        {
+            State = Mode.Title;
+            Pause.Close(); Phone.Close(); Results.Close(); Creator.Close();
+            Title.Open(Session.HasSave);
+            Controls.SetVisible(false);
+            Hud.SetVisible(false);
+            Audio.Pause(false);
+        }
+
+        void EnterCreating()
+        {
+            State = Mode.Creating;
+            Title.Close();
+            Creator.Open(Session.Progress.Profile);
+            Controls.SetVisible(false);
+            Hud.SetVisible(false);
+        }
+
+        void EnterPlaying()
+        {
+            State = Mode.Playing;
+            Title.Close();
+            Creator.Close();
+            Controls.SetVisible(true);
+            Hud.SetVisible(true);
+            Camera.Snap();
+            Audio.Pause(false);
+        }
+
+        public void OpenPause()
+        {
+            if (State != Mode.Playing || Pause.IsOpen) return;
+            Phone.Close();
+            var zone = City.District.NeighborhoodName(City.PlayerPosition);
+            Pause.Open($"{zone ?? "Port Aurora"}  ·  {Ui.Credits(Session.Progress.Credits)}  ·  rep level {Session.Progress.RepLevel}");
+            Audio.Pause(true);
+            Controls.SetVisible(false);
+            Session.Save();
+        }
+
+        public void ClosePause()
+        {
+            if (!Pause.IsOpen) return;
+            Pause.Close();
+            Settings.Close();
+            Audio.Pause(false);
+            if (State == Mode.Playing) Controls.SetVisible(true);
+        }
+
+        public void OpenPhone(PhoneUI.App app = PhoneUI.App.Home)
+        {
+            if (State != Mode.Playing || Pause.IsOpen || Results.IsOpen) return;
+            Phone.Show(app);
+            Controls.SetVisible(false);
+        }
+
+        public void OpenSettings()
+        {
+            Settings.Open();
+        }
+
+        public void QuitToTitle()
+        {
+            Missions.End(MissionOutcome.Quit);
+            Session.Save();
+            Settings.Close();
+            EnterTitle();
+        }
+
+        /// <summary>Back outside the Safehouse on foot, your car parked beside you, any job dropped.</summary>
+        public void RestartAtSafehouse()
+        {
+            Missions.End(MissionOutcome.Quit);
+            Recover();
+        }
+
+        // MARK: Settings
+
+        void ApplySettings()
+        {
+            var s = Session.Settings;
+            Haptics.Enabled = s.Haptics;
+            Audio.Apply(s);
+            Controls.SetLeftHanded(s.LeftHanded);
+            Application.targetFrameRate = s.FrameRate;
+            // The URP asset is shared with the Editor project, so only change it on the device.
+            if (!Application.isEditor && GraphicsSettings.currentRenderPipeline is UniversalRenderPipelineAsset urp)
+            {
+                urp.renderScale = s.RenderScale;
+                urp.shadowDistance = s.Graphics == GraphicsQuality.Performance ? 35f : 70f;
+            }
+            Camera.Cam.farClipPlane = s.Graphics == GraphicsQuality.Performance ? 600f : 900f;
+        }
+
+        void OnApplicationPause(bool paused)
+        {
+            if (!paused || Session == null) return;
+            if (State == Mode.Playing) OpenPause();
+            Session.Save();
+        }
+
+        void OnApplicationFocus(bool focused)
+        {
+            // On the phone, losing focus (a call, the notification shade) pauses; in the Editor it would be a nuisance.
+            if (!focused && !Application.isEditor && State == Mode.Playing && Session != null) OpenPause();
+        }
+
+        void OnApplicationQuit() => Session?.Save();
+
+        void OnLowMemory()
+        {
+            vehiclePool?.Trim();
+            humanPool?.Trim();
+            // Far pedestrians are rebuilt when they come back into view.
+            scratch.Clear();
+            foreach (var kv in people) if (!kv.Value.Root.activeSelf) scratch.Add(kv.Key);
+            foreach (var id in scratch) { people[id].Destroy(); people.Remove(id); }
+            Resources.UnloadUnusedAssets();
+            GC.Collect();
+            Debug.Log("[NG] low memory: trimmed pools");
+        }
+
+        // MARK: The city
+
+        void NewCity()
+        {
+            var p = Session.Progress;
+            City = new City(District.PortAuroraDocks, GameCoreSpawns.SafehouseRoad, p.SelectedModel, p.Upgrades, seed: 7, traffic: 14);
+            ownedSlot[0] = p.SelectedVehicle;
+            Missions.Attach(City);
+        }
+
+        void ResetCity()
+        {
+            for (int i = 0; i < carViews.Count; i++) { vehiclePool.Release(carViews[i]); }
+            carViews.Clear();
+            ownedSlot.Clear();
+            foreach (var kv in patrolViews) vehiclePool.Release(kv.Value);
+            patrolViews.Clear();
+            foreach (var kv in people) humanPool.Release(kv.Value);
+            people.Clear();
+            foreach (var kv in officerViews) humanPool.Release(kv.Value);
+            officerViews.Clear();
+            Recovering = 0;
+            accumulator = 0;
+            NewCity();
+            player.SetLook(Looks.FromProfile(Session.Progress.Profile));
         }
 
         /// <summary>Seconds left on the "Busted" / "Knocked out" pause before the player is put back.</summary>
@@ -66,31 +328,52 @@ namespace NeonGateway
         public void Tick(float dt)
         {
             ReadKeyboard();
-            if (Recovering > 0)
+            bool frozen = Frozen;
+            if (!frozen)
             {
-                // The street keeps still for a beat, then the player wakes up outside the safehouse.
-                Recovering -= dt;
-                if (Recovering <= 0) Recover();
-                accumulator = 0;
+                if (Recovering > 0)
+                {
+                    // The street keeps still for a beat, then the player wakes up outside the safehouse.
+                    Recovering -= dt;
+                    if (Recovering <= 0) Recover();
+                    accumulator = 0;
+                }
+                else accumulator += dt;
+                int steps = 0;
+                while (accumulator >= VehicleDynamics.FixedStep && steps < 6 && Recovering <= 0)
+                {
+                    Step();
+                    accumulator -= VehicleDynamics.FixedStep;
+                    steps++;
+                }
+                if (steps == 6) accumulator = 0;
+                hour = (hour + dt * 24f / DaySeconds) % 24f;
+                sky.SetHour(hour);
+                if (State == Mode.Playing)
+                {
+                    Session.AddPlaytime(dt);
+                    TutorialTick();
+                    autosave += dt;
+                    if (autosave > 30f) { autosave = 0; Session.Save(); }
+                }
             }
-            else accumulator += dt;
-            int steps = 0;
-            while (accumulator >= VehicleDynamics.FixedStep && steps < 6 && Recovering <= 0)
-            {
-                Step();
-                accumulator -= VehicleDynamics.FixedStep;
-                steps++;
-            }
-            if (steps == 6) accumulator = 0;
+            else accumulator = 0;
 
-            hour = (hour + dt * 24f / DaySeconds) % 24f;
-            sky.SetHour(hour);
-            Sync(dt);
+            Sync(frozen ? 0f : dt, dt);
             lampTimer -= dt;
             if (lampTimer <= 0) { lampTimer = 0.5f; sky.UpdateLamps(Camera.Cam.transform.position); }
+            Audio.Tick(dt, City, !frozen && State == Mode.Playing && Recovering <= 0, State == Mode.Title);
+            markers.Update(Missions.Active ? Missions.ActiveZones() : null, City.District, dt);
+
+            Title.Tick(dt);
+            Creator.Tick(dt);
+            Pause.Tick(dt);
+            Phone.Tick(dt);
+            Results.Tick(dt);
+            Settings.Tick(dt);
         }
 
-        /// <summary>Editor convenience: WASD / arrows, space brake, shift drift/run, E enter, F punch.</summary>
+        /// <summary>Editor convenience: WASD / arrows, space brake, shift drift/run, E enter, F punch, Esc pause, Tab phone.</summary>
         Vector2 keys;
         bool keyBrake, keyShift;
         void ReadKeyboard()
@@ -106,6 +389,8 @@ namespace NeonGateway
             keyShift = kb.leftShiftKey.isPressed;
             if (kb.eKey.wasPressedThisFrame) wantEnterExit = true;
             if (kb.fKey.wasPressedThisFrame) wantStrike = Strike.Jab;
+            if (kb.escapeKey.wasPressedThisFrame) { if (Pause.IsOpen) ClosePause(); else if (Phone.IsOpen) Phone.Close(); else OpenPause(); }
+            if (kb.tabKey.wasPressedThisFrame) { if (Phone.IsOpen) Phone.Close(); else OpenPhone(); }
         }
 
         /// <summary>The stick in sim space: up on the stick is "away from the camera".</summary>
@@ -119,42 +404,200 @@ namespace NeonGateway
             return new Vec2(w.x, w.z);
         }
 
+        bool Braking => Controls.Brake || keyBrake;
+
         void Step()
         {
-            var actions = new CityActions(enterExit: wantEnterExit, strike: wantStrike);
+            bool input = State == Mode.Playing;
+            var actions = input ? new CityActions(enterExit: wantEnterExit, strike: wantStrike) : new CityActions();
             wantEnterExit = false;
             wantStrike = null;
-            VehicleInput input;
+            VehicleInput vin;
             var car = City.CurrentVehicle;
-            if (car != null)
-                input = stick.Input(StickWorld(), Controls.Brake || keyBrake, Controls.Drift || keyShift, car.State, car.Spec);
+            if (!input) vin = car != null ? new VehicleInput(brake: car.State.Speed > 5 ? 0.3 : 0) : VehicleInput.Idle;
+            else if (car != null)
+                vin = stick.Input(StickWorld(), Braking, Controls.Drift || keyShift, car.State, car.Spec);
             else
-            {
-                var m = StickWorld();
-                input = new VehicleInput(move: m, sprint: Controls.Sprint || keyShift);
-            }
-            inputSteer = (float)input.Steer;
+                vin = new VehicleInput(move: StickWorld(), sprint: Controls.Sprint || keyShift);
+            inputSteer = (float)vin.Steer;
+            Audio.SetThrottle((float)vin.Throttle);
             if (actions.Strike != null) punchTimer = 0.35f;
-            var events = City.Step(input, actions, VehicleDynamics.FixedStep);
+            var before = car != null ? car.State.Position : City.Foot.Position;
+            var events = City.Step(vin, actions, VehicleDynamics.FixedStep);
+            if (City.CurrentVehicle != null && car != null) tutorialDriven += (City.CurrentVehicle.State.Position - before).Length;
             Hud.Events(events);
-            foreach (var e in events)
+            Audio.Events(events);
+            if (State == Mode.Playing) Missions.Step(VehicleDynamics.FixedStep);
+            for (int i = 0; i < events.Count; i++)
             {
-                if (e.Kind == CityEventKind.Busted) { Hud.Toast("BUSTED"); Recovering = 2.5f; break; }
-                if (e.Kind == CityEventKind.KnockedOut) { Hud.Toast("KNOCKED OUT"); Recovering = 2.5f; break; }
+                var e = events[i];
+                if (e.Kind == CityEventKind.Ticketed)
+                {
+                    int fine = Session.ChargeFee(CityEventKind.Ticketed);
+                    Hud.Toast(fine > 0 ? $"TICKET  −{Ui.Credits(fine)}" : "TICKET (waived: no cash)", Ui.Sunset);
+                }
+                if (e.Kind == CityEventKind.Busted || e.Kind == CityEventKind.KnockedOut)
+                {
+                    bool busted = e.Kind == CityEventKind.Busted;
+                    Missions.End(busted ? MissionOutcome.Busted : MissionOutcome.KnockedOut);
+                    int fee = Session.ChargeFee(e.Kind);
+                    if (Results.IsOpen) Results.AddFee(fee);
+                    Hud.Toast((busted ? "BUSTED" : "KNOCKED OUT") + (fee > 0 ? $"  −{Ui.Credits(fee)}" : ""), Ui.Danger);
+                    Recovering = 2.5f;
+                    break;
+                }
+                if (e.Kind == CityEventKind.Wrecked) Missions.End(MissionOutcome.Wrecked);
             }
         }
 
         /// <summary>
-        /// Back on your feet outside the safehouse with full health and no heat. Without this a bust or
-        /// a knockout left the street frozen (the sim stops stepping while busted) with no way out.
+        /// Back on your feet outside the safehouse with full health and no heat, your garage car parked
+        /// beside you. Without this a bust or a knockout left the street frozen with no way out.
         /// </summary>
         void Recover()
         {
             Recovering = 0;
             City.Respawn(GameCoreSpawns.SafehouseRoad);
+            ParkOwnCarAtSafehouse();
             Camera.Snap();
             Hud.Toast("Back at the safehouse");
         }
+
+        /// <summary>The selected garage car waits beside the Safehouse (the last one sent home goes back in).</summary>
+        void ParkOwnCarAtSafehouse()
+        {
+            RetireOwnedCars(-1);
+            var p = Session.Progress;
+            var spot = City.District.Center(new TileCoord(18, 18));
+            int i = City.ParkVehicle(p.SelectedModel, spot, -Math.PI / 2);
+            ownedSlot[i] = p.SelectedVehicle;
+        }
+
+        /// <summary>The player's own cars left around town go home (keeps one copy of each on the street).</summary>
+        void RetireOwnedCars(int except)
+        {
+            scratch.Clear();
+            foreach (var kv in ownedSlot) if (kv.Key != except && kv.Key != City.CurrentVehicleIndex) scratch.Add(kv.Key);
+            foreach (var idx in scratch)
+            {
+                if (idx < City.Vehicles.Count && !City.Vehicles[idx].Retired) City.RetireVehicle(idx);
+                ownedSlot.Remove(idx);
+            }
+        }
+
+        // MARK: Jobs, garage and radio (the phone calls these)
+
+        public void StartJob(MissionDef def)
+        {
+            if (!Missions.CanStart(def)) { Hud.Toast("Can't take that job yet", Ui.Sunset); return; }
+            Phone.Close();
+            if (def.StartsHere)
+            {
+                // Street work starts from where you stand; the board is re-made here so its clock is fair.
+                var board = Missions.Board(City);
+                for (int i = 0; i < board.Count; i++) if (board[i].Title == def.Title) { def = board[i]; break; }
+            }
+            Missions.Start(def, City, (model, pos, heading) =>
+            {
+                RetireOwnedCars(-1);
+                int i = City.LendVehicle(model, pos, heading);
+                ownedSlot[i] = Session.Progress.SelectedVehicle;
+                return i;
+            });
+            Camera.Snap();
+            Controls.SetVisible(true);
+            Audio.MenuCue(Cue.Checkpoint);
+        }
+
+        public void QuitJob() => Missions.End(MissionOutcome.Quit);
+
+        public bool InSafehouse =>
+            City.District.Zones.TryGetValue(ZoneID.Safehouse, out var z) && (z.Rect.Center - City.PlayerPosition).Length < 420;
+
+        public bool KeepCurrentCar()
+        {
+            if (!(City.CurrentVehicleIndex is int i) || City.Vehicles[i].Owned) return false;
+            var model = City.Vehicles[i].Model;
+            if (Session.Progress.Garage.Count >= GarageRules.Slots || model == VehicleID.HarborPatrol) return false;
+            if (City.KeepCurrentVehicle() == null) return false;
+            if (!Session.KeepCar(model)) return false;
+            ownedSlot[i] = Session.Progress.Garage.Count - 1;
+            RefreshOwnedPaint();
+            Hud.Toast($"The {model.Spec().DisplayName} is yours");
+            Haptics.Success();
+            return true;
+        }
+
+        /// <summary>Repaints the player's cars on the street after the body shop.</summary>
+        public void RefreshOwnedPaint()
+        {
+            foreach (var kv in ownedSlot)
+                if (kv.Key < carViews.Count && carViews[kv.Key] != null) ApplyPaint(carViews[kv.Key], kv.Value);
+        }
+
+        void ApplyPaint(VehicleView view, int slot)
+        {
+            var garage = Session.Progress.Garage;
+            if (slot < 0 || slot >= garage.Count) return;
+            var car = garage[slot];
+            view.SetPaint(Ui.ToColor(PaintShop.ColourOf(car)), car.Finish.Smoothness(), car.Finish.Metallic());
+        }
+
+        public void CycleStation()
+        {
+            Audio.CycleStation(out bool on, out int station);
+            Session.ChangeSettings(s => { s.RadioOn = on; s.RadioStation = station; });
+            Hud.NowPlaying(Audio.StationName, Audio.NowPlaying);
+        }
+
+        public void SetRadio(bool on)
+        {
+            Audio.SetRadio(on);
+            Session.ChangeSettings(s => { s.RadioOn = on; s.RadioStation = Audio.Station; });
+        }
+
+        public string ClockText
+        {
+            get
+            {
+                int h = (int)hour, m = (int)((hour - h) * 60);
+                return $"{(h % 12 == 0 ? 12 : h % 12)}:{m:00} {(h < 12 ? "AM" : "PM")}";
+            }
+        }
+
+        public float PlayerYaw => Units.Yaw(City.Player.Heading);
+
+        // MARK: Tutorial
+
+        void TutorialTick()
+        {
+            var p = Session.Progress;
+            if (SkipTitle || p.TutorialDone || p.Profile == null) { Hud.Tutorial(0, null); return; }
+            var car = City.CurrentVehicle;
+            var snap = new Tutorial.Snapshot
+            {
+                Driven = tutorialDriven, Braking = Braking, Speed = car?.State.Speed ?? 0, OnFoot = City.IsOnFoot,
+                JobActive = Missions.Active,
+            };
+            if (Tutorial.Done(p.TutorialStep, snap))
+            {
+                p.TutorialStep++;
+                tutorialDriven = 0;
+                Audio.MenuCue(Cue.Checkpoint);
+                if (p.TutorialStep >= Tutorial.StepCount)
+                {
+                    p.TutorialDone = true;
+                    Session.Save();
+                    Hud.Toast("Tutorial done. Port Aurora is yours.", Ui.Gold);
+                    Hud.Tutorial(0, null);
+                    return;
+                }
+                Hud.Toast("Nice!", Ui.Good);
+            }
+            Hud.Tutorial(p.TutorialStep, Tutorial.Prompt(p.TutorialStep));
+        }
+
+        // MARK: Drawing the street
 
         public static string ModelFor(VehicleID id)
         {
@@ -175,69 +618,153 @@ namespace NeonGateway
             }
         }
 
+        static readonly Color[] Palette =
+        {
+            new Color(0.08f, 0.09f, 0.1f), new Color(0.85f, 0.86f, 0.88f), new Color(0.5f, 0.52f, 0.55f),
+            new Color(0.1f, 0.2f, 0.42f), new Color(0.55f, 0.08f, 0.06f), new Color(0.2f, 0.3f, 0.22f),
+            new Color(0.75f, 0.6f, 0.35f), new Color(0.9f, 0.45f, 0.05f), new Color(0.25f, 0.12f, 0.3f),
+        };
+
         static Color ColourFor(CityVehicle v)
         {
             if (v.Model == VehicleID.HarborPatrol) return new Color(0.92f, 0.93f, 0.95f);
             if (v.Owned) return new Color(0.55f, 0.04f, 0.08f);
-            var palette = new[] {
-                new Color(0.08f, 0.09f, 0.1f), new Color(0.85f, 0.86f, 0.88f), new Color(0.5f, 0.52f, 0.55f),
-                new Color(0.1f, 0.2f, 0.42f), new Color(0.55f, 0.08f, 0.06f), new Color(0.2f, 0.3f, 0.22f),
-                new Color(0.75f, 0.6f, 0.35f), new Color(0.9f, 0.45f, 0.05f), new Color(0.25f, 0.12f, 0.3f) };
-            return palette[(int)(unchecked((uint)v.Id * 2654435761u) % (uint)palette.Length)];
+            return Palette[(int)(unchecked((uint)v.Id * 2654435761u) % (uint)Palette.Length)];
         }
 
-        void Sync(float dt)
+        /// <summary>Mirrors the sim into the scene. `dt` is 0 while frozen (animations hold). No allocations in steady state.</summary>
+        void Sync(float dt, float realDt)
         {
-            bool lightsOn = sky.Night > 0.35f;
-            var seen = new HashSet<int>();
+            bool night = sky.Night > 0.35f;
+            var camPos = Camera.Cam.transform.position;
+            var camSim = Units.ToSim(camPos);
+            float cullCars = CullCars * Units.PointsPerMetre, cullPeople = CullPeople * Units.PointsPerMetre;
+            int mine = City.CurrentVehicleIndex ?? -1;
+            while (carViews.Count < City.Vehicles.Count) carViews.Add(null);
+            for (int i = 0; i < City.Vehicles.Count; i++)
+            {
+                var v = City.Vehicles[i];
+                var view = carViews[i];
+                if (v.Retired)
+                {
+                    if (view != null) { vehiclePool.Release(view); carViews[i] = null; }
+                    continue;
+                }
+                bool far = i != mine && (v.State.Position - camSim).Length > cullCars;
+                if (far) { view?.SetVisible(false); continue; }
+                if (view == null)
+                {
+                    view = vehiclePool.Get(ModelFor(v.Model), ColourFor(v), v.Model == VehicleID.HarborPatrol);
+                    carViews[i] = view;
+                    if (ownedSlot.TryGetValue(i, out int slot)) ApplyPaint(view, slot);
+                }
+                view.SetVisible(true);
+                float speed = Units.Speed(v.State.ForwardSpeed);
+                bool isMine = mine == i;
+                float steer = isMine ? lastSteer : 0f;
+                bool braking = isMine ? Braking : speed < 1f && speed > -1f;
+                view.Pose(Units.ToWorld(v.State.Position), Units.Yaw(v.State.Heading), speed, steer, braking, night || braking && isMine, dt);
+            }
+
+            // Harbor Patrol cruisers, with the lightbar going while they chase.
+            seen.Clear();
+            var patrols = City.Pursuit.Patrols;
+            for (int i = 0; i < patrols.Count; i++)
+            {
+                var p = patrols[i];
+                seen.Add(p.Id);
+                if (!patrolViews.TryGetValue(p.Id, out var view))
+                {
+                    view = vehiclePool.Get("meridian", new Color(0.92f, 0.93f, 0.95f), true);
+                    patrolViews[p.Id] = view;
+                }
+                float speed = Units.Speed(p.Car.ForwardSpeed);
+                view.Pose(Units.ToWorld(p.Car.Position), Units.Yaw(p.Car.Heading), speed, 0, speed < 1f && speed > -1f, night, dt);
+                view.SetSiren(p.Mode == PatrolMode.Chase || p.Parked, night, realDt);
+            }
+            scratch.Clear();
+            foreach (var kv in patrolViews) if (!seen.Contains(kv.Key)) scratch.Add(kv.Key);
+            for (int k = 0; k < scratch.Count; k++) { vehiclePool.Release(patrolViews[scratch[k]]); patrolViews.Remove(scratch[k]); }
+
+            // Officers on foot.
+            seen.Clear();
+            for (int i = 0; i < City.Officers.Count; i++)
+            {
+                var o = City.Officers[i];
+                seen.Add(o.Id);
+                if (!officerViews.TryGetValue(o.Id, out var h))
+                {
+                    h = humanPool.Get(Looks.Officer(o.Id));
+                    officerViews[o.Id] = h;
+                }
+                var motion = o.Health <= 0 ? HumanMotion.Down : HumanMotion.Run;
+                h.Pose(Units.ToWorld(o.Position, CityBuilder.Kerb * KerbAt(o.Position)), Units.Yaw(o.Heading), o.Health <= 0 ? 0 : 3.5f, motion, dt);
+            }
+            scratch.Clear();
+            foreach (var kv in officerViews) if (!seen.Contains(kv.Key)) scratch.Add(kv.Key);
+            for (int k = 0; k < scratch.Count; k++) { humanPool.Release(officerViews[scratch[k]]); officerViews.Remove(scratch[k]); }
+
+            // Pedestrians: pooled bodies, hidden when far from the camera. CrowdDirector adds glances
+            // at the player and passing cars, and idle habits when someone stands still.
+            carsNow.Clear();
             for (int i = 0; i < City.Vehicles.Count; i++)
             {
                 var v = City.Vehicles[i];
                 if (v.Retired) continue;
-                seen.Add(i);
-                if (!cars.TryGetValue(i, out var view))
-                {
-                    view = new VehicleView(ModelFor(v.Model), ColourFor(v), world);
-                    cars[i] = view;
-                }
-                float speed = Units.Speed(v.State.ForwardSpeed);
-                bool mine = City.CurrentVehicleIndex == i;
-                float steer = mine ? lastSteer : 0f;
-                bool braking = mine ? (Controls.Brake || keyBrake) : speed < 1f && speed > -1f;
-                view.Pose(Units.ToWorld(v.State.Position), Units.Yaw(v.State.Heading), speed, steer, braking, lightsOn || braking && mine, dt);
+                carsNow.Add((Units.ToWorld(v.State.Position), Units.Rotation(v.State.Heading) * Vector3.forward * Units.Speed(v.State.ForwardSpeed)));
             }
-            foreach (var k in new List<int>(cars.Keys))
-                if (!seen.Contains(k)) { Kill(cars[k].Root); cars.Remove(k); }
-
-            // Pedestrians.
-            var alive = new HashSet<int>();
-            foreach (var p in City.Crowd.People)
+            crowdLife.Begin(player.Root.transform.position + Vector3.up * 1.6f, City.IsOnFoot, carsNow, dt);
+            seen.Clear();
+            var crowd = City.Crowd.People;
+            for (int i = 0; i < crowd.Count; i++)
             {
+                var p = crowd[i];
                 if (!p.IsOut && p.Mode != PedestrianMode.Down) continue;
-                alive.Add(p.Id);
-                if (!people.TryGetValue(p.Id, out var h))
+                seen.Add(p.Id);
+                bool far = (p.Position - camSim).Length > cullPeople;
+                people.TryGetValue(p.Id, out var h);
+                if (far)
                 {
-                    h = new HumanView(HumanLook.Random((ulong)(p.Id * 7919 + p.Look * 31 + 1)), world, false);
+                    if (h != null && h.Root.activeSelf) h.Root.SetActive(false);
+                    continue;
+                }
+                if (h == null)
+                {
+                    h = humanPool.Get(HumanLook.Random((ulong)(p.Id * 7919 + p.Look * 31 + 1)));
                     people[p.Id] = h;
                 }
+                else if (!h.Root.activeSelf) h.Root.SetActive(true);
                 var motion = p.Mode == PedestrianMode.Down ? HumanMotion.Down : p.Mode == PedestrianMode.Flee ? HumanMotion.Flee : HumanMotion.Walk;
                 float speed = Units.Speed(motion == HumanMotion.Flee ? Crowd.FleeSpeed : Crowd.WalkSpeed);
                 h.Pose(Units.ToWorld(p.Position, CityBuilder.Kerb * KerbAt(p.Position)), Units.Yaw(p.Heading), speed, motion, dt);
+                crowdLife.Drive(p.Id, h, speed, motion, dt);
             }
-            foreach (var k in new List<int>(people.Keys))
-                if (!alive.Contains(k)) { people[k].Destroy(); people.Remove(k); }
+            scratch.Clear();
+            foreach (var kv in people) if (!seen.Contains(kv.Key)) scratch.Add(kv.Key);
+            for (int k = 0; k < scratch.Count; k++) { humanPool.Release(people[scratch[k]]); people.Remove(scratch[k]); crowdLife.Forget(scratch[k]); }
 
-            // The player: walking, or sat at the wheel.
+            // The player and the camera.
             var car = City.CurrentVehicle;
-            if (car != null)
+            var cityCar = car != null ? carViews[City.CurrentVehicleIndex.Value] : null;
+            if (State == Mode.Creating)
             {
-                var view = cars[City.CurrentVehicleIndex.Value];
-                var seatWorld = view.Root.transform.TransformPoint(view.Seat);
-                player.Pose(seatWorld, view.Root.transform.eulerAngles.y, 0, HumanMotion.Sit, dt);
+                previewTime += realDt;
+                var at = Units.ToWorld(GameCoreSpawns.SafehouseRoad.Position) + PreviewOffset;
+                player.Pose(at, 12f * Mathf.Sin(previewTime * 0.6f), 0, HumanMotion.Stand, realDt);
+                var target = at + Vector3.up * 1.0f + Vector3.right * 0.85f;
+                var from = target + Vector3.forward * 3.6f + Vector3.up * 0.25f;
+                Camera.Cam.transform.SetPositionAndRotation(from, Quaternion.LookRotation(target - from));
+                Camera.Cam.fieldOfView = 42f;
+                Camera.Snap();
+            }
+            else if (car != null && cityCar != null)
+            {
+                var seatWorld = cityCar.Root.transform.TransformPoint(cityCar.Seat);
+                player.Pose(seatWorld, cityCar.Root.transform.eulerAngles.y, 0, HumanMotion.Sit, dt);
                 lastSteer = Mathf.Lerp(lastSteer, inputSteer, 0.3f);
-                Camera.Follow(view.Root.transform.position, view.Root.transform.eulerAngles.y, Units.Speed(car.State.ForwardSpeed), false, view.Length, dt);
+                if (State == Mode.Title) TitleCamera(cityCar.Root.transform.position, realDt);
+                else Camera.Follow(cityCar.Root.transform.position, cityCar.Root.transform.eulerAngles.y, Units.Speed(car.State.ForwardSpeed), false, cityCar.Length, Mathf.Max(dt, 0.0001f));
                 Controls.SetMode(true, City.CanExit ? "EXIT" : "");
-                Hud.Show(car, hour, City);
             }
             else
             {
@@ -247,11 +774,25 @@ namespace NeonGateway
                 if (punchTimer > 0) motion = HumanMotion.Punch;
                 var pos = Units.ToWorld(f.Position, CityBuilder.Kerb * KerbAt(f.Position));
                 player.Pose(pos, Units.Yaw(f.Heading), speed, motion, dt);
-                Camera.Follow(pos, Units.Yaw(f.Heading), speed, true, 0, dt);
+                if (State == Mode.Title) TitleCamera(pos, realDt);
+                else Camera.Follow(pos, Units.Yaw(f.Heading), speed, true, 0, Mathf.Max(dt, 0.0001f));
                 Controls.SetMode(false, City.EnterableVehicle != null ? "ENTER" : "");
-                Hud.Show(null, hour, City);
             }
+            if (State == Mode.Playing)
+                Hud.Show(car, hour, City, Session.Progress.Credits, Session.Settings.UseMph, Missions, Camera.Cam.transform.eulerAngles.y, PlayerYaw, realDt);
             punchTimer -= dt;
+        }
+
+        /// <summary>The title camera: a slow, high circle around the player's car.</summary>
+        void TitleCamera(Vector3 focus, float dt)
+        {
+            titleAngle += dt * 7f;
+            float a = titleAngle * Mathf.Deg2Rad;
+            var from = focus + new Vector3(Mathf.Sin(a) * 15f, 6.5f, Mathf.Cos(a) * 15f);
+            var look = focus + Vector3.up * 1.2f;
+            Camera.Cam.transform.SetPositionAndRotation(from, Quaternion.LookRotation(look - from));
+            Camera.Cam.fieldOfView = 55f;
+            Camera.Snap();
         }
 
         float lastSteer, punchTimer, inputSteer;
@@ -268,6 +809,12 @@ namespace NeonGateway
         static void Kill(GameObject g)
         {
             if (Application.isPlaying) Destroy(g); else DestroyImmediate(g);
+        }
+
+        void OnDestroy()
+        {
+            Application.lowMemory -= OnLowMemory;
+            if (Instance == this) Instance = null;
         }
     }
 }

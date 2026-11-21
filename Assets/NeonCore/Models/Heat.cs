@@ -62,7 +62,13 @@ namespace NeonCore
         /// <summary>Heat only starts falling after this long out of every patrol's sight.</summary>
         public const double GraceSeconds = 4.0;
 
-        public static int Stars(double points) => StarThresholds.Count(t => points >= t);
+        public static int Stars(double points)
+        {
+            // A plain loop (not LINQ): this runs several times a frame.
+            int n = 0;
+            for (int i = 0; i < StarThresholds.Length; i++) if (points >= StarThresholds[i]) n++;
+            return n;
+        }
     }
 
     public static class HeatSystem

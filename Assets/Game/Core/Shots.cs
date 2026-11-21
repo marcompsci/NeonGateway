@@ -29,7 +29,176 @@ namespace NeonGateway
             list.Add(new Shot { Name = "street_night", Hour = 23f, Build = (root, sky) => Street(root) });
             list.Add(new Shot { Name = "aerial", Hour = 17f, Build = (root, sky) => (new Vector3(-60, 140, -40), new Vector3(200, 0, 240), 55f) });
             list.Add(new Shot { Name = "people", Hour = 14f, Build = (root, sky) => People(root) });
+            list.Add(new Shot { Name = "people_faces", Hour = 15.5f, Build = (root, sky) => Faces(root, 0) });
+            list.Add(new Shot { Name = "people_faces2", Hour = 10.5f, Build = (root, sky) => Faces(root, 1) });
+            list.Add(new Shot { Name = "people_portrait", Hour = 16.5f, Build = (root, sky) => Portrait(root) });
+            list.Add(new Shot { Name = "people_idle", Hour = 17.2f, Build = (root, sky) => Idles(root) });
+            list.Add(new Shot { Name = "people_shoes", Hour = 13.5f, Build = (root, sky) => Shoes(root) });
+            list.Add(new Shot { Name = "people_dusk", Hour = 19.7f, Build = (root, sky) => People(root) });
+            list.Add(new Shot { Name = "people_night", Hour = 22.5f, Build = (root, sky) => Night(root, sky) });
             return list;
+        }
+
+        // People previews stand by the docks (x ~ 34, z ~ 106); each person is put on the ground
+        // height of the tile under them (raised sidewalk/plaza or road).
+        static readonly Vector3 Plaza = new Vector3(34.2f, 0f, 106f);
+
+        static float GroundAt(Vector3 p)
+        {
+            var k = District.PortAuroraDocks.Tile(Units.ToSim(p));
+            return k == TileKind.Sidewalk || k == TileKind.Plaza ? CityBuilder.Kerb : 0f;
+        }
+
+        /// <summary>Six walkers and standers, seen from a three-quarter angle at street level.</summary>
+        static (Vector3, Vector3, float) People(Transform root)
+        {
+            var spots = new List<PeopleShowcase.Spot>();
+            for (int i = 0; i < 6; i++)
+            {
+                bool stand = i % 3 == 2;
+                spots.Add(new PeopleShowcase.Spot
+                {
+                    Look = PeopleShowcase.LookFor(i == 0 ? 0UL : 5000003UL + (ulong)i * 7919UL),
+                    Position = Plaza + new Vector3(-2.6f + i * 1.05f, 0f, (i % 2) * 0.7f),
+                    Yaw = stand ? -15f + i * 4f : 25f,
+                    Speed = stand ? 0f : 1.35f,
+                    Motion = stand ? HumanMotion.Stand : HumanMotion.Walk,
+                    Idle = stand ? (i == 2 ? IdleActivity.Phone : IdleActivity.HandsInPockets) : IdleActivity.None,
+                });
+            }
+            PeopleShowcase.Group(root, spots, 45, 1f / 30f, GroundAt);
+            var at = Plaza + new Vector3(0f, 1.0f, 0.3f);
+            return (at + new Vector3(2.6f, 0.45f, 4.6f), at, 42f);
+        }
+
+        /// <summary>Head-and-shoulders of six varied people looking at the camera (two rows).</summary>
+        static (Vector3, Vector3, float) Faces(Transform root, int set)
+        {
+            // Facing -z so the afternoon/morning sun lights the faces from the front-left.
+            var eye = Plaza + new Vector3(0f, 1.72f, -2.5f);
+            var spots = new List<PeopleShowcase.Spot>();
+            for (int i = 0; i < 6; i++)
+            {
+                int row = i / 3, col = i % 3;
+                var pos = Plaza + new Vector3((col - 1) * 0.62f + row * 0.31f - 0.15f, row == 1 ? 0.38f : 0f, row == 1 ? 0.75f : 0f);
+                ulong seed = set == 0 ? (i == 0 ? 0UL : 77001UL + (ulong)i * 104729UL) : 99991UL + (ulong)i * 15485863UL;
+                var look = PeopleShowcase.LookFor(seed);
+                look.Hat = HatKind.None;
+                look.Glasses = GlassesKind.None;
+                // Shorter people are lifted so every face sits in the frame.
+                pos.y += (1f - look.Height) * 1.7f;
+                spots.Add(new PeopleShowcase.Spot
+                {
+                    Look = look, Position = pos, Yaw = 180f + (col - 1) * 16f, Motion = HumanMotion.Stand,
+                    LookAt = eye + new Vector3(0f, -0.05f, 0f),
+                });
+            }
+            PeopleShowcase.Group(root, spots, 60, 1f / 30f, GroundAt);
+            var at = Plaza + new Vector3(0f, 1.62f, 0.3f);
+            return (eye, at, 30f);
+        }
+
+        /// <summary>A close portrait of the player's face: skin, eyes, lashes, brows, hair.</summary>
+        static (Vector3, Vector3, float) Portrait(Transform root)
+        {
+            var pos = Plaza;
+            var eye = pos + new Vector3(-0.05f, 1.66f, -1.05f);
+            var other = HumanLook.Random(424247);
+            other.Frame = 1; other.Hat = HatKind.None; other.Glasses = GlassesKind.None; other.Beard = BeardStyle.None;
+            other.Hair = HairStyle.Long; other.SkinTone = 2; other.Age = 29f; other.Height = 1f; other.Lipstick = new Color(0.62f, 0.25f, 0.28f, 1f);
+            var spots = new List<PeopleShowcase.Spot>
+            {
+                new PeopleShowcase.Spot { Look = HumanLook.Player(), Position = pos + new Vector3(0.2f, 0f, 0f), Yaw = 192f, Motion = HumanMotion.Stand, LookAt = eye },
+                new PeopleShowcase.Spot { Look = other, Position = pos + new Vector3(-0.24f, 0f, 0.05f), Yaw = 164f, Motion = HumanMotion.Stand, LookAt = eye },
+            };
+            PeopleShowcase.Group(root, spots, 60, 1f / 30f, GroundAt);
+            return (eye, pos + new Vector3(-0.02f, 1.6f, 0f), 24f);
+        }
+
+        /// <summary>Shoes, hems and hands up close: sneakers (leather, knit, canvas), boots, dress shoes, heels; watches and bags.</summary>
+        static (Vector3, Vector3, float) Shoes(Transform root)
+        {
+            var kinds = new[] { ShoeKind.Sneaker, ShoeKind.Sneaker, ShoeKind.Boot, ShoeKind.Dress, ShoeKind.Heel, ShoeKind.Sneaker };
+            var spots = new List<PeopleShowcase.Spot>();
+            for (int i = 0; i < kinds.Length; i++)
+            {
+                var look = HumanLook.Random(60601UL + (ulong)i * 3571UL);
+                look.Shoes = kinds[i];
+                look.Persona = i;                         // sneaker variants: leather, knit, canvas
+                look.Watch = i % 2 == 0 ? 1 : 2;
+                look.Bag = i == 1 ? 1 : i == 4 ? 2 : 0;
+                if (kinds[i] == ShoeKind.Heel) { look.Frame = 1; look.Top = TopKind.Dress; }
+                if (kinds[i] == ShoeKind.Boot) { look.ShoeColour = new Color(0.36f, 0.22f, 0.12f); look.SoleColour = new Color(0.1f, 0.08f, 0.07f); }
+                if (kinds[i] == ShoeKind.Dress) { look.ShoeColour = new Color(0.08f, 0.06f, 0.05f); look.Bottom = BottomKind.Trousers; }
+                if (i == 0) { look.ShoeColour = new Color(0.95f, 0.95f, 0.94f); look.ShoeAccent = new Color(0.15f, 0.3f, 0.6f); }
+                if (i == 1) { look.ShoeColour = new Color(0.2f, 0.22f, 0.25f); look.SoleColour = new Color(0.94f, 0.93f, 0.9f); }
+                if (i == 5) { look.ShoeColour = new Color(0.7f, 0.15f, 0.12f); look.SoleColour = new Color(0.95f, 0.94f, 0.9f); }
+                spots.Add(new PeopleShowcase.Spot
+                {
+                    Look = look, Position = Plaza + new Vector3(-1.5f + i * 0.6f, 0f, (i % 2) * 0.25f),
+                    Yaw = 20f - i * 3f, Motion = i == 3 ? HumanMotion.Walk : HumanMotion.Stand, Speed = i == 3 ? 1.3f : 0f,
+                });
+            }
+            PeopleShowcase.Group(root, spots, 45, 1f / 30f, GroundAt);
+            var at = Plaza + new Vector3(0f, 0.45f, 0.1f);
+            return (at + new Vector3(0.5f, 0.55f, 2.4f), at, 50f);
+        }
+
+        /// <summary>People standing about: phone, arms folded, pockets, talking pair, hip-shot, plus walkers.</summary>
+        static (Vector3, Vector3, float) Idles(Transform root)
+        {
+            var cam = Plaza + new Vector3(1.8f, 1.55f, 5.2f);
+            var acts = new[] { IdleActivity.Phone, IdleActivity.ArmsFolded, IdleActivity.Talking, IdleActivity.Talking, IdleActivity.HandsInPockets, IdleActivity.Leaning };
+            var yaws = new[] { 10f, -20f, 80f, -60f, 20f, -10f };
+            var spots = new List<PeopleShowcase.Spot>();
+            for (int i = 0; i < acts.Length; i++)
+            {
+                var pos = Plaza + new Vector3(-2.4f + i * 0.95f + (i == 3 ? -0.15f : 0f), 0f, (i % 2) * -0.5f);
+                spots.Add(new PeopleShowcase.Spot
+                {
+                    Look = HumanLook.Random(31337UL + (ulong)i * 7907UL),
+                    Position = pos, Yaw = yaws[i], Motion = HumanMotion.Stand, Idle = acts[i],
+                    LookAt = i == 1 || i == 4 ? cam : i == 2 ? Plaza + new Vector3(-2.4f + 3 * 0.95f - 0.15f, 1.6f, -0.5f) : i == 3 ? Plaza + new Vector3(-2.4f + 2 * 0.95f, 1.6f, 0f) : (Vector3?)null,
+                });
+            }
+            PeopleShowcase.Group(root, spots, 70, 1f / 30f, GroundAt);
+            return (cam, Plaza + new Vector3(0f, 1.0f, -0.2f), 44f);
+        }
+
+        /// <summary>The line-up at night under a street lamp.</summary>
+        static (Vector3, Vector3, float) Night(Transform root, Atmosphere sky)
+        {
+            // The lamp nearest the plaza; people stand just off its pool of light.
+            var lamp = Plaza + new Vector3(0f, 6.6f, 0f);
+            float best = float.MaxValue;
+            foreach (var l in sky.Lamps)
+            {
+                float d = (new Vector2(l.x, l.z) - new Vector2(Plaza.x, Plaza.z)).sqrMagnitude;
+                if (d < best) { best = d; lamp = l; }
+            }
+            var c = new Vector3(lamp.x, 0f, lamp.z);
+            var spots = new List<PeopleShowcase.Spot>();
+            for (int i = 0; i < 4; i++)
+            {
+                spots.Add(new PeopleShowcase.Spot
+                {
+                    Look = PeopleShowcase.LookFor(i == 0 ? 0UL : 880001UL + (ulong)i * 6151UL),
+                    Position = c + new Vector3(-1.3f + i * 0.9f, 0f, 0.4f + (i % 2) * 0.5f),
+                    Yaw = -10f + i * 8f, Motion = HumanMotion.Stand,
+                    Idle = new[] { IdleActivity.None, IdleActivity.Phone, IdleActivity.ArmsFolded, IdleActivity.HandsInPockets }[i],
+                });
+            }
+            PeopleShowcase.Group(root, spots, 45, 1f / 30f, GroundAt);
+            var at = c + new Vector3(0f, 1.2f, 0.6f);
+            return (at + new Vector3(0.8f, 0.35f, 3.9f), at, 46f);
+        }
+
+        // Kept for reference: the old line-up framing.
+        static (Vector3, Vector3, float) LineUp(Transform root)
+        {
+            var row = PeopleShowcase.Line(root, 8, 5);
+            foreach (var g in row) g.transform.position += new Vector3(30f, CityBuilder.Kerb, 106f);
+            return (new Vector3(34.2f, 1.35f, 112.5f), new Vector3(34.2f, 1.0f, 106f), 45f);
         }
 
         static (Vector3, Vector3, float) CarLine(Transform root)
@@ -60,13 +229,6 @@ namespace NeonGateway
             }
             PeopleShowcase.Line(root, 6, 11).ForEach(g => g.transform.position += new Vector3(38f, CityBuilder.Kerb, 106f));
             return (new Vector3(30f, 2.2f, 103.5f), new Vector3(70f, 3f, 124f), 55f);
-        }
-
-        static (Vector3, Vector3, float) People(Transform root)
-        {
-            var row = PeopleShowcase.Line(root, 8, 5);
-            foreach (var g in row) g.transform.position += new Vector3(30f, CityBuilder.Kerb, 106f);
-            return (new Vector3(34.2f, 1.35f, 112.5f), new Vector3(34.2f, 1.0f, 106f), 45f);
         }
 
         /// <summary>Renders one frame of an existing camera to PNG.</summary>
@@ -104,6 +266,7 @@ namespace NeonGateway
                 var cam = new ChaseCamera(root).Cam;
                 cam.transform.SetPositionAndRotation(eye, Quaternion.LookRotation(at - eye));
                 cam.fieldOfView = fov;
+                if (shot.Name.StartsWith("people")) cam.nearClipPlane = 0.05f;
                 sky.UpdateLamps(eye);
                 const int W = 1600, H = 740;
                 var rt = new RenderTexture(W, H, 24, RenderTextureFormat.ARGB32) { antiAliasing = 4 };

@@ -2,6 +2,9 @@ using UnityEngine;
 
 namespace NeonGateway
 {
+    /// <summary>What a person does with their hands while standing (CrowdDirector picks one).</summary>
+    public enum IdleActivity { None, Phone, ArmsFolded, HandsInPockets, Talking, Leaning, LookAround }
+
     /// <summary>
     /// Procedural animation for one person: bones are Transforms rotated every frame.
     ///
@@ -29,6 +32,31 @@ namespace NeonGateway
         readonly Vector3[] locoPos = new Vector3[1];
 
         float phase, time, moving, run, sitW, downW, punchT = -1f, turnRate, lastYaw;
+        float lastSp, accel, exertion, breathPhase;
+
+        // ---- personality of movement (phase 10), proportions (phase 1), attention (11), idles (12)
+        public struct Gait
+        {
+            public float Stride, Arm, Bounce, Sway, Lean, Elbow, ToeOut, Shoulders, HeadTilt, Cadence;
+        }
+        Gait gait = new Gait { Stride = 1f, Arm = 1f, Bounce = 1f, Sway = 1f, Cadence = 1f };
+        public Gait Style { get => gait; set => gait = value; }
+
+        /// <summary>World point to look at (null = none). Head and neck turn smoothly, eyes lead (HumanFace).</summary>
+        public Vector3? LookTarget;
+        float lookYaw, lookPitch, lookYawV, lookPitchV, lookW;
+        public float LookYaw => lookYaw;
+        public float LookPitch => lookPitch;
+        public float LookWeight => lookW;
+
+        public IdleActivity Idle = IdleActivity.None;
+        IdleActivity shownIdle = IdleActivity.None;
+        float idleW;
+        public IdleActivity ShownIdle => idleW > 0.5f ? shownIdle : IdleActivity.None;
+        public float IdleWeight => idleW * (1f - moving);
+        public Transform Phone;                              // shown in the hand during IdleActivity.Phone
+        readonly Quaternion[] armSave = new Quaternion[8];
+        readonly Vector3[] bindOriginal;
         float stepT = -1f; int stepFoot; Vector3 stepFrom, stepTo;
         readonly Vector3[] plant = new Vector3[2];
         bool started, lastPunch;
@@ -45,15 +73,19 @@ namespace NeonGateway
         public HumanMotion Motion => motion;
         public float Moving => moving;
         public float RunAmount => run;
+        public float DownAmount => Smooth(downW);
+        public float SitAmount => Smooth(sitW);
 
         public HumanAnimator(Transform root, Transform[] bones, HumanLibrary.Skeleton skel, ulong seed, float age)
         {
             this.root = root; this.bones = bones; this.skel = skel;
             bindLocal = new Vector3[bones.Length];
+            bindOriginal = new Vector3[bones.Length];
             for (int i = 0; i < bones.Length; i++)
             {
                 int p = skel.Parents[i];
                 bindLocal[i] = skel.Bind[i] - (p >= 0 ? skel.Bind[p] : Vector3.zero);
+                bindOriginal[i] = bindLocal[i];
             }
             armOut = skel.ArmOut * Mathf.Rad2Deg;
             legOut = skel.LegOut * Mathf.Rad2Deg;
@@ -76,6 +108,37 @@ namespace NeonGateway
             time = (seed % 13) * 1.7f;
             stride = Mathf.Lerp(1f, 0.85f, Mathf.Clamp01((age - 55f) / 25f));
             hunch = Mathf.Clamp01((age - 55f) / 25f) * 8f;
+        }
+
+        /// <summary>
+        /// Realistic adult proportions on the shared skeleton: a smaller head (about 1/7.5 of the
+        /// height instead of ~1/7), a longer neck, shoulder width, hand and foot size per person.
+        /// Bone offsets and scales only; every mesh follows through skinning.
+        /// </summary>
+        public void SetProportions(float headScale, float neckLift, float shoulderWiden, float handScale, float footScale)
+        {
+            for (int i = 0; i < bones.Length; i++) { bindLocal[i] = bindOriginal[i]; bones[i].localScale = Vector3.one; }
+            bindLocal[iHead] += new Vector3(0f, neckLift, 0f);
+            bones[iHead].localScale = Vector3.one * headScale;
+            for (int s = 0; s < 2; s++)
+            {
+                float side = s == 0 ? -1f : 1f;
+                bindLocal[upper[s]] += new Vector3(side * shoulderWiden, 0f, 0f);
+                bones[hand[s]].localScale = Vector3.one * handScale;
+                bones[foot[s]].localScale = Vector3.one * footScale;
+            }
+            fs = footScale;
+        }
+
+        float fs = 1f;
+
+        /// <summary>Forget the previous body's state (pooled views are reused for new people elsewhere).</summary>
+        public void Restart()
+        {
+            started = false;
+            Idle = IdleActivity.None; shownIdle = IdleActivity.None; idleW = 0f;
+            LookTarget = null; lookYaw = lookPitch = lookYawV = lookPitchV = lookW = 0f;
+            accel = 0f; exertion = 0f; stepT = -1f; punchT = -1f;
         }
 
         // ------------------------------------------------------------ helpers
@@ -163,8 +226,25 @@ namespace NeonGateway
             float downTarget = motion == HumanMotion.Down ? 1f : 0f;
             downW = first ? downTarget : Mathf.MoveTowards(downW, downTarget, dt / (downTarget > downW ? 0.55f : 0.9f));
 
+            // Acceleration (lean into starts, settle back on stops) and exertion (breathing).
+            if (!first && dt > 0f) accel = Mathf.Lerp(accel, (sp - lastSp) / dt, 1f - Mathf.Exp(-dt * 6f));
+            lastSp = sp;
+            exertion = Mathf.Clamp01(exertion + dt * (run * moving * 0.12f - 0.03f));
+            breathPhase += dt * Mathf.Lerp(1.6f, 4.2f, exertion) * gait.Cadence;
+
+            // Idle activity cross-fade (only while standing).
+            if (Idle != shownIdle)
+            {
+                idleW = Mathf.MoveTowards(idleW, 0f, dt * 2.5f);
+                if (idleW <= 0f) shownIdle = Idle;
+            }
+            else idleW = Mathf.MoveTowards(idleW, shownIdle == IdleActivity.None ? 0f : 1f, dt * 1.6f);
+
             // Locomotion (always computed; the special poses blend over it).
             Locomotion(sp, dt, first);
+            float iw = Smooth(idleW) * (1f - Smooth(moving * 1.6f)) * (1f - sitW) * (1f - downW);
+            if (iw > 0.001f && punchT < 0f) IdlePose(shownIdle, iw);
+            if (Phone != null) Phone.gameObject.SetActive(shownIdle == IdleActivity.Phone && iw > 0.4f);
             for (int i = 0; i < bones.Length; i++) loco[i] = bones[i].localRotation;
             locoPos[0] = bones[iHips].localPosition;
 
@@ -180,6 +260,125 @@ namespace NeonGateway
             {
                 Down();
                 Blend(downBlend);
+            }
+            Attention(dt, first, downBlend);
+        }
+
+        // ------------------------------------------------------------ attention
+
+        static float Spring(float x, ref float v, float target, float omega, float dt)
+        {
+            // Critically damped spring: quick, no overshoot (a head turn takes ~0.3 s).
+            float f = 1f + 2f * dt * omega, oo = omega * omega, hoo = dt * oo, hhoo = dt * hoo;
+            float det = 1f / (f + hhoo);
+            float x2 = (f * x + dt * v + hhoo * target) * det;
+            v = (v + hoo * (target - x)) * det;
+            return x2;
+        }
+
+        void Attention(float dt, bool first, float down)
+        {
+            float wantW = 0f, yawT = 0f, pitchT = 0f;
+            if (LookTarget.HasValue && down < 0.5f)
+            {
+                var hp = bones[iHead].position;
+                var d = Quaternion.Inverse(root.rotation) * (LookTarget.Value - hp);
+                float flat = new Vector2(d.x, d.z).magnitude;
+                yawT = Mathf.Atan2(d.x, d.z) * Mathf.Rad2Deg;
+                pitchT = Mathf.Atan2(d.y, Mathf.Max(0.05f, flat)) * Mathf.Rad2Deg;
+                // Behind the shoulder: lose interest rather than snap the neck round.
+                if (Mathf.Abs(yawT) < 115f) wantW = 1f;
+                yawT = Mathf.Clamp(yawT, -75f, 75f);
+                pitchT = Mathf.Clamp(pitchT, -35f, 30f);
+                if (motion == HumanMotion.Sit) { yawT *= 0.6f; pitchT *= 0.5f; }
+            }
+            float omega = 8.5f;
+            if (first) { lookYaw = yawT * wantW; lookPitch = pitchT * wantW; lookW = wantW; }
+            lookW = Mathf.MoveTowards(lookW, wantW, dt * 2f);
+            lookYaw = Spring(lookYaw, ref lookYawV, yawT * wantW, omega, dt);
+            lookPitch = Spring(lookPitch, ref lookPitchV, pitchT * wantW, omega, dt);
+            float y = lookYaw, p = lookPitch;
+            if (Mathf.Abs(y) < 0.01f && Mathf.Abs(p) < 0.01f) return;
+            Rot(iChest, Ax(y * 0.18f, Y));
+            Rot(iNeck, Ax(y * 0.34f, Y) * Ax(-p * 0.4f, X));
+            Rot(iHead, Ax(y * 0.48f, Y) * Ax(-p * 0.6f, X));
+        }
+
+        // ------------------------------------------------------------ idle activities
+
+        void ArmIK(int s, Vector3 local, Vector3 pole, float w, float curl)
+        {
+            int a = upper[s], b = fore[s], c = hand[s];
+            var qa = bones[a].localRotation; var qb = bones[b].localRotation; var qc = bones[c].localRotation;
+            SolveTwoBone(a, b, c, ToWorld(local), root.rotation * pole);
+            bones[a].localRotation = Quaternion.Slerp(qa, bones[a].localRotation, w);
+            bones[b].localRotation = Quaternion.Slerp(qb, bones[b].localRotation, w);
+            bones[c].localRotation = qc;
+            if (curl >= 0f)
+            {
+                var keep = new Quaternion[10];
+                for (int f = 0; f < 10; f++) keep[f] = bones[fing[s, f]].localRotation;
+                for (int f = 0; f < 10; f++) bones[fing[s, f]].localRotation = Quaternion.identity;
+                Curl(s, curl);
+                for (int f = 0; f < 10; f++) bones[fing[s, f]].localRotation = Quaternion.Slerp(keep[f], bones[fing[s, f]].localRotation, w);
+            }
+        }
+
+        void IdlePose(IdleActivity a, float w)
+        {
+            float t = time;
+            switch (a)
+            {
+                case IdleActivity.Phone:
+                {
+                    // Phone held in the right hand at chest height, thumb scrolling, head down.
+                    ArmIK(1, new Vector3(0.05f, 1.17f + 0.005f * Mathf.Sin(t * 0.7f), 0.24f), new Vector3(1f, -1.2f, -0.6f), w, 0.9f);
+                    ArmIK(0, new Vector3(-0.02f, 1.11f, 0.2f), new Vector3(-1f, -1.2f, -0.5f), w * 0.75f, 0.6f);
+                    Rot(fing[1, 1], Ax(-18f * Mathf.Max(0f, Mathf.Sin(t * 3.1f)) * w, Z));
+                    Rot(iNeck, Ax(12f * w, X));
+                    Rot(iHead, Ax(20f * w, X) * Ax(-4f * w, Y));
+                    break;
+                }
+                case IdleActivity.ArmsFolded:
+                    ArmIK(1, new Vector3(-0.09f, 1.205f, 0.13f), new Vector3(1f, -0.5f, 0.1f), w, 0.9f);
+                    ArmIK(0, new Vector3(0.1f, 1.185f, 0.15f), new Vector3(-1f, -0.5f, 0.1f), w, 1.0f);
+                    Rot(iChest, Ax(-2f * w, X));
+                    Rot(iHead, Ax(-3f * w, X));
+                    break;
+                case IdleActivity.HandsInPockets:
+                    for (int s = 0; s < 2; s++)
+                    {
+                        float side = s == 0 ? -1f : 1f;
+                        ArmIK(s, new Vector3(side * 0.165f, 0.93f, 0.045f), new Vector3(side * 0.6f, 0f, -1f), w, 1.1f);
+                    }
+                    Rot(clav[0], Ax(-3f * w, Z)); Rot(clav[1], Ax(3f * w, Z));
+                    break;
+                case IdleActivity.Talking:
+                    for (int s = 0; s < 2; s++)
+                    {
+                        float side = s == 0 ? -1f : 1f;
+                        float g1 = Mathf.Sin(t * 2.3f + s * 1.9f), g2 = Mathf.Sin(t * 1.3f + s * 0.7f);
+                        float up = Mathf.Max(0f, Mathf.Sin(t * 0.8f + s * 2.6f));
+                        var tgt = new Vector3(side * (0.14f + 0.04f * g2), 1.0f + 0.08f * up + 0.03f * g1, 0.2f + 0.05f * up);
+                        ArmIK(s, tgt, new Vector3(side * 1f, -1f, -0.4f), w * (0.55f + 0.45f * up), 0.35f + 0.3f * Mathf.Max(0f, g1));
+                    }
+                    Rot(iHead, Ax(3f * Mathf.Sin(t * 2.7f) * w, X) * Ax(5f * Mathf.Sin(t * 0.9f) * w, Y));
+                    break;
+                case IdleActivity.Leaning:
+                {
+                    // Hip-shot stance: weight on the right leg, hip out, hand on the hip.
+                    bones[iHips].localPosition += new Vector3(0.035f * w, -0.012f * w, 0f);
+                    Rot(iHips, Ax(-5f * w, Z));
+                    Rot(iSpine, Ax(3f * w, Z));
+                    Rot(iChest, Ax(3f * w, Z));
+                    Rot(iHead, Ax(-3f * w, Z));
+                    ArmIK(1, new Vector3(0.19f, 1.0f, -0.01f), new Vector3(1f, 0.2f, -0.6f), w, 0.7f);
+                    break;
+                }
+                case IdleActivity.LookAround:
+                    Rot(iNeck, Ax(18f * Mathf.Sin(t * 0.37f) * w, Y));
+                    Rot(iHead, Ax(14f * Mathf.Sin(t * 0.37f + 0.4f) * w, Y) * Ax(-4f * Mathf.Sin(t * 0.23f) * w, X));
+                    break;
             }
         }
 
@@ -199,7 +398,7 @@ namespace NeonGateway
         {
             Rest();
             float mv = moving, rn = run;
-            float step = Mathf.Clamp(0.32f + 0.30f * sp, 0.42f, 1.6f) * stride;
+            float step = Mathf.Clamp(0.32f + 0.30f * sp, 0.42f, 1.6f) * stride * gait.Stride;
             if (sp > 0.05f) phase += Mathf.PI * sp * dt / step;
             phase = Mathf.Repeat(phase, Mathf.PI * 2f);
             float ph = phase;
@@ -211,28 +410,31 @@ namespace NeonGateway
 
             // Pelvis: lower with speed, bob, sway, roll and twist; weight shifts when idle.
             float drop = mv * Mathf.Lerp(0.035f, 0.055f, rn);
-            float bob = mv * Mathf.Lerp(0.016f * Mathf.Cos(2f * (ph - 0.6f * Mathf.PI)), 0.035f * Mathf.Cos(2f * (ph - 0.86f * Mathf.PI)), rn);
-            float breath = Mathf.Sin(time * 1.7f);
+            float bob = mv * gait.Bounce * Mathf.Lerp(0.016f * Mathf.Cos(2f * (ph - 0.6f * Mathf.PI)), 0.035f * Mathf.Cos(2f * (ph - 0.86f * Mathf.PI)), rn);
+            float breath = Mathf.Sin(breathPhase);
             float idle = 1f - mv;
             float shift = idle * 0.022f * Mathf.Sin(time * 0.37f + 1.1f);
-            float sway = mv * -0.012f * Mathf.Sin(ph) * (1f - rn);
+            float sway = mv * -0.012f * gait.Sway * Mathf.Sin(ph) * (1f - rn);
             bones[iHips].localPosition = bindLocal[iHips] + new Vector3(shift + sway, -drop + bob - idle * 0.012f, 0f);
-            float pyaw = mv * 6f * Mathf.Cos(ph) * (1f - 0.4f * rn);
-            float proll = mv * -4f * Mathf.Sin(ph) * (1f - 0.5f * rn) - idle * shift * 60f;
+            float pyaw = mv * 6f * Mathf.Lerp(1f, gait.Sway, 0.6f) * Mathf.Cos(ph) * (1f - 0.4f * rn);
+            float proll = mv * -4f * gait.Sway * Mathf.Sin(ph) * (1f - 0.5f * rn) - idle * shift * 60f;
             float turnLean = Mathf.Clamp(-turnRate * 0.05f * mv * (0.4f + 0.6f * rn), -10f, 10f);
             Rot(iHips, Ax(pyaw, Y) * Ax(proll + turnLean, Z));
-            float lean = mv * Mathf.Lerp(3f, 11f, rn) + hunch;
+            float startLean = Mathf.Clamp(accel * 2.2f, -5f, 7f) * Mathf.Max(mv, 0.3f);
+            float lean = mv * Mathf.Lerp(3f, 11f, rn) + hunch + gait.Lean + startLean;
             Rot(iSpine, Ax(lean * 0.6f, X) * Ax(-proll * 0.6f, Z));
-            Rot(iChest, Ax(-pyaw * 1.6f, Y) * Ax(lean * 0.4f - idle * 1.2f * breath, X));
+            float breathAmp = Mathf.Lerp(1.2f, 3.2f, exertion) * (1f - 0.5f * mv);
+            Rot(iChest, Ax(-pyaw * 1.6f, Y) * Ax(lean * 0.4f - breathAmp * breath, X));
             // Looking: a slow idle glance, into turns when moving.
-            float look = idle * 22f * Mathf.Sin(time * 0.23f) * Mathf.Sin(time * 0.11f + 0.7f) + Mathf.Clamp(turnRate * 0.12f, -25f, 25f);
+            float look = idle * (1f - lookW) * 22f * Mathf.Sin(time * 0.23f) * Mathf.Sin(time * 0.11f + 0.7f) + Mathf.Clamp(turnRate * 0.12f, -25f, 25f);
             Rot(iNeck, Ax(pyaw * 0.5f + look * 0.4f, Y));
-            Rot(iHead, Ax(look * 0.6f, Y) * Ax(-lean * 0.7f + idle * 3f * Mathf.Sin(time * 0.3f) + hunch * 0.3f, X));
-            Rot(clav[0], Ax(-(mv * 1.5f * Mathf.Cos(ph) + idle * 1.0f * breath), Z));
-            Rot(clav[1], Ax(mv * 1.5f * Mathf.Cos(ph) + idle * 1.0f * breath, Z));
+            Rot(iHead, Ax(look * 0.6f, Y) * Ax(-lean * 0.7f + idle * 3f * Mathf.Sin(time * 0.3f) + hunch * 0.3f, X) * Ax(gait.HeadTilt, Z));
+            float cb = breathAmp * 0.8f * breath;
+            Rot(clav[0], Ax(-(mv * 1.5f * Mathf.Cos(ph) + cb), Z) * Ax(gait.Shoulders, Y));
+            Rot(clav[1], Ax(mv * 1.5f * Mathf.Cos(ph) + cb, Z) * Ax(-gait.Shoulders, Y));
 
             // Arms swing against the legs; elbows bend more running; fists when running.
-            float A = mv * Mathf.Lerp(16f, 42f, rn) * (flee ? 1.25f : 1f);
+            float A = mv * Mathf.Lerp(16f * gait.Arm, 42f, rn) * (flee ? 1.25f : 1f);
             for (int s = 0; s < 2; s++)
             {
                 float side = s == 0 ? -1f : 1f;
@@ -240,7 +442,7 @@ namespace NeonGateway
                 float outA = side * Mathf.Lerp(7f, 12f, rn) + (flee ? side * 10f : 0f);
                 Rot(upper[s], Ax(sw, X) * Ax(outA, Z));
                 float fwd = A > 0.001f ? Mathf.Max(0f, -sw) / A : 0f;
-                float elbow = Mathf.Lerp(12f + 14f * fwd * mv, 88f + 10f * fwd, rn * (flee ? 0.6f : 1f)) + idle * 3f * breath;
+                float elbow = Mathf.Lerp(12f + gait.Elbow + 14f * fwd * mv, 88f + 10f * fwd, rn * (flee ? 0.6f : 1f)) + idle * 3f * breath;
                 Rot(fore[s], Ax(-elbow, X));
                 Rot(hand[s], Ax(-6f, X));
                 float c = Mathf.Lerp(0.35f, 1.25f, rn) + 0.04f * Mathf.Sin(time * 0.9f + s);
@@ -316,12 +518,13 @@ namespace NeonGateway
                 Vector3 ankle;
                 var ground = target;
                 var ra = Ax(-ga, X);
-                ankle = ga >= 0f ? new Vector3(ground.x, ground.y, ground.z + Heel.z) + ra * -Heel
-                                 : new Vector3(ground.x, ground.y, ground.z + Ball.z) + ra * -Ball;
+                var heel = Heel * fs; var ball = Ball * fs;
+                ankle = ga >= 0f ? new Vector3(ground.x, ground.y, ground.z + heel.z) + ra * -heel
+                                 : new Vector3(ground.x, ground.y, ground.z + ball.z) + ra * -ball;
                 var tgt = ToWorld(ankle);
                 var pole = root.rotation * new Vector3(side * 0.15f, 0f, 1f);
                 SolveTwoBone(thigh[s], shin[s], foot[s], tgt, pole);
-                bones[foot[s]].rotation = root.rotation * Ax(-ga, X);
+                bones[foot[s]].rotation = root.rotation * Ax(side * gait.ToeOut, Y) * Ax(-ga, X);
                 float toeA = p < stance ? Mathf.Min(0f, ga) : 0.3f * Mathf.Min(0f, ga);
                 bones[toe[s]].localRotation = Ax(toeA, X);
             }
@@ -353,7 +556,7 @@ namespace NeonGateway
             bones[iHips].localPosition = Vector3.zero;
             Rot(iSpine, Ax(-12f, X));
             Rot(iChest, Ax(2f, X));
-            float breath = Mathf.Sin(time * 1.7f);
+            float breath = Mathf.Sin(breathPhase);
             Rot(iChest, Ax(-1f * breath, X));
             Rot(iNeck, Ax(Mathf.Clamp(turnRate * 0.15f, -30f, 30f), Y));
             Rot(iHead, Ax(8f, X));

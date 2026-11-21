@@ -130,6 +130,15 @@ namespace NeonGateway
                 s.ArmOut = r.ReadSingle();
                 s.LegOut = r.ReadSingle();
             }
+            // Extra spring bones (not in the files) for secondary motion: one behind the head for
+            // long hair, one at the waist for hems. Every skinned mesh gets their bind poses too.
+            int head = Array.IndexOf(s.Names, "head"), spine = Array.IndexOf(s.Names, "spine");
+            Array.Resize(ref s.Names, s.Names.Length + 2);
+            Array.Resize(ref s.Parents, s.Parents.Length + 2);
+            Array.Resize(ref s.Bind, s.Bind.Length + 2);
+            int n0 = s.Names.Length - 2;
+            s.Names[n0] = "hairSpring"; s.Parents[n0] = head; s.Bind[n0] = new Vector3(0f, 1.6f, -0.07f);
+            s.Names[n0 + 1] = "hemSpring"; s.Parents[n0 + 1] = spine; s.Bind[n0 + 1] = new Vector3(0f, s.Bind[spine].y - 0.04f, 0f);
             s.Finish();
             skeletons[file] = s;
             return s;
@@ -188,8 +197,31 @@ namespace NeonGateway
                     }
                 }
             }
+            if (file == Heads && (entry.StartsWith("head_") || entry.StartsWith("beard_"))) Sculpt(m.V);
             meshData[key] = m;
             return m;
+        }
+
+        static float Sm(float a, float b, float x) { float t = Mathf.Clamp01((x - a) / (b - a)); return t * t * (3f - 2f * t); }
+
+        /// <summary>
+        /// Runtime sculpt of the shared head (and the beards that sit on it): the shipped jaw is
+        /// about 14 cm wide (real adults ~10-12 cm), which made every face round and puffy. The front
+        /// of the lower face narrows towards the chin (oval face, defined jaw line) and the chin
+        /// comes forward a few millimetres. Above the cheekbones and below the jaw nothing moves, so
+        /// the eyes, ears, hair fit and the neck seam are unchanged; blend shapes still apply.
+        /// </summary>
+        static void Sculpt(Vector3[] v)
+        {
+            for (int i = 0; i < v.Length; i++)
+            {
+                var p = v[i];
+                float w = Sm(1.625f, 1.545f, p.y) * Sm(1.47f, 1.53f, p.y) * Sm(-0.03f, 0.02f, p.z);
+                p.x *= 1f - 0.12f * w;
+                float chin = Sm(1.565f, 1.54f, p.y) * Sm(1.50f, 1.525f, p.y) * Sm(0.035f, 0f, Mathf.Abs(p.x)) * Sm(0.05f, 0.08f, p.z);
+                p.z += 0.004f * chin;
+                v[i] = p;
+            }
         }
 
         static Mesh NewMesh(string name, MeshData d, Vector3 offset)
@@ -226,12 +258,13 @@ namespace NeonGateway
 
         /// <summary>A skinned mesh with every group as its own submesh (in file order), or only the
         /// groups whose ids pass `keep`, merged into one submesh.</summary>
-        public static Mesh Skinned(string file, string entry, Skeleton skel, Func<int, bool> keep = null, string keySuffix = "")
+        public static Mesh Skinned(string file, string entry, Skeleton skel, Func<int, bool> keep = null, string keySuffix = "", Func<Vector3, float> spring = null, int springBone = -1, float border = 0f)
         {
-            string key = file + "/" + entry + keySuffix;
+            string key = file + "/" + entry + keySuffix + (spring != null ? "#spring" + springBone : "") + (border > 0f ? "#b" : "");
             if (meshes.TryGetValue(key, out var mesh)) return mesh;
             var d = GetData(file, entry);
             mesh = NewMesh(entry, d, Vector3.zero);
+            if (border > 0f) mesh.uv2 = BorderFade(d, border);
             if (keep == null)
             {
                 mesh.subMeshCount = d.Groups.Count;
@@ -247,11 +280,12 @@ namespace NeonGateway
             }
             if (d.Weights != null)
             {
-                mesh.boneWeights = d.Weights;
+                mesh.boneWeights = spring != null ? WithSpring(d, spring, springBone) : d.Weights;
                 mesh.bindposes = skel.BindPoses;
             }
             AddShapes(mesh, d);
             mesh.RecalculateBounds();
+            if (HasUVs(d)) mesh.RecalculateTangents();       // normal-mapped skin and cloth
             mesh.UploadMeshData(false);
             meshes[key] = mesh;
             return mesh;
@@ -259,18 +293,128 @@ namespace NeonGateway
 
         /// <summary>A rigid mesh (hair, hats, glasses), moved so it's relative to `origin` (the
         /// head joint), one submesh per group.</summary>
-        public static Mesh Rigid(string file, string entry, Vector3 origin)
+        public static Mesh Rigid(string file, string entry, Vector3 origin, float border = 0f)
         {
-            string key = file + "/" + entry + "#rigid";
+            string key = file + "/" + entry + "#rigid" + (border > 0f ? "#b" : "");
             if (meshes.TryGetValue(key, out var mesh)) return mesh;
             var d = GetData(file, entry);
             mesh = NewMesh(entry, d, origin);
+            if (border > 0f) mesh.uv2 = BorderFade(d, border);
             mesh.subMeshCount = d.Groups.Count;
             for (int g = 0; g < d.Groups.Count; g++) mesh.SetTriangles(d.Groups[g], g, false);
             mesh.RecalculateBounds();
+            if (HasUVs(d)) mesh.RecalculateTangents();
             mesh.UploadMeshData(true);
             meshes[key] = mesh;
             return mesh;
+        }
+
+        /// <summary>Blends weight `spring(position)` (0..1) of every vertex onto an extra bone, keeping four influences.</summary>
+        public static BoneWeight[] WithSpring(MeshData d, Func<Vector3, float> spring, int bone)
+        {
+            var w = new BoneWeight[d.V.Length];
+            for (int i = 0; i < w.Length; i++) w[i] = AddInfluence(d.Weights != null ? d.Weights[i] : new BoneWeight { weight0 = 1f }, bone, spring(d.V[i]));
+            return w;
+        }
+
+        public static BoneWeight AddInfluence(BoneWeight b, int bone, float s)
+        {
+            s = Mathf.Clamp01(s);
+            if (s <= 0f) return b;
+            var idx = new[] { b.boneIndex0, b.boneIndex1, b.boneIndex2, b.boneIndex3, bone };
+            var wt = new[] { b.weight0 * (1f - s), b.weight1 * (1f - s), b.weight2 * (1f - s), b.weight3 * (1f - s), s };
+            // Drop the smallest of the five and renormalise.
+            int min = 0;
+            for (int k = 1; k < 4; k++) if (wt[k] < wt[min]) min = k;
+            idx[min] = idx[4]; wt[min] = wt[4];
+            float sum = wt[0] + wt[1] + wt[2] + wt[3];
+            if (sum <= 0f) sum = 1f;
+            return new BoneWeight
+            {
+                boneIndex0 = idx[0], boneIndex1 = idx[1], boneIndex2 = idx[2], boneIndex3 = idx[3],
+                weight0 = wt[0] / sum, weight1 = wt[1] / sum, weight2 = wt[2] / sum, weight3 = wt[3] / sum,
+            };
+        }
+
+        /// <summary>
+        /// Per-vertex closeness to the mesh's open border (hairlines, beard edges) in UV2.x:
+        /// 1 on the border falling to 0 at `width` metres inside (geodesic, along edges). The hair
+        /// shader thins strands out there, so shells end in a soft, broken edge instead of a line.
+        /// Meshes without UV2 read 0 (no fade).
+        /// </summary>
+        public static Vector2[] BorderFade(MeshData d, float width)
+        {
+            int n = d.V.Length;
+            // Weld by position (UV seams split vertices).
+            var weld = new int[n];
+            var keyOf = new Dictionary<Vector3Int, int>();
+            for (int i = 0; i < n; i++)
+            {
+                var k = new Vector3Int(Mathf.RoundToInt(d.V[i].x * 5000f), Mathf.RoundToInt(d.V[i].y * 5000f), Mathf.RoundToInt(d.V[i].z * 5000f));
+                if (!keyOf.TryGetValue(k, out int w)) { w = i; keyOf[k] = i; }
+                weld[i] = w;
+            }
+            var edgeCount = new Dictionary<long, int>();
+            var nbr = new Dictionary<int, List<int>>();
+            void Edge(int a, int b)
+            {
+                a = weld[a]; b = weld[b];
+                if (a == b) return;
+                long key = a < b ? ((long)a << 32) | (uint)b : ((long)b << 32) | (uint)a;
+                edgeCount.TryGetValue(key, out int c);
+                edgeCount[key] = c + 1;
+                if (!nbr.TryGetValue(a, out var la)) nbr[a] = la = new List<int>();
+                if (!nbr.TryGetValue(b, out var lb)) nbr[b] = lb = new List<int>();
+                if (!la.Contains(b)) la.Add(b);
+                if (!lb.Contains(a)) lb.Add(a);
+            }
+            foreach (var g in d.Groups)
+                for (int t = 0; t < g.Length; t += 3) { Edge(g[t], g[t + 1]); Edge(g[t + 1], g[t + 2]); Edge(g[t + 2], g[t]); }
+            var dist = new float[n];
+            for (int i = 0; i < n; i++) dist[i] = float.MaxValue;
+            var queue = new Queue<int>();
+            foreach (var kv in edgeCount)
+                if (kv.Value == 1)
+                {
+                    int a = (int)(kv.Key >> 32), b = (int)(kv.Key & 0xffffffff);
+                    if (dist[a] != 0f) { dist[a] = 0f; queue.Enqueue(a); }
+                    if (dist[b] != 0f) { dist[b] = 0f; queue.Enqueue(b); }
+                }
+            // Relaxation (a few passes of BFS order is plenty for meshes this size).
+            int guard = n * 8;
+            while (queue.Count > 0 && guard-- > 0)
+            {
+                int a = queue.Dequeue();
+                if (!nbr.TryGetValue(a, out var la)) continue;
+                foreach (int b in la)
+                {
+                    float nd = dist[a] + (d.V[a] - d.V[b]).magnitude;
+                    if (nd < dist[b] && nd < width * 1.5f) { dist[b] = nd; queue.Enqueue(b); }
+                }
+            }
+            var uv2 = new Vector2[n];
+            for (int i = 0; i < n; i++)
+            {
+                float dd = dist[weld[i]];
+                float t = dd == float.MaxValue ? 1f : Mathf.Clamp01(dd / width);
+                uv2[i] = new Vector2(1f - t * t * (3f - 2f * t), 0f);
+            }
+            return uv2;
+        }
+
+        static bool HasUVs(MeshData d)
+        {
+            for (int i = 0; i < d.UV.Length; i += 7) if (d.UV[i] != Vector2.zero) return true;
+            return false;
+        }
+
+        /// <summary>Caches a mesh built at runtime (shoes, hair cards, lashes, accessories) by key.</summary>
+        public static Mesh Cached(string key, Func<Mesh> build)
+        {
+            if (meshes.TryGetValue(key, out var m) && m != null) return m;
+            m = build();
+            meshes[key] = m;
+            return m;
         }
 
         /// <summary>Destroy an object at runtime or in the editor (screenshot tools run in edit mode).</summary>

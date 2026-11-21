@@ -13,6 +13,17 @@ Source: `NeonGetaway/Packages/GameCore/Sources/GameCore` (Swift). Target: `Asset
 | Systems/VehicleDynamics, Collision, OnFoot, StickControl, Autopilot, Patrol, Pursuit, Officers, Crowd, Traffic, Fists, City, DayClock | `Systems/*.cs` (`City` is a `partial` class across City.cs, Officers.cs, Traffic.cs, Fists.cs; its value types are in CityTypes.cs) |
 | Content/PortAuroraDocks, CityContent, CarLineup (catalogue + rims data) | `Content/*.cs` |
 | Models/TestLot | in `Systems/Collision.cs` (collision tests use it) |
+| Models/Mission (MissionID, MissionKind, Objective, MissionDef, MissionOutcome, MissionRunState) | `Models/Mission.cs` |
+| Systems/MissionRunner | `Systems/MissionRunner.cs` (`Step` is pure like Swift; `Advance` is the in-place, allocation-free form the game loop uses) |
+| Content/Missions (the eight story jobs) | `Content/Missions.cs` (`Missions.All`, `Missions.With`); start rows are Swift row + 16 (Hillside was added north) |
+| Content/StreetChallenge (ghosts, medals, weekly route, Nova) | `Content/StreetChallenge.cs` (the ghost isn't saved) |
+| Economy/RewardCalculator, ProgressionRules | `Economy/Rewards.cs` (+ `StreetFees`: ticket = `Pursuit.TicketFine`, impound and clinic fees) |
+| Economy/Business ledger (LedgerCategory, Books), GarageRules | `Economy/Books.cs`, `Economy/PaintShop.cs` |
+| Economy/Properties (businesses), SkillBook | `Economy/Properties.cs` (tills fill on play time: 1 business hour = 60 s of play) |
+| Models/Progress (PlayerProgress, MissionBest, GameSettings), Models/PlayerProfile | `Models/PlayerProgress.cs` (Unity shape; profile fields are indices into NeonCore palettes) |
+| Persistence/SaveCodec | `Persistence/SaveCodec.cs` + `Persistence/Json.cs` (own reader/writer; Swift import is read-only) |
+| Content/Radio (RadioQueue) | `Content/Radio.cs` (Aurora FM tracks are original patterns, not Apple Music) |
+| — (Unity) | `Content/StreetWork.cs` (taxi fares, courier runs), `Systems/Tutorial.cs`, `Audio/BeatMachine.cs`, `Audio/StreetSynth.cs` |
 
 Determinism was checked against Swift 6.0.3: three seeded city runs (on foot with traffic; driving hot,
 wrecking, getting out and shooting; an officer standoff with punches) produce identical traces (positions,
@@ -79,19 +90,20 @@ heat, patrols, crowd, traffic, officers, events) to 6 decimal places.
   district other than the docks.
 - **Progress / economy** (`Support/Progress.cs`): `UpgradeLevels`, `UpgradeTrack`, `UpgradeShop.Spec` /
   `Level` / costs; `SkillLevels`, `Skills` thresholds and multipliers, `RunStats`; `AimAssist`;
-  `Armor.Full/Price`. Not ported: `PlayerProgress`, buying (`UpgradeShop.buy/check`, `Armor.buy`, gun
-  store), `Skills.award`, `CareerStats`, `GameSettings`.
+  `Armor.Full/Price`. `PlayerProgress`, `GameSettings`, books, businesses and paint are now ported (above).
+  Not ported: buying upgrades (`UpgradeShop.buy/check`), `Armor.buy`, the gun store, `Skills.award`,
+  `CareerStats`, the bank, the league, achievements, designs/market.
 - **Garage** (`Support/Garage.cs`): `PaintDesign` (grid, `Cell`, `Sample`, `IsValid`; no templates,
   boldness, market), `CarPart` (raw values only), `CarWear` (`Add`, `Dirt`, `Fix`, `Apply`). Not ported:
   `Mechanic` quotes and shop tips.
 - **Live play** (`Support/LivePlay.cs`): `NetDrop`, `PvP` constants, `Health`, `Plausible`. Not ported:
   `NetMessage`, codecs, `RemoteTrack`, `PvP.isOnStreet`, `DropArbiter`.
-- **Missions** (`Support/Spawns.cs`): `SpawnPoint`, `MissionAlarm`, `GameCoreSpawns.SafehouseRoad`.
-  Not ported: `MissionDef`, `Objective`, `MissionRunner`, `MissionDef.all`.
+- **Missions**: ported (see the table). Not ported: Solara State jobs (`StateJobs`), the job ladder's daily
+  "Job of the day" and league tallies (no league offline).
 - **CarLineup**: catalogue, brands, styles, tiers, rim styles/colours, `RimSetup`. Not ported:
   `check`/`acquire`/`unclaimedLegends`, `RimShop` (need `PlayerProgress`).
 - **Skateboarding**: `SkateSession` fully, except `record(_:progress:)`.
-- **Inventory** save decoding (Swift `init(from:)`) is not ported; there's no save codec yet.
+- **Inventory** save decoding (Swift `init(from:)`) is not ported: the Swift import skips weapons.
 - **SolaraState** (the big state map) is not ported; the large-map code paths (`District.IsLarge`,
   bucketed lookups, stray traffic/walkers) are ported but only exercised by the docks' small-map path.
 
@@ -102,11 +114,15 @@ PursuitTests, CityTests, OfficersTests, TrafficTests, FistsTests, the district/m
 ContentValidationTests, DayClockTests (clock part), CarLineupTests (catalogue part), plus port-only checks
 (`PortingTests`, `CityTests.TestCloneIsADeepCopy`, two autopilot/route checks in ContentValidationTests).
 
-Skipped or adapted because they need missions or progress:
-- CityTests `testStreetFlyersStartsOnFootAndIsRunnable` (MissionDef) — skipped.
-- ContentValidationTests mission tests (`testEveryMissionStarts...`, `testSpawnIsClearOfWalls`,
-  `testEveryTimedJobIsBeatable...`, `testJobsAreDistinct`) — skipped; `testNeighborhoodNames` and
-  `testEscapeStartsInsideTheCustomsYard` inline the mission start tiles (16, 45) and (21, 41).
+Also ported now: MissionRunnerTests, RewardCalculatorTests, ProgressionRulesTests, the mission tests of
+ContentValidationTests (`MissionContentTests`), StreetChallengeTests (`ChallengeTests`; Nova checked for 12 weeks),
+the business/garage parts of BusinessTests and HustleTests (`BusinessTests`), SaveCodecTests (Unity round trips
+plus the Swift import from schema-1 and schema-4 fixtures), the queue parts of RadioTests; new: `PaintShopTests`,
+`JsonTests`, `SynthTests`, `TutorialTests`, `MissionContentTests.TestStreetWorkIsReachableAndBeatable`.
+
+Still skipped:
+- CityTests `testStreetFlyersStartsOnFootAndIsRunnable` — skipped.
+- `testNeighborhoodNames` inlines the mission start tiles.
 - PursuitTests `testAHotEscapeCantBeWonQuickly` inlines `tideLineRun.startingHeat = 35`.
 - DayClockTests' `GraphicsQualityTests` (settings/JSON) and the buying tests in CarLineupTests — skipped.
 

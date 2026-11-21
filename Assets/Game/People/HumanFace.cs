@@ -25,6 +25,19 @@ namespace NeonGateway
         Vector2 gaze, gazeTarget;
         uint rng;
         public bool Talking;
+        /// <summary>World point the eyes should fixate (null = wander). Set by HumanView.SetAttention.</summary>
+        public Vector3? Target;
+        Vector3? lastTarget;
+        readonly float[] rest = new float[Names.Length];        // per-person resting asymmetry
+
+        /// <summary>Small per-person asymmetries: one lid a touch lower, a resting brow and mouth set.</summary>
+        public void SetCharacter(int marks)
+        {
+            uint h = (uint)marks * 2654435761u + 12345u;
+            float R() { h ^= h << 13; h ^= h >> 17; h ^= h << 5; return (h & 0xFFFF) / 65535f; }
+            rest[BlinkL] = R() * 9f; rest[BlinkR] = R() * 9f;
+            rest[Smile] = R() * 8f; rest[BrowUp] = R() * 10f; rest[Squint] = R() * 8f; rest[Frown] = R() * 6f;
+        }
 
         public HumanFace(SkinnedMeshRenderer[] faces, Transform eyeL, Transform eyeR, ulong seed)
         {
@@ -51,7 +64,7 @@ namespace NeonGateway
         public void Update(float dt, HumanAnimator anim, float turnLook)
         {
             time += dt;
-            for (int i = 0; i < want.Length; i++) want[i] = 0f;
+            for (int i = 0; i < want.Length; i++) want[i] = rest[i];
             var m = anim.Motion;
             bool down = m == HumanMotion.Down;
 
@@ -108,7 +121,10 @@ namespace NeonGateway
                     }
                 }
             }
-            want[BlinkL] = blink; want[BlinkR] = blink;
+            want[BlinkL] = Mathf.Max(blink, rest[BlinkL]); want[BlinkR] = Mathf.Max(blink, rest[BlinkR]);
+            // Looking down lowers the upper lids with the gaze.
+            float lidFollow = Mathf.Clamp01(-gaze.y / 25f) * 35f;
+            want[BlinkL] = Mathf.Max(want[BlinkL], lidFollow); want[BlinkR] = Mathf.Max(want[BlinkR], lidFollow);
 
             float k = 1f - Mathf.Exp(-dt * 14f);
             for (int i = 0; i < weight.Length; i++)
@@ -120,10 +136,33 @@ namespace NeonGateway
                     if (index[f][i] >= 0) targets[f].SetBlendShapeWeight(index[f][i], weight[i]);
             }
 
-            // Eyes: fixations with quick saccades between them, leading head turns.
+            // Eyes: fixations with quick saccades between them, leading head turns. With an
+            // attention target the eyes jump to it first (the head follows more slowly), with
+            // small fixational saccades around it; a big jump often comes with a blink.
             if (eyeL != null)
             {
-                if (time >= nextSaccade)
+                if (Target.HasValue && !down)
+                {
+                    var head = eyeL.parent;
+                    var mid = (eyeL.position + eyeR.position) * 0.5f;
+                    var dir = head.InverseTransformDirection(Target.Value - mid);
+                    float yaw = Mathf.Atan2(dir.x, dir.z) * Mathf.Rad2Deg;
+                    float pitch = Mathf.Atan2(dir.y, new Vector2(dir.x, dir.z).magnitude) * Mathf.Rad2Deg;
+                    var goal2 = new Vector2(Mathf.Clamp(yaw, -32f, 32f), Mathf.Clamp(pitch, -25f, 20f));
+                    bool newTarget = !lastTarget.HasValue || (lastTarget.Value - Target.Value).sqrMagnitude > 0.25f;
+                    if (newTarget || time >= nextSaccade)
+                    {
+                        var jitter = new Vector2((Rand() - 0.5f) * 2.4f, (Rand() - 0.5f) * 1.6f);
+                        var next = goal2 + jitter;
+                        if ((next - gazeTarget).magnitude > 18f && blinkT < 0f && Rand() < 0.65f) { blinkT = 0f; doubleBlink = false; }
+                        gazeTarget = next;
+                        nextSaccade = time + 0.25f + Rand() * 0.9f;
+                    }
+                    else gazeTarget = Vector2.Lerp(gazeTarget, goal2, 1f - Mathf.Exp(-dt * 3f));
+                    lastTarget = Target;
+                }
+                else lastTarget = null;
+                if (!Target.HasValue && time >= nextSaccade)
                 {
                     float range = anim.Fleeing ? 18f : 10f;
                     gazeTarget = new Vector2((Rand() - 0.5f) * 2f * range, (Rand() - 0.5f) * range * 0.6f);

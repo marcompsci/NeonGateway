@@ -1,0 +1,129 @@
+using System;
+using System.Collections.Generic;
+
+namespace NeonCore
+{
+    /// <summary>A colour as three 0...1 channels (NeonCore has no engine types).</summary>
+    public readonly struct Rgb : IEquatable<Rgb>
+    {
+        public readonly float R, G, B;
+        public Rgb(float r, float g, float b) { R = r; G = g; B = b; }
+        public bool Equals(Rgb o) => R == o.R && G == o.G && B == o.B;
+        public override bool Equals(object obj) => obj is Rgb o && Equals(o);
+        public override int GetHashCode() => HashCode.Combine(R, G, B);
+    }
+
+    public enum PaintFinish { Gloss, Metallic, Matte }
+
+    public static class PaintFinishExtensions
+    {
+        public static readonly PaintFinish[] AllCases = { PaintFinish.Gloss, PaintFinish.Metallic, PaintFinish.Matte };
+        /// <summary>How shiny the clear coat is (0...1) and how metallic the flake is.</summary>
+        public static float Smoothness(this PaintFinish f) => f == PaintFinish.Gloss ? 0.74f : f == PaintFinish.Metallic ? 0.86f : 0.2f;
+        public static float Metallic(this PaintFinish f) => f == PaintFinish.Gloss ? 0.05f : f == PaintFinish.Metallic ? 0.7f : 0f;
+        public static string Label(this PaintFinish f) => f.ToString();
+    }
+
+    /// <summary>A car in the player's garage (Swift `OwnedVehicle`, plus the Unity paint job).</summary>
+    public sealed class OwnedVehicle
+    {
+        public VehicleID Model;
+        /// <summary>Index into `PaintShop.Colours`; -1 = the factory colour.</summary>
+        public int Colour = -1;
+        public PaintFinish Finish = PaintFinish.Gloss;
+
+        public OwnedVehicle(VehicleID model) { Model = model; }
+        public OwnedVehicle Clone() => (OwnedVehicle)MemberwiseClone();
+    }
+
+    /// <summary>The body shop: repaint a car you own, in a colour and a finish, for credits.</summary>
+    public static class PaintShop
+    {
+        public readonly struct Swatch
+        {
+            public readonly string Name;
+            public readonly Rgb Colour;
+            public Swatch(string name, float r, float g, float b) { Name = name; Colour = new Rgb(r, g, b); }
+        }
+
+        public static readonly IReadOnlyList<Swatch> Colours = new[]
+        {
+            new Swatch("Harbor Red", 0.55f, 0.04f, 0.08f),
+            new Swatch("Midnight", 0.04f, 0.045f, 0.06f),
+            new Swatch("Pearl", 0.9f, 0.9f, 0.88f),
+            new Swatch("Gunmetal", 0.24f, 0.26f, 0.29f),
+            new Swatch("Tide Blue", 0.06f, 0.18f, 0.5f),
+            new Swatch("Neon Teal", 0.0f, 0.62f, 0.6f),
+            new Swatch("Sunset Orange", 0.95f, 0.38f, 0.05f),
+            new Swatch("Lemon Drop", 0.95f, 0.8f, 0.1f),
+            new Swatch("Racing Green", 0.04f, 0.28f, 0.14f),
+            new Swatch("Grape Soda", 0.3f, 0.08f, 0.45f),
+            new Swatch("Hot Magenta", 0.85f, 0.08f, 0.5f),
+            new Swatch("Sandstone", 0.72f, 0.6f, 0.42f),
+        };
+
+        public const int ResprayPrice = 200;
+        public static int FinishPrice(PaintFinish f) => f == PaintFinish.Gloss ? 0 : f == PaintFinish.Metallic ? 150 : 100;
+        public static int Price(PaintFinish f) => ResprayPrice + FinishPrice(f);
+
+        /// <summary>The colour the starter car (and any unpainted car) wears: Harbor Red.</summary>
+        public static Rgb ColourOf(OwnedVehicle v) =>
+            v.Colour >= 0 && v.Colour < Colours.Count ? Colours[v.Colour].Colour : Colours[0].Colour;
+
+        public enum Refusal { NoSuchCar, NoSuchColour, SameAsNow, NotEnoughCredits }
+
+        public static Refusal? Respray(PlayerProgress p, int slot, int colour, PaintFinish finish, double now = 0)
+        {
+            if (slot < 0 || slot >= p.Garage.Count) return Refusal.NoSuchCar;
+            if (colour < 0 || colour >= Colours.Count) return Refusal.NoSuchColour;
+            var car = p.Garage[slot];
+            int current = car.Colour < 0 ? 0 : car.Colour;
+            if (current == colour && car.Finish == finish) return Refusal.SameAsNow;
+            int price = Price(finish);
+            if (p.Credits < price) return Refusal.NotEnoughCredits;
+            p.Credits -= price;
+            car.Colour = colour;
+            car.Finish = finish;
+            p.Books.Record(-price, LedgerCategory.Paint, $"{Colours[colour].Name} {finish.Label().ToLowerInvariant()} on the {car.Model.Spec().DisplayName}", now);
+            return null;
+        }
+    }
+
+    /// <summary>Port of Swift `GarageRules`: slots, keeping and selling cars.</summary>
+    public static class GarageRules
+    {
+        public const int Slots = 6;
+        public const double ResaleShare = 0.4;
+
+        public static int ResaleValue(VehicleID model) => (int)Math.Round(model.MarketValue() * ResaleShare, MidpointRounding.AwayFromZero);
+
+        public static bool Keep(VehicleID model, PlayerProgress p)
+        {
+            if (p.Garage.Count >= Slots || model == VehicleID.HarborPatrol || model == VehicleID.Hauler) return false;
+            p.Garage.Add(new OwnedVehicle(model));
+            return true;
+        }
+
+        /// <summary>Sells the car in `slot`. The starter (slot 0) can't be sold.</summary>
+        public static int? Sell(int slot, PlayerProgress p, double now = 0)
+        {
+            if (slot <= 0 || slot >= p.Garage.Count) return null;
+            var model = p.Garage[slot].Model;
+            p.Garage.RemoveAt(slot);
+            int value = ResaleValue(model);
+            p.Credits += value;
+            p.Books.Record(value, LedgerCategory.VehicleSale, $"Sold {model.Spec().DisplayName}", now);
+            if (p.SelectedVehicle == slot) p.SelectedVehicle = 0;
+            else if (p.SelectedVehicle > slot) p.SelectedVehicle -= 1;
+            if (p.SelectedVehicle >= p.Garage.Count) p.SelectedVehicle = 0;
+            return value;
+        }
+
+        public static int AssetValue(PlayerProgress p)
+        {
+            int sum = 0;
+            foreach (var v in p.Garage) sum += v.Model.MarketValue();
+            return sum;
+        }
+    }
+}

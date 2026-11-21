@@ -1,0 +1,283 @@
+using System.Collections.Generic;
+using NeonCore;
+using UnityEngine;
+using UnityEngine.UI;
+
+namespace NeonGateway
+{
+    /// <summary>
+    /// A map of the district, drawn once from its tiles into a small texture. Two uses: the HUD minimap (a
+    /// circle that turns with the camera, player arrow fixed in the middle) and the phone's Map app (north up,
+    /// the whole district). Markers: the player arrow, job targets (gold diamonds, pinned to the rim when off the
+    /// minimap), patrol cars (flashing red/blue dots) and the Safehouse. Update() allocates nothing.
+    /// </summary>
+    public sealed class MapView
+    {
+        public const int PixelsPerTile = 4;
+        static Texture2D texture;
+        static District textureFor;
+
+        public readonly RectTransform Rt;
+        readonly RectTransform map, arrow, safehouse, content;
+        readonly bool rotating;
+        readonly float size;
+        /// <summary>Canvas units per sim point.</summary>
+        float scale;
+        readonly District district;
+        readonly List<RectTransform> jobs = new List<RectTransform>();
+        readonly List<Image> patrols = new List<Image>();
+        float blink;
+
+        public static Texture2D Texture(District d)
+        {
+            if (texture != null && textureFor == d) return texture;
+            int w = d.Cols * PixelsPerTile, h = d.Rows * PixelsPerTile;
+            var t = new Texture2D(w, h, TextureFormat.RGBA32, false) { filterMode = FilterMode.Bilinear, wrapMode = TextureWrapMode.Clamp, name = "minimap" };
+            var px = new Color32[w * h];
+            for (int row = 0; row < d.Rows; row++)
+                for (int col = 0; col < d.Cols; col++)
+                {
+                    var kind = d.Tile(new TileCoord(col, row));
+                    var c = TileColour(kind);
+                    // Texture y is up (north up): row 0 (north) is the top.
+                    int y0 = (d.Rows - 1 - row) * PixelsPerTile;
+                    for (int dy = 0; dy < PixelsPerTile; dy++)
+                        for (int dx = 0; dx < PixelsPerTile; dx++)
+                        {
+                            var cc = c;
+                            // A faint glowing edge where roads meet buildings, for the neon look.
+                            bool edge = (dx == 0 || dy == 0) && kind == TileKind.Building && IsOpen(d, col, row, dx, dy);
+                            if (edge) cc = new Color32(120, 60, 170, 255);
+                            px[(y0 + dy) * w + col * PixelsPerTile + dx] = cc;
+                        }
+                }
+            t.SetPixels32(px);
+            t.Apply(false, true);
+            texture = t;
+            textureFor = d;
+            return t;
+        }
+
+        static bool IsOpen(District d, int col, int row, int dx, int dy)
+        {
+            var n = dx == 0 ? d.Tile(new TileCoord(col - 1, row)) : d.Tile(new TileCoord(col, row + 1));
+            return n == TileKind.Road || n == TileKind.Sidewalk || n == TileKind.Alley || n == TileKind.Plaza;
+        }
+
+        static Color32 TileColour(TileKind k)
+        {
+            switch (k)
+            {
+                case TileKind.Road: case TileKind.Highway: case TileKind.Bridge: return new Color32(62, 64, 88, 255);
+                case TileKind.Sidewalk: return new Color32(92, 92, 118, 255);
+                case TileKind.Alley: return new Color32(70, 56, 86, 255);
+                case TileKind.Dock: return new Color32(84, 74, 66, 255);
+                case TileKind.Plaza: return new Color32(46, 98, 80, 255);
+                case TileKind.Safehouse: return new Color32(40, 160, 160, 255);
+                case TileKind.Container: return new Color32(120, 52, 70, 255);
+                case TileKind.Fence: return new Color32(150, 150, 160, 255);
+                case TileKind.Water: return new Color32(14, 34, 78, 255);
+                case TileKind.Grass: return new Color32(40, 80, 50, 255);
+                default: return new Color32(20, 16, 34, 255);
+            }
+        }
+
+        static Sprite arrowSprite, diamondSprite;
+        public static Sprite ArrowSprite => arrowSprite ??= MakeArrow();
+        static Sprite DiamondSprite => diamondSprite ??= MakeDiamond();
+
+        static Sprite MakeArrow()
+        {
+            int n = 64;
+            var t = new Texture2D(n, n, TextureFormat.RGBA32, false) { filterMode = FilterMode.Bilinear, name = "ui.arrow" };
+            var px = new Color32[n * n];
+            for (int y = 0; y < n; y++)
+                for (int x = 0; x < n; x++)
+                {
+                    // An arrowhead pointing up, notched at the back.
+                    float u = (x + 0.5f) / n - 0.5f, v = (y + 0.5f) / n;
+                    float half = (1 - v) * 0.45f;
+                    float notch = v < 0.28f ? (0.28f - v) * 1.3f : 0;
+                    bool inside = Mathf.Abs(u) < half && Mathf.Abs(u) > notch - 0.001f && v > 0.05f && v < 0.95f;
+                    px[y * n + x] = inside ? new Color32(255, 255, 255, 255) : new Color32(255, 255, 255, 0);
+                }
+            t.SetPixels32(px);
+            t.Apply(false, true);
+            return Sprite.Create(t, new UnityEngine.Rect(0, 0, n, n), new Vector2(0.5f, 0.5f));
+        }
+
+        static Sprite MakeDiamond()
+        {
+            int n = 48;
+            var t = new Texture2D(n, n, TextureFormat.RGBA32, false) { filterMode = FilterMode.Bilinear, name = "ui.diamond" };
+            var px = new Color32[n * n];
+            for (int y = 0; y < n; y++)
+                for (int x = 0; x < n; x++)
+                {
+                    float d = Mathf.Abs(x + 0.5f - n / 2f) + Mathf.Abs(y + 0.5f - n / 2f);
+                    float a = Mathf.Clamp01(n / 2f - 2 - d);
+                    px[y * n + x] = new Color32(255, 255, 255, (byte)(a * 255));
+                }
+            t.SetPixels32(px);
+            t.Apply(false, true);
+            return Sprite.Create(t, new UnityEngine.Rect(0, 0, n, n), new Vector2(0.5f, 0.5f));
+        }
+
+        /// <param name="viewRadius">Rotating minimap: how many sim points from the centre to the rim.</param>
+        public MapView(Transform parent, District district, float size, bool rotating, float viewRadius = 900f)
+        {
+            this.district = district;
+            this.rotating = rotating;
+            this.size = size;
+            Rt = Ui.Rect(rotating ? "Minimap" : "Map", parent);
+            Rt.sizeDelta = new Vector2(size, size);
+            float worldW = (float)(district.Cols * district.TileSize), worldH = (float)(district.Rows * district.TileSize);
+            if (rotating)
+            {
+                // Ring and dark disc behind the map, then the round mask.
+                var halo = Ui.Rect("Halo", Rt);
+                Ui.Stretch(halo, -16, -16, -16, -16);
+                var hi = halo.gameObject.AddComponent<Image>();
+                hi.sprite = Ui.Glow; hi.type = Image.Type.Simple; hi.color = new Color(Ui.Magenta.r, Ui.Magenta.g, Ui.Magenta.b, 0.28f); hi.raycastTarget = false;
+                var discRt = Ui.Rect("Disc", Rt);
+                Ui.Stretch(discRt);
+                var disc = discRt.gameObject.AddComponent<Image>();
+                disc.sprite = Ui.Circle; disc.color = new Color(0.03f, 0.02f, 0.06f, 0.85f); disc.raycastTarget = false;
+                discRt.gameObject.AddComponent<Mask>().showMaskGraphic = true;
+                content = discRt;
+                scale = size * 0.5f / viewRadius;
+            }
+            else
+            {
+                content = Rt;
+                scale = Mathf.Min(size / worldW, size / worldH);
+            }
+            map = Ui.Rect("Tiles", content);
+            map.sizeDelta = new Vector2(worldW * scale, worldH * scale);
+            var raw = map.gameObject.AddComponent<RawImage>();
+            raw.texture = Texture(district);
+            raw.raycastTarget = false;
+            raw.color = rotating ? new Color(1, 1, 1, 0.92f) : Color.white;
+            if (!rotating)
+            {
+                map.anchorMin = map.anchorMax = new Vector2(0.5f, 0.5f);
+                map.pivot = new Vector2(0.5f, 0.5f);
+                map.anchoredPosition = Vector2.zero;
+            }
+
+            safehouse = Ui.Rect("Safehouse", content);
+            safehouse.sizeDelta = new Vector2(26, 26);
+            var si = safehouse.gameObject.AddComponent<Image>();
+            si.sprite = Ui.Rounded; si.type = Image.Type.Sliced; si.color = Ui.Teal; si.raycastTarget = false;
+            var sl = Ui.Label(safehouse, "S", 20, new Color(0.02f, 0.05f, 0.08f), TextAnchor.MiddleCenter);
+            Ui.Stretch(sl.rectTransform);
+
+            for (int i = 0; i < 6; i++)
+            {
+                var j = Ui.Rect("Job", content);
+                j.sizeDelta = new Vector2(30, 30);
+                var ji = j.gameObject.AddComponent<Image>();
+                ji.sprite = DiamondSprite; ji.color = Ui.Gold; ji.raycastTarget = false;
+                j.gameObject.SetActive(false);
+                jobs.Add(j);
+            }
+            for (int i = 0; i < 6; i++)
+            {
+                var p = Ui.Rect("Patrol", content);
+                p.sizeDelta = new Vector2(18, 18);
+                var pi = p.gameObject.AddComponent<Image>();
+                pi.sprite = Ui.Circle; pi.color = Ui.Danger; pi.raycastTarget = false;
+                p.gameObject.SetActive(false);
+                patrols.Add(pi);
+            }
+            arrow = Ui.Rect("Player", content);
+            arrow.sizeDelta = new Vector2(34, 34);
+            var ai = arrow.gameObject.AddComponent<Image>();
+            ai.sprite = ArrowSprite; ai.color = Ui.Cream; ai.raycastTarget = false;
+            arrow.gameObject.AddComponent<Shadow>().effectColor = new Color(0, 0, 0, 0.6f);
+            if (rotating)
+            {
+                var rim = Ui.Rect("Rim", Rt);
+                Ui.Stretch(rim);
+                var ri = rim.gameObject.AddComponent<Image>();
+                ri.sprite = Ui.CircleRing; ri.color = new Color(Ui.Magenta.r, Ui.Magenta.g, Ui.Magenta.b, 0.9f); ri.raycastTarget = false;
+            }
+        }
+
+        /// <summary>Sim point → map-local canvas units, relative to the map centre (north-up) or the player (rotating).</summary>
+        Vector2 Local(Vec2 p, Vec2 player, float cos, float sin)
+        {
+            if (!rotating)
+            {
+                float w = (float)(district.Cols * district.TileSize), h = (float)(district.Rows * district.TileSize);
+                return new Vector2(((float)p.X - w / 2) * scale, ((float)p.Y - h / 2) * scale);
+            }
+            float dx = (float)(p.X - player.X) * scale, dy = (float)(p.Y - player.Y) * scale;
+            return new Vector2(dx * cos - dy * sin, dx * sin + dy * cos);
+        }
+
+        Vector2 Clamp(Vector2 v, float inset)
+        {
+            if (!rotating) return v;
+            float r = size * 0.5f - inset;
+            return v.sqrMagnitude > r * r ? v.normalized * r : v;
+        }
+
+        /// <param name="cameraYaw">Unity yaw of the camera (degrees): the rotating map turns so it points up.</param>
+        /// <param name="playerYaw">Unity yaw of the player (degrees).</param>
+        public void Update(City city, float cameraYaw, float playerYaw, List<ZoneID> targets, float dt)
+        {
+            if (city == null) return;
+            blink += dt;
+            var me = city.PlayerPosition;
+            float rad = (rotating ? cameraYaw : 0) * Mathf.Deg2Rad;
+            float cos = Mathf.Cos(rad), sin = Mathf.Sin(rad);
+            if (rotating)
+            {
+                float w = (float)(district.Cols * district.TileSize), h = (float)(district.Rows * district.TileSize);
+                map.anchorMin = map.anchorMax = new Vector2(0.5f, 0.5f);
+                map.pivot = new Vector2((float)me.X / w, (float)me.Y / h);
+                map.anchoredPosition = Vector2.zero;
+                map.localEulerAngles = new Vector3(0, 0, cameraYaw);
+                arrow.anchoredPosition = Vector2.zero;
+                arrow.localEulerAngles = new Vector3(0, 0, cameraYaw - playerYaw);
+            }
+            else
+            {
+                arrow.anchoredPosition = Local(me, me, 1, 0);
+                arrow.localEulerAngles = new Vector3(0, 0, -playerYaw);
+            }
+            if (district.Zones.TryGetValue(ZoneID.Safehouse, out var safe))
+                safehouse.anchoredPosition = Clamp(Local(safe.Rect.Center, me, cos, sin), 14);
+
+            float pulse = 1f + 0.15f * Mathf.Sin(blink * 6f);
+            for (int i = 0; i < jobs.Count; i++)
+            {
+                bool on = targets != null && i < targets.Count && district.Zones.ContainsKey(targets[i]);
+                if (jobs[i].gameObject.activeSelf != on) jobs[i].gameObject.SetActive(on);
+                if (!on) continue;
+                jobs[i].anchoredPosition = Clamp(Local(district.Zones[targets[i]].Rect.Center, me, cos, sin), 16);
+                jobs[i].localScale = Vector3.one * pulse;
+            }
+            var list = city.Pursuit.Patrols;
+            bool red = (blink % 0.5f) < 0.25f;
+            float r = size * 0.5f;
+            for (int i = 0; i < patrols.Count; i++)
+            {
+                bool on = i < list.Count;
+                Vector2 at = Vector2.zero;
+                if (on)
+                {
+                    at = Local(list[i].Car.Position, me, cos, sin);
+                    if (rotating && at.sqrMagnitude > r * r) on = false;
+                }
+                var go = patrols[i].gameObject;
+                if (go.activeSelf != on) go.SetActive(on);
+                if (!on) continue;
+                patrols[i].rectTransform.anchoredPosition = at;
+                bool chasing = list[i].Mode == PatrolMode.Chase;
+                patrols[i].color = chasing ? (red ? Ui.Danger : new Color(0.3f, 0.5f, 1f)) : new Color(0.75f, 0.78f, 0.9f);
+            }
+        }
+    }
+}

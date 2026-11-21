@@ -35,6 +35,12 @@ if [ "$ERRS" != "0" ]; then
   say "STOPPED at compile errors."; pause_end; exit 1
 fi
 
+# Reference assemblies (read-only copies) so C# can be compile-checked away from the Mac.
+mkdir -p Logs/refs
+for f in $(grep -hoE "<HintPath>[^<]+\.dll" Assembly-CSharp.csproj Assembly-CSharp-Editor.csproj 2>/dev/null | sed 's/<HintPath>//' | sort -u); do
+  [ -f "$f" ] && cp -f "$f" Logs/refs/ 2>/dev/null
+done
+cp -f Library/ScriptAssemblies/*.dll Logs/refs/ 2>/dev/null
 say "[2/4] Setup (player settings, materials, scene)..."
 "$UNITY" -batchmode -nographics -projectPath "$PROJ" -logFile "$OUT/2_setup.log" -executeMethod NeonGateway.EditorTools.NGBuild.Setup -quit
 if grep -q "\[NG Setup\] OK" "$OUT/2_setup.log"; then say "      OK"; else say "      FAILED"; grep -E "NG Setup|Exception|error" "$OUT/2_setup.log" | head -15 | tee -a "$OUT/SUMMARY.txt"; fi

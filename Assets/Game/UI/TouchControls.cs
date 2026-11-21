@@ -25,6 +25,10 @@ namespace NeonGateway
         readonly HoldButton brake, drift, sprint;
         readonly Button contextButton, punchButton;
         readonly Text contextLabel;
+        readonly RectTransform stickZone, lookZone;
+        readonly StickZone stickComp;
+        readonly List<(RectTransform rt, Vector2 pos)> buttons = new List<(RectTransform, Vector2)>();
+        public bool LeftHanded { get; private set; }
         public static Font Font => font ??= Resources.GetBuiltinResource<Font>("LegacyRuntime.ttf");
         static Font font;
 
@@ -58,18 +62,47 @@ namespace NeonGateway
             var stick = left.gameObject.AddComponent<StickZone>();
             stick.Build();
             stick.Changed += v => Stick = v;
+            stickZone = left;
+            stickComp = stick;
 
             // Right half: look drag behind the buttons.
             var right = Panel("LookZone", safe, new Color(0, 0, 0, 0.001f));
             right.anchorMin = new Vector2(0.45f, 0); right.anchorMax = new Vector2(1, 0.85f);
             right.offsetMin = right.offsetMax = Vector2.zero;
             right.gameObject.AddComponent<DragZone>().Dragged += d => Look?.Invoke(d);
+            lookZone = right;
 
             brake = Hold(safe, "BRAKE", new Vector2(-150, 70), 120, new Color(0.95f, 0.3f, 0.35f));
             drift = Hold(safe, "DRIFT", new Vector2(-290, 60), 100, new Color(0.95f, 0.65f, 0.2f));
             sprint = Hold(safe, "RUN", new Vector2(-290, 60), 100, new Color(0.3f, 0.85f, 0.75f));
             contextButton = Tap(safe, "ENTER", new Vector2(-150, 220), 110, new Color(0.25f, 0.85f, 0.95f), () => Context?.Invoke(), out contextLabel);
             punchButton = Tap(safe, "PUNCH", new Vector2(-150, 70), 120, new Color(0.95f, 0.45f, 0.8f), () => Punch?.Invoke(), out _);
+            foreach (var rt in new[] { (RectTransform)brake.transform, (RectTransform)drift.transform, (RectTransform)sprint.transform,
+                                       (RectTransform)contextButton.transform, (RectTransform)punchButton.transform })
+                buttons.Add((rt, rt.anchoredPosition));
+        }
+
+        /// <summary>Swaps the hands: stick on the right, buttons on the left (Settings).</summary>
+        public void SetLeftHanded(bool on)
+        {
+            LeftHanded = on;
+            stickZone.anchorMin = new Vector2(on ? 0.55f : 0, 0); stickZone.anchorMax = new Vector2(on ? 1 : 0.45f, 0.85f);
+            lookZone.anchorMin = new Vector2(on ? 0 : 0.45f, 0); lookZone.anchorMax = new Vector2(on ? 0.55f : 1, 0.85f);
+            stickZone.offsetMin = stickZone.offsetMax = lookZone.offsetMin = lookZone.offsetMax = Vector2.zero;
+            stickComp.RightSide = on;
+            foreach (var (rt, pos) in buttons)
+            {
+                rt.anchorMin = rt.anchorMax = new Vector2(on ? 0 : 1, 0);
+                rt.anchoredPosition = on ? new Vector2(-pos.x, pos.y) : pos;
+            }
+        }
+
+        /// <summary>Hides the controls (title, menus); a hidden stick lets go.</summary>
+        public void SetVisible(bool on)
+        {
+            if (Canvas.enabled == on) return;
+            Canvas.enabled = on;
+            if (!on) { Stick = Vector2.zero; stickComp.Release(); brake.Clear(); drift.Clear(); sprint.Clear(); }
         }
 
         public void SetMode(bool driving, string context)
@@ -164,7 +197,8 @@ namespace NeonGateway
         public bool Held { get; private set; }
         public void OnPointerDown(PointerEventData e) { Held = true; transform.localScale = Vector3.one * 0.92f; }
         public void OnPointerUp(PointerEventData e) { Held = false; transform.localScale = Vector3.one; }
-        void OnDisable() { Held = false; transform.localScale = Vector3.one; }
+        void OnDisable() => Clear();
+        public void Clear() { Held = false; transform.localScale = Vector3.one; }
     }
 
     public sealed class DragZone : MonoBehaviour, IDragHandler
@@ -180,6 +214,14 @@ namespace NeonGateway
         RectTransform baseRing, knob;
         const float Radius = 110f;
         Vector2 origin;
+        /// <summary>The zone is on the right (left-handed layout): rest the stick near its right edge.</summary>
+        public bool RightSide;
+
+        public void Release()
+        {
+            if (baseRing == null) return;
+            Rest();
+        }
 
         public void Build()
         {
@@ -199,7 +241,8 @@ namespace NeonGateway
 
         void Rest()
         {
-            baseRing.anchoredPosition = new Vector2(230, 200);
+            float w = ((RectTransform)transform).rect.width;
+            baseRing.anchoredPosition = new Vector2(RightSide && w > 0 ? w - 230 : 230, 200);
             knob.anchoredPosition = Vector2.zero;
             baseRing.GetComponent<Image>().color = new Color(1, 1, 1, 0.08f);
         }
