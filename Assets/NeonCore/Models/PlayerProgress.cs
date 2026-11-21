@@ -144,6 +144,26 @@ namespace NeonCore
         public bool RadioOn = true;
         /// <summary>Which station plays (index into `AuroraFM.Stations`).</summary>
         public int RadioStation;
+        /// <summary>Never rain (the weather otherwise changes now and then).</summary>
+        public bool ClearWeatherOnly;
+        // Accessibility.
+        /// <summary>Text size, 0.85...1.4.</summary>
+        public float TextScale = 1f;
+        /// <summary>Map and world markers in a colour-blind-safe palette (blue / orange / yellow).</summary>
+        public bool ColourBlindMarkers;
+        /// <summary>No camera shake or speed zoom, gentler transitions, cut instead of fly-through cameras.</summary>
+        public bool ReducedMotion;
+        /// <summary>Solid backing behind HUD text and brighter colours.</summary>
+        public bool HighContrastHud;
+        /// <summary>Captions for important sounds and radio track names.</summary>
+        public bool Subtitles;
+        // Performance.
+        /// <summary>Lower resolution, shadows and crowd distance on their own to hold the frame rate.</summary>
+        public bool AdaptiveQuality = true;
+        /// <summary>A small frame-time readout in the corner.</summary>
+        public bool PerfOverlay;
+
+        public const float MinTextScale = 0.85f, MaxTextScale = 1.4f;
 
         public GameSettings Clone() => (GameSettings)MemberwiseClone();
 
@@ -156,6 +176,7 @@ namespace NeonCore
             s.CameraSensitivity = Math.Min(2f, Math.Max(0.3f, float.IsNaN(CameraSensitivity) ? 1f : CameraSensitivity));
             s.FrameRate = FrameRate <= 30 ? 30 : 60;
             if (s.RadioStation < 0 || s.RadioStation >= AuroraFM.Stations.Count) s.RadioStation = 0;
+            s.TextScale = float.IsNaN(TextScale) ? 1f : Math.Min(MaxTextScale, Math.Max(MinTextScale, TextScale));
             return s;
         }
 
@@ -168,7 +189,10 @@ namespace NeonCore
             o != null && MasterVolume == o.MasterVolume && MusicVolume == o.MusicVolume && SfxVolume == o.SfxVolume &&
             Haptics == o.Haptics && CameraSensitivity == o.CameraSensitivity && InvertLook == o.InvertLook &&
             Graphics == o.Graphics && FrameRate == o.FrameRate && UseMph == o.UseMph && LeftHanded == o.LeftHanded &&
-            RadioOn == o.RadioOn && RadioStation == o.RadioStation;
+            RadioOn == o.RadioOn && RadioStation == o.RadioStation && ClearWeatherOnly == o.ClearWeatherOnly &&
+            TextScale == o.TextScale && ColourBlindMarkers == o.ColourBlindMarkers && ReducedMotion == o.ReducedMotion &&
+            HighContrastHud == o.HighContrastHud && Subtitles == o.Subtitles && AdaptiveQuality == o.AdaptiveQuality &&
+            PerfOverlay == o.PerfOverlay;
     }
 
     /// <summary>
@@ -178,8 +202,9 @@ namespace NeonCore
     /// </summary>
     public sealed class PlayerProgress
     {
-        /// <summary>1: the first Unity save format.</summary>
-        public const int CurrentSchema = 1;
+        /// <summary>1: the first Unity save format. 2: career and records, trophies, the bank, homes, designs,
+        /// per-car wear, rims and damage, the saved Street Challenge ghost.</summary>
+        public const int CurrentSchema = 2;
 
         public int SchemaVersion = CurrentSchema;
         public int Credits;
@@ -210,6 +235,20 @@ namespace NeonCore
         public bool ImportedFromSwift;
         /// <summary>A copy of the settings (the settings key is the source of truth).</summary>
         public GameSettings Settings;
+        /// <summary>Lifetime totals and personal records.</summary>
+        public CareerStats Career = new CareerStats();
+        /// <summary>Trophies whose reward has been collected (Swift ids).</summary>
+        public List<string> ClaimedAchievements = new List<string>();
+        /// <summary>Trophies whose unlock toast has been shown.</summary>
+        public List<string> NotifiedAchievements = new List<string>();
+        /// <summary>Harbor Savings.</summary>
+        public BankAccount Bank = new BankAccount();
+        /// <summary>Homes bought in other neighbourhoods (`HomeID` raw values; the Safehouse is always yours).</summary>
+        public List<string> Homes = new List<string>();
+        /// <summary>Paint designs the player owns (imported from the Swift app; drawn on no car yet in Unity).</summary>
+        public List<PaintDesign> Designs = new List<PaintDesign>();
+        /// <summary>Numbers the player's own designs ("mine.0", ...).</summary>
+        public int DesignSerial;
 
         public VehicleID SelectedModel => SelectedVehicle >= 0 && SelectedVehicle < Garage.Count ? Garage[SelectedVehicle].Model : VehicleID.Vesper;
         public OwnedVehicle SelectedCar => SelectedVehicle >= 0 && SelectedVehicle < Garage.Count ? Garage[SelectedVehicle] : Garage[0];
@@ -234,15 +273,21 @@ namespace NeonCore
             c.Skills = Skills.Clone();
             c.Challenge = Challenge.Clone();
             c.Settings = Settings?.Clone();
+            c.Career = Career.Clone();
+            c.ClaimedAchievements = new List<string>(ClaimedAchievements);
+            c.NotifiedAchievements = new List<string>(NotifiedAchievements);
+            c.Bank = Bank.Clone();
+            c.Homes = new List<string>(Homes);
+            c.Designs = Designs.ConvertAll(d => d.Clone());
             return c;
         }
 
-        /// <summary>Net worth: cash plus what the cars and businesses would sell for.</summary>
+        /// <summary>Net worth: cash and savings plus what the cars, businesses and homes are worth.</summary>
         public int NetWorth
         {
             get
             {
-                int v = Credits;
+                int v = Credits + Bank.Balance + NeonCore.Homes.AssetValue(this);
                 foreach (var car in Garage) v += car.Model.MarketValue();
                 foreach (var b in Properties) v += NeonCore.Properties.ResaleValue(b);
                 return v;

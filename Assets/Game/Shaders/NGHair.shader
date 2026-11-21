@@ -91,7 +91,7 @@ Shader "NeonGetaway/Hair"
                 half3 normalWS    : TEXCOORD2;
                 half3 strandWS    : TEXCOORD3;
                 half fogFactor    : TEXCOORD4;
-                half border       : TEXCOORD5;
+                half2 border      : TEXCOORD5;      // x: closeness to the border, y: hanging hair (no silhouette thinning)
                 UNITY_VERTEX_INPUT_INSTANCE_ID
             };
 
@@ -114,7 +114,7 @@ Shader "NeonGetaway/Hair"
                 o.normalWS = n;
                 o.uv = TRANSFORM_TEX(v.uv, _BaseMap);
                 o.fogFactor = ComputeFogFactor(p.positionCS.z);
-                o.border = saturate(v.uv1.x);
+                o.border = saturate(v.uv1.xy);
                 return o;
             }
 
@@ -143,11 +143,14 @@ Shader "NeonGetaway/Hair"
                 UNITY_SETUP_INSTANCE_ID(i);
                 half4 tex = SAMPLE_TEXTURE2D(_BaseMap, sampler_BaseMap, i.uv);
                 // Border thinning: strands get sparser towards the hairline / beard edge.
-                half borderK = saturate((1.0h - i.border) * 1.8h - 0.25h + (tex.r - 0.5h) * 0.9h + (tex.b - 0.5h) * 0.5h);
+                half borderK = saturate((1.0h - i.border.x) * 1.8h - 0.25h + (tex.r - 0.5h) * 0.9h + (tex.b - 0.5h) * 0.5h);
+                half edgeFade = _EdgeFade * (1.0h - i.border.y);
+                // hanging hair is a dense mass away from its edges (strands show in the colour)
+                half core = i.border.y * saturate(1.0h - i.border.x * 1.4h) * 0.9h;
                 {
                     half nvC = saturate(abs(dot(normalize(i.normalWS), GetWorldSpaceNormalizeViewDir(i.positionWS))));
                     half edgeC = saturate(nvC * 3.0h - 0.15h + (tex.r - 0.5h) * 0.8h);
-                    clip(tex.a * borderK * lerp(1.0h, edgeC, _EdgeFade) - max(_Cutoff, 0.2h * _EdgeFade) * 0.5h);
+                    clip(max(tex.a * borderK * lerp(1.0h, edgeC, edgeFade), core) - max(_Cutoff, 0.2h * edgeFade) * 0.5h);
                 }
                 half3 N = normalize(i.normalWS);
                 N = IS_FRONT_VFACE(face, true, false) ? N : -N;
@@ -195,7 +198,7 @@ Shader "NeonGetaway/Hair"
                 // Shells: thin out towards the silhouette so the outline breaks into strands.
                 half nvE = saturate(abs(dot(normalize(i.normalWS), V)));
                 half edge = saturate(nvE * 3.0h - 0.15h + (tex.r - 0.5h) * 0.8h);
-                half alphaV = tex.a * borderK * lerp(1.0h, edge, _EdgeFade);
+                half alphaV = max(tex.a * borderK * lerp(1.0h, edge, edgeFade), core);
                 half a = saturate((alphaV - _Cutoff) / max(fwidth(alphaV), 1e-4h) + 0.5h);
                 return half4(col, a);
             }

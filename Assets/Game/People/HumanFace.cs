@@ -37,6 +37,7 @@ namespace NeonGateway
             float R() { h ^= h << 13; h ^= h >> 17; h ^= h << 5; return (h & 0xFFFF) / 65535f; }
             rest[BlinkL] = R() * 9f; rest[BlinkR] = R() * 9f;
             rest[Smile] = R() * 8f; rest[BrowUp] = R() * 10f; rest[Squint] = R() * 8f; rest[Frown] = R() * 6f;
+            rest[Wide] = 28f + R() * 18f;      // the base mesh's lids sit a little low: open them a touch
         }
 
         public HumanFace(SkinnedMeshRenderer[] faces, Transform eyeL, Transform eyeR, ulong seed)

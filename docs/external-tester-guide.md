@@ -35,6 +35,7 @@
 
 ## What testers should know
 
-- This build is the new 3D Neon Getaway and is missing menus, saves, jobs, the phone and sound for now.
-- Their old progress isn't lost. It's still on the phone, and later builds will load it.
+- This is the new 3D Neon Getaway. Menus, saves, jobs, the phone and sound are back, plus rain, car damage, a car dealer, homes, upgrades, trophies, photo mode and game-controller support.
+- Their old progress comes across the first time they open it (the old save itself isn't changed).
+- Photo mode pictures stay inside the game (Phone › Gallery); to share one, take an iOS screenshot of it.
 - To send feedback, take a screenshot in the game and use TestFlight's share sheet. Or email hello@phoronomicstudios.com.

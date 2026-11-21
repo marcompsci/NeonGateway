@@ -80,7 +80,8 @@ namespace NeonCore
         public readonly SkillLevels Skills;
         /// <summary>Auto-aim cone multiplier from Settings.</summary>
         public readonly double AimAssist;
-        public readonly Weather Weather;
+        /// <summary>Wet roads change grip (Unity: set by the weather view as the street soaks and dries).</summary>
+        public Weather Weather;
         /// <summary>Witness calls on their way to Harbor Patrol.</summary>
         public List<CrimeReport> Reports = new List<CrimeReport>();
         /// <summary>What the player did this trip, for skills.</summary>

@@ -24,16 +24,32 @@ namespace NeonCore
         public static string Label(this PaintFinish f) => f.ToString();
     }
 
-    /// <summary>A car in the player's garage (Swift `OwnedVehicle`, plus the Unity paint job).</summary>
+    /// <summary>A car in the player's garage (Swift `OwnedVehicle`: model, design, rims and wear; plus the Unity
+    /// paint job and body damage).</summary>
     public sealed class OwnedVehicle
     {
         public VehicleID Model;
         /// <summary>Index into `PaintShop.Colours`; -1 = the factory colour.</summary>
         public int Colour = -1;
         public PaintFinish Finish = PaintFinish.Gloss;
+        /// <summary>The paint design on it (a `PaintDesign.Id`), if any (imported from the Swift app).</summary>
+        public string Design;
+        /// <summary>Aftermarket wheels (null = the factory rims).</summary>
+        public RimSetup? Rims;
+        /// <summary>How worn each part is (null = brand new). The mechanic reads and fixes this.</summary>
+        public CarWear Wear;
+        /// <summary>Dents, broken lamps and hull damage (null = undamaged). The garage repairs it.</summary>
+        public DamageState Damage;
 
         public OwnedVehicle(VehicleID model) { Model = model; }
-        public OwnedVehicle Clone() => (OwnedVehicle)MemberwiseClone();
+
+        public OwnedVehicle Clone()
+        {
+            var c = (OwnedVehicle)MemberwiseClone();
+            c.Wear = Wear?.Clone();
+            c.Damage = Damage?.Clone();
+            return c;
+        }
     }
 
     /// <summary>The body shop: repaint a car you own, in a colour and a finish, for credits.</summary>

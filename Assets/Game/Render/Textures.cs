@@ -184,5 +184,45 @@ namespace NeonGateway
             var t = new Texture2D(4, 4); var px = new Color[16]; for (int i = 0; i < 16; i++) px[i] = Color.black;
             t.SetPixels(px); t.Apply(); return t;
         }
+
+        static Texture2D softDot;
+        /// <summary>A soft round blob (smoke puffs, lamp glows), white with alpha falling off to the edge.</summary>
+        public static Texture2D SoftDot()
+        {
+            if (softDot != null) return softDot;
+            const int N = 64;
+            softDot = new Texture2D(N, N, TextureFormat.RGBA32, true) { name = "fx.softdot", wrapMode = TextureWrapMode.Clamp, filterMode = FilterMode.Bilinear };
+            var px = new Color32[N * N];
+            for (int y = 0; y < N; y++)
+                for (int x = 0; x < N; x++)
+                {
+                    float dx = (x + 0.5f) / N * 2 - 1, dy = (y + 0.5f) / N * 2 - 1;
+                    float a = Mathf.Clamp01(1f - Mathf.Sqrt(dx * dx + dy * dy));
+                    px[y * N + x] = new Color32(255, 255, 255, (byte)(a * a * (3 - 2 * a) * 255));
+                }
+            softDot.SetPixels32(px);
+            softDot.Apply(true, true);
+            return softDot;
+        }
+
+        static Texture2D streak;
+        /// <summary>A vertical streak: bright in the middle, fading at both ends and the sides (rain, sparks).</summary>
+        public static Texture2D Streak()
+        {
+            if (streak != null) return streak;
+            const int W = 8, H = 64;
+            streak = new Texture2D(W, H, TextureFormat.RGBA32, false) { name = "fx.streak", wrapMode = TextureWrapMode.Clamp, filterMode = FilterMode.Bilinear };
+            var px = new Color32[W * H];
+            for (int y = 0; y < H; y++)
+                for (int x = 0; x < W; x++)
+                {
+                    float u = Mathf.Abs((x + 0.5f) / W * 2 - 1), v = (y + 0.5f) / H;
+                    float a = Mathf.Clamp01(1 - u) * Mathf.Sin(v * Mathf.PI);
+                    px[y * W + x] = new Color32(255, 255, 255, (byte)(a * 255));
+                }
+            streak.SetPixels32(px);
+            streak.Apply(false, true);
+            return streak;
+        }
     }
 }

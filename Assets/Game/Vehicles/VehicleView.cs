@@ -1,4 +1,5 @@
 using System.Collections.Generic;
+using NeonCore;
 using UnityEngine;
 
 namespace NeonGateway
@@ -14,6 +15,8 @@ namespace NeonGateway
         readonly Transform body;
         readonly MeshRenderer bodyRenderer;
         readonly List<(Transform t, VehicleLibrary.RigPoint p)> wheels = new List<(Transform, VehicleLibrary.RigPoint)>();
+        readonly List<(MeshRenderer r, VehicleLibrary.Slot[] slots)> wheelRenderers = new List<(MeshRenderer, VehicleLibrary.Slot[])>();
+        readonly MeshFilter bodyFilter;
         readonly VehicleLibrary.Model model;
         readonly Material paint;
         float spin, roll, pitch, lastSpeed, lastYaw;
@@ -33,7 +36,8 @@ namespace NeonGateway
             Root.transform.SetParent(parent, false);
             body = new GameObject("Body").transform;
             body.SetParent(Root.transform, false);
-            body.gameObject.AddComponent<MeshFilter>().sharedMesh = model.Mesh;
+            bodyFilter = body.gameObject.AddComponent<MeshFilter>();
+            bodyFilter.sharedMesh = model.Mesh;
             bodyRenderer = body.gameObject.AddComponent<MeshRenderer>();
             paint = Mats.Paint(colour);
             bodyRenderer.sharedMaterials = VehicleLibrary.Materials(model.Slots, paint);
@@ -55,6 +59,7 @@ namespace NeonGateway
                 spinner.gameObject.AddComponent<MeshFilter>().sharedMesh = model.Wheels[wi];
                 var r = spinner.gameObject.AddComponent<MeshRenderer>();
                 r.sharedMaterials = VehicleLibrary.Materials(model.WheelSlots[wi], paint);
+                wheelRenderers.Add((r, model.WheelSlots[wi]));
                 wheels.Add((pivot, p));
             }
             // The rig's seat point is the cushion top; a seated driver's hip joint sits lower in the
@@ -163,9 +168,156 @@ namespace NeonGateway
 
         void SetLights(bool on, bool braking)
         {
-            if (on == lights && braking == brake) return;
+            if (ghost != null || on == lights && braking == brake) return;
             lights = on; brake = braking;
-            bodyRenderer.sharedMaterials = VehicleLibrary.Materials(model.Slots, paint, on, braking);
+            RefreshBody();
+        }
+
+        void RefreshBody()
+        {
+            bool head = (broken & (DamageState.Lamp.HeadLeft | DamageState.Lamp.HeadRight)) != 0;
+            bool tail = (broken & (DamageState.Lamp.TailLeft | DamageState.Lamp.TailRight)) != 0;
+            bodyRenderer.sharedMaterials = VehicleLibrary.Materials(model.Slots, paint, lights, brake, head, tail);
+        }
+
+        public bool LightsOn => lights;
+        public bool Braking => brake;
+
+        // MARK: Lamps, wheels and body points (glows, beams, skid marks, smoke)
+
+        public VehicleLibrary.Model Model => model;
+        public DamageState.Lamp BrokenLamps => broken;
+        public Vector3 HeadLeftWorld => body.TransformPoint(model.HeadLeft);
+        public Vector3 HeadRightWorld => body.TransformPoint(model.HeadRight);
+        public Vector3 TailLeftWorld => body.TransformPoint(model.TailLeft);
+        public Vector3 TailRightWorld => body.TransformPoint(model.TailRight);
+        /// <summary>Over the engine (hood smoke) and under the middle (sparks).</summary>
+        public Vector3 HoodWorld => body.TransformPoint(new Vector3(0, model.Bounds.max.y * 0.75f, model.Bounds.center.z + model.Bounds.extents.z * 0.6f));
+        public Vector3 UnderWorld => body.TransformPoint(new Vector3(0, 0.12f, model.Bounds.center.z));
+        public int WheelCount => wheels.Count;
+        public bool WheelIsFront(int i) => wheels[i].p.Front;
+        /// <summary>Where wheel i touches the road (world).</summary>
+        public Vector3 WheelContact(int i) => Root.transform.TransformPoint(wheels[i].p.Position + Vector3.down * wheels[i].p.Radius);
+        public float WheelWidth(int i) => Mathf.Max(0.12f, wheels[i].p.Width);
+
+        // MARK: Damage
+
+        Mesh dented;
+        Vector3[] baseVerts, workVerts;
+        DamageState.Lamp broken;
+        int dentHash;
+
+        /// <summary>Dents in the body near each impact, cracked lamps. Null or clear puts the factory body back.
+        /// Only rebuilt when the damage changed (a fresh hit), never per frame.</summary>
+        public void ShowDamage(DamageState d)
+        {
+            var lamps = d?.Broken ?? DamageState.Lamp.None;
+            if (lamps != broken) { broken = lamps; if (ghost == null) RefreshBody(); }
+            int hash = 17;
+            if (d != null) foreach (var dent in d.Dents) hash = hash * 31 + dent.GetHashCode();
+            if (hash == dentHash) return;
+            dentHash = hash;
+            if (d == null || d.Dents.Count == 0)
+            {
+                bodyFilter.sharedMesh = model.Mesh;
+                return;
+            }
+            if (dented == null)
+            {
+                dented = Object.Instantiate(model.Mesh);
+                dented.name = model.Mesh.name + " (dented)";
+                baseVerts = model.Mesh.vertices;
+                workVerts = new Vector3[baseVerts.Length];
+            }
+            var centre = model.Bounds.center;
+            const float R = 0.7f;
+            for (int i = 0; i < baseVerts.Length; i++)
+            {
+                var v = baseVerts[i];
+                var disp = Vector3.zero;
+                for (int k = 0; k < d.Dents.Count; k++)
+                {
+                    var dent = d.Dents[k];
+                    var p = new Vector3((float)dent.X, (float)dent.Y, (float)dent.Z);
+                    float dist = (v - p).magnitude;
+                    if (dist >= R) continue;
+                    float w = 1f - dist / R;
+                    w *= w;
+                    var inward = centre - p;
+                    inward.y *= 0.3f;
+                    disp += inward.normalized * ((float)dent.Depth * w);
+                }
+                workVerts[i] = v + disp;
+            }
+            dented.SetVertices(workVerts);
+            dented.RecalculateBounds();
+            bodyFilter.sharedMesh = dented;
+        }
+
+        /// <summary>A car-local point on the body (Unity space, metres) in the direction `localDir` from the centre.</summary>
+        public Vector3 SurfacePoint(Vector3 localDir)
+        {
+            var b = model.Bounds;
+            var dir = new Vector3(localDir.x, 0, localDir.z);
+            if (dir.sqrMagnitude < 1e-6f) dir = Vector3.forward;
+            dir.Normalize();
+            // Ellipse through the bumpers and the doors.
+            float t = 1f / Mathf.Sqrt(dir.x * dir.x / (b.extents.x * b.extents.x) + dir.z * dir.z / (b.extents.z * b.extents.z));
+            var p = b.center + dir * t;
+            p.y = b.min.y + b.size.y * 0.42f;
+            return p;
+        }
+
+        // MARK: Rims and the ghost look
+
+        public void SetRims(RimSetup? rims)
+        {
+            var rim = rims is RimSetup r ? VehicleLibrary.RimMaterial(r) : null;
+            foreach (var (wr, slots) in wheelRenderers)
+                wr.sharedMaterials = ghost != null ? Fill(slots.Length, ghost) : VehicleLibrary.Materials(slots, paint, rim: rim);
+        }
+
+        Material ghost;
+
+        /// <summary>Draws the whole car see-through in one colour (Street Challenge ghosts).</summary>
+        public void SetGhost(Material m)
+        {
+            ghost = m;
+            bodyRenderer.sharedMaterials = Fill(model.Slots.Length, m);
+            bodyRenderer.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
+            foreach (var (wr, slots) in wheelRenderers)
+            {
+                wr.sharedMaterials = Fill(slots.Length, m);
+                wr.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
+            }
+        }
+
+        static Material[] Fill(int n, Material m)
+        {
+            var a = new Material[n];
+            for (int i = 0; i < n; i++) a[i] = m;
+            return a;
+        }
+
+        /// <summary>Destroys the view and what it owns (its paint and any dented body copy).</summary>
+        public void Dispose()
+        {
+            void Kill(Object o)
+            {
+                if (o == null) return;
+                if (Application.isPlaying) Object.Destroy(o); else Object.DestroyImmediate(o);
+            }
+            Kill(Root);
+            Kill(dented);
+            Kill(paint);
+            dented = null;
+        }
+
+        /// <summary>Back to a plain street car (the pool hands views out again).</summary>
+        public void ResetLook()
+        {
+            ShowDamage(null);
+            SetRims(null);
         }
 
         /// <summary>Place the car. speed in m/s (signed, forward +), steer -1..1.</summary>

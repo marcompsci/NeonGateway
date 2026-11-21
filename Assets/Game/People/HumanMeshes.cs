@@ -301,13 +301,15 @@ namespace NeonGateway
         // ------------------------------------------------------------ cornea
 
         /// <summary>A spherical cap over the iris, a touch proud of the eyeball (eye space, +z out).</summary>
-        public static Mesh Cornea()
+        public static Mesh Cornea(float irisDegrees = 30.5f)
         {
-            return HumanLibrary.Cached("people/cornea", () =>
+            float deg = Mathf.Clamp(irisDegrees + 0.5f, 15f, 35f);
+            return HumanLibrary.Cached("people/cornea" + deg.ToString("0.0"), () =>
             {
                 var b = new B();
-                const float r = 0.0118f, rc = 0.0079f;
-                float edge = r * Mathf.Sin(31f * Mathf.Deg2Rad), ez = r * Mathf.Cos(31f * Mathf.Deg2Rad);
+                const float r = 0.0118f;
+                float edge = r * Mathf.Sin(deg * Mathf.Deg2Rad), ez = r * Mathf.Cos(deg * Mathf.Deg2Rad);
+                float rc = edge / Mathf.Sin(41f * Mathf.Deg2Rad);
                 float zc = ez - Mathf.Sqrt(rc * rc - edge * edge) + 0.0002f;
                 float maxA = Mathf.Asin(edge / rc) + 0.03f;
                 const int rings = 6, seg = 20;
@@ -350,7 +352,20 @@ namespace NeonGateway
         }
 
         /// <summary>The crown point hair flows away from (head-joint space).</summary>
-        public static readonly Vector3 Crown = new Vector3(0f, 0.205f, -0.03f);
+        public static Vector3 Crown = new Vector3(0f, 0.205f, -0.03f);
+        // Eye level and the front of the face in head-joint space (set per frame by SetHead).
+        static Vector3 eyeRel = new Vector3(0f, 0.086f, 0.076f);
+        static float eyeY = 1.651f;
+
+        /// <summary>Points the hair helpers at a frame's head (anchors relative to its head joint).</summary>
+        public static void SetHead(int frame, Vector3 headJoint)
+        {
+            var a = HumanLibrary.Anchors(frame);
+            Crown = a.Crown - headJoint;
+            eyeRel = a.EyeMid - headJoint;
+            eyeY = a.EyeMid.y;
+            crownWorldZ = a.Crown.z;
+        }
 
         /// <summary>
         /// Strand cards on a hair shell (head-joint space, same origin as the rigid hair mesh):
@@ -390,8 +405,9 @@ namespace NeonGateway
                     var p = d.V[i0] + (d.V[i1] - d.V[i0]) * u + (d.V[i2] - d.V[i0]) * v - origin;
                     var n = (d.N[i0] + (d.N[i1] - d.N[i0]) * u + (d.N[i2] - d.N[i0]) * v).normalized;
                     // Keep the face clear: no cards on the forehead/face side below the hairline.
-                    bool front = p.z > 0.03f && p.y < 0.175f;
-                    if (front && p.y < 0.145f) continue;
+                    // (eye-relative: the old head had its joint 8.6 cm below and 7.6 cm behind the eyes)
+                    bool front = p.z > eyeRel.z - 0.046f && p.y < eyeRel.y + 0.089f;
+                    if (front && p.y < eyeRel.y + 0.059f) continue;
                     if ((p - Crown).magnitude < 0.03f) continue;
                     if (front && Mathf.Abs(p.x) < 0.035f) continue;
                     var dir = p - Crown; dir -= n * Vector3.Dot(dir, n);
@@ -439,7 +455,7 @@ namespace NeonGateway
                             var step = t * (len / segs) + n * (cs == CardStyle.Fuzz ? 0f : 0.0025f);
                             pos += step;
                             // Never hang in front of the face.
-                            if (pos.z > 0.035f && pos.y < 0.15f) pos = new Vector3(pos.x, 0.15f, pos.z);
+                            if (pos.z > eyeRel.z - 0.041f && pos.y < eyeRel.y + 0.064f) pos = new Vector3(pos.x, eyeRel.y + 0.064f, pos.z);
                             if (cs != CardStyle.Fuzz && !front) t = (t + Vector3.down * 0.35f).normalized;
                         }
                     }
@@ -459,15 +475,17 @@ namespace NeonGateway
             switch (s)
             {
                 case HairStyle.Long: case HairStyle.Braids: case HairStyle.Locs:
-                    return p => Smooth01(1.66f, 1.47f, p.y) * (p.z > 0.05f ? 0.5f : 1f);
+                    { float e = eyeY; return p => Smooth01(e + 0.009f, e - 0.18f, p.y); }
                 case HairStyle.Bob:
-                    return p => Smooth01(1.67f, 1.57f, p.y) * 0.55f;
+                    { float e = eyeY; return p => Smooth01(e + 0.02f, e - 0.08f, p.y) * 0.55f; }
                 case HairStyle.Ponytail:
-                    return p => Smooth01(-0.095f, -0.13f, p.z) * Smooth01(1.76f, 1.7f, p.y);
+                    { float e = eyeY, zc = crownWorldZ; return p => Smooth01(e + 0.05f, e - 0.02f, p.y) * Smooth01(zc - 0.05f, zc - 0.085f, p.z); }
                 default:
                     return null;
             }
         }
+
+        static float crownWorldZ = -0.035f;
 
         static float Smooth01(float a, float b, float x) { float t = Mathf.Clamp01((x - a) / (b - a)); return t * t * (3f - 2f * t); }
 
@@ -657,16 +675,13 @@ namespace NeonGateway
         {
             return HumanLibrary.Cached("earrings:" + frame + (hoops ? ":h" : ":s"), () =>
             {
-                var d = HumanLibrary.GetData(HumanLibrary.Heads, "head_f" + frame + "_hi");
+                var anc = HumanLibrary.Anchors(frame);
                 var b = new B();
                 for (int s = 0; s < 2; s++)
                 {
                     float side = s == 0 ? -1f : 1f;
-                    // The lobe: the lowest ear vertex (outer side of the head, level with the cheek).
-                    Vector3 lobe = new Vector3(side * 0.085f, 1.6f, 0f);
-                    float best = 9f;
-                    foreach (var p in d.V)
-                        if (p.x * side > 0.074f && p.z > -0.03f && p.z < 0.025f && p.y > 1.57f && p.y < best) { best = p.y; lobe = p; }
+                    // The lobe: the lowest point of the ear (from the head's anchors).
+                    Vector3 lobe = s == 0 ? anc.LobeL : anc.LobeR;
                     lobe += new Vector3(side * 0.001f, 0.003f, 0f);
                     if (hoops)
                     {

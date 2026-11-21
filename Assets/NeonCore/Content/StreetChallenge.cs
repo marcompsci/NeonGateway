@@ -23,6 +23,11 @@ namespace NeonCore
 
         public double Duration => Frames.Count > 0 ? Frames[Frames.Count - 1].T : 0;
 
+        public Ghost Clone() => new Ghost { Frames = new List<GhostFrame>(Frames), Vehicle = Vehicle };
+
+        /// <summary>Most frames a saved ghost keeps (a 150 s run at 10 Hz is 1,500).</summary>
+        public const int MaxFrames = 1_600;
+
         public bool SameAs(Ghost o)
         {
             if (o == null || Vehicle != o.Vehicle || Frames.Count != o.Frames.Count) return false;
@@ -84,17 +89,24 @@ namespace NeonCore
         public static int Bonus(this Medal m) => m == Medal.Bronze ? 40 : m == Medal.Silver ? 90 : 180;
     }
 
-    /// <summary>This week's Street Challenge on the save: best time, medal (the ghost isn't saved in the Unity build).</summary>
+    /// <summary>This week's Street Challenge on the save: best time, the ghost of that run, medal.</summary>
     public sealed class ChallengeState
     {
         public int Week = -1;
         public double? BestTime;
+        /// <summary>The player's best run this week, replayed as a see-through car.</summary>
+        public Ghost Ghost;
         public Medal? Medal;
         public int Attempts;
         /// <summary>Lifetime golds, for bragging.</summary>
         public int Golds;
 
-        public ChallengeState Clone() => (ChallengeState)MemberwiseClone();
+        public ChallengeState Clone()
+        {
+            var c = (ChallengeState)MemberwiseClone();
+            c.Ghost = Ghost?.Clone();
+            return c;
+        }
     }
 
     /// <summary>The weekly Street Challenge: five checkpoints across Port Aurora in order, a fresh route every
@@ -231,6 +243,16 @@ namespace NeonCore
                 p.Earn(bonus, LedgerCategory.JobPay, $"Street Challenge {medal.Label().ToLowerInvariant()}", now);
             }
             return new Outcome { Medal = medal, NewBest = newBest, Bonus = bonus, GapToRival = time - rivalTime, PreviousBest = previous };
+        }
+
+        /// <summary>Keeps `ghost` as the player's ghost for the week if `time` is this week's best (call after
+        /// `Record`). True when it was kept.</summary>
+        public static bool KeepGhost(Ghost ghost, double time, int week, PlayerProgress p)
+        {
+            if (ghost == null || ghost.Frames.Count < 2 || ghost.Frames.Count > Ghost.MaxFrames) return false;
+            if (p.Challenge.Week != week || !(p.Challenge.BestTime is double best) || time > best + 1e-9) return false;
+            p.Challenge.Ghost = ghost.Clone();
+            return true;
         }
 
         public static void RecordAttempt(int week, PlayerProgress p)

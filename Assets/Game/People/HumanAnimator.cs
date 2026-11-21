@@ -64,8 +64,9 @@ namespace NeonGateway
         readonly float stride;                              // age: shorter, slower steps
         readonly float hunch;
 
-        static readonly Vector3 Heel = new Vector3(0f, -0.085f, -0.05f);
-        static readonly Vector3 Ball = new Vector3(0f, -0.085f, 0.13f);
+        // Heel and ball of the shoe sole relative to the ankle joint (from the skeleton: the
+        // soles are on the ground in the bind pose).
+        readonly Vector3 Heel, Ball;
         static readonly string[] FingerNames = { "thumb", "index", "middle", "ring", "pinky" };
 
         public bool Fleeing => motion == HumanMotion.Flee;
@@ -102,6 +103,10 @@ namespace NeonGateway
                 }
             }
             footX = Mathf.Abs(skel.Bind[thigh[1]].x) + 0.012f;
+            var ank = skel.Bind[foot[1]];
+            var toeJ = skel.Bind[toe[1]];
+            Heel = new Vector3(0f, -ank.y, -0.05f);
+            Ball = new Vector3(0f, -ank.y, Mathf.Max(0.08f, toeJ.z - ank.z));
             loco = new Quaternion[bones.Length];
             special = new Quaternion[bones.Length];
             phase = (seed % 97) / 97f * Mathf.PI * 2f;

@@ -65,12 +65,30 @@ Severity: BLOCKER stops TestFlight/App Store use · HIGH likely rejection or bro
 - Release gate: **PASS 24 · FAIL 0 · NOT RUN 0 · MANUAL 8 → CONDITIONAL**.
 - The first gate run had 2 FAILs that were the gate's own mistakes (it read the UnityFramework target's device family, and flagged the profile Xcode embeds in built apps). The gate now reads the archived app itself and skips `Builds/`.
 
+## 4b. Round 3 additions (20 Nov 2026, cloud pass)
+
+New since the 12 Nov audit: weather, car damage, tyre effects, night lights, city dressing, Street Challenge ghosts, the Swift save import gaps, trophies and records, the dealership, homes, upgrades and the mechanic, photo mode, job cameras, accessibility options, game controllers, adaptive quality. Checked against the same guidelines:
+
+| # | Guideline / requirement | Where | Sev. | Finding | Handling | Done? | Verified by |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| 16 | 5.1.1 / permission strings; 5.1.2 data use | `Meta/PhotoGallery.cs`, Info.plist | HIGH if wrong | Photo mode could have needed the Photos library | Photos are PNGs in `Application.persistentDataPath/Photos` (the app's Documents folder), listed and deleted in the phone's Gallery app, capped at 60. No Photos-library, share-sheet, camera or microphone API; no `NS*UsageDescription` keys | Yes | Gate: FAIL if a Photos/camera/mic key appears in the plist or media/sharing APIs in the source; PASS if the gallery path is the app data folder. Smoke: capture, list, delete |
+| 17 | 3.1.1 in-app purchase | Dealer, Homes, Mechanic, Trophies | HIGH if wrong | New shops | Everything costs in-game credits earned by playing; no StoreKit, no prices in real money, no "buy credits" | Yes | Source scan (no StoreKit/IAP); code review |
+| 18 | 2.1 completeness | new phone apps, photo mode, job cameras | MEDIUM | New screens could dead-end | Every screen closes (X / DONE / tap to skip / B on a controller); job cameras are skippable and end on their own; test drives end on a timer or when you get out; photo mode returns to the pause menu | Yes (cloud) | Smoke test steps (not yet run on the Mac) |
+| 19 | 4.0 design / safe areas | UI | MEDIUM | New layouts at 2556×1179, 2796×1290, 1334×750 | Canvas is 1600×740 matched on height (1316–1604 units wide); the phone grid (4×3), photo panel (680 tall), pause menu (660) and settings fit the safe area of each; symbol glyphs the font may lack (♪ ▲ ≡ ★ ☆ ♦ ● ‹ ›) are now drawn icons or ASCII | Yes (by layout maths) | Manual look on the three screen sizes still to do |
+| 20 | Accessibility (not a guideline gate, but expected) | Settings › Accessibility | LOW | — | Text size 0.85–1.4×, colour-blind-safe marker palette, reduced motion (no shake or speed zoom, fades, cut job cameras; also carried over from the Swift setting when it was explicitly on), high-contrast HUD, captions for important sounds and radio track names | Yes | Smoke toggles each and checks it's applied and saved |
+| 21 | Game controllers | `UI/GamepadInput.cs` | LOW | — | Input System generic Gamepad (MFi, Xbox, PlayStation pads); no permission; touch stays the default and comes back on the next touch | Yes | Smoke checks the touch path with no pad; a real controller needs a device test |
+| 22 | 2.4.x performance / heat | `Render/AdaptiveQuality.cs` | MEDIUM | More effects at night and in rain | Effects are single pooled meshes (one draw call each) and allocation-free per frame; adaptive quality steps render scale, shadow distance and crowd distance down when frames run long; optional performance overlay | Yes (cloud) | Smoke drives adaptive quality both ways with synthetic frame times; device profiling still manual |
+| 23 | 1.1 content / age rating | damage | LOW | Cars now dent, smoke and spark | No fire, no injury detail; age answers unchanged | Docs | Manual in App Store Connect |
+| 24 | 5.2 IP | signs, dealer, shops | LOW | New text: 24 shop/neon sign names, a dealership, homes, mechanic tips | All invented (e.g. Noodle Nova, Tidewater Motor Gallery, Ridgeview Loft); gate brand scan covers game text | Yes | Gate scan; manual look at renders |
+
+What was verified for round 3: the C# compiles against the real Unity 6000.6.3f1 assemblies (cloud) and the NeonCore tests pass (255/255, cloud). **Not yet run:** the Unity check on the Mac (EditMode tests in Unity, renders including the new `rain_night` and `damage` shots, the extended smoke test), the iOS export, the release gate and any device test.
+
 ## 5. Result
 
-**CONDITIONAL.** All automated gates pass and no code blockers remain. Still open before an external TestFlight build:
+**CONDITIONAL** (as of the 12 Nov verification run; round 3 still needs the Mac run in 4b). Still open before an external TestFlight build:
 
 1. **Distribution signing (BLOCKER for upload):** needs Omari's approval to switch from the "Neon Getaway Dev" profile to App Store distribution.
-2. **Missing features (#7):** the main Beta App Review risk. What to Test says so plainly.
+2. **Missing features (#7):** menus, saves, jobs, the phone and sound came back in round 2, and round 3 adds more; What to Test now lists what to try. Re-check against the Swift 0.16 feature list once the Mac run passes.
 3. **App Store Connect:** App Privacy → Data Not Collected; age rating answers; beta agreement; privacy policy URL; Test Information.
 4. **Fresh-install test on an iPhone.**
 

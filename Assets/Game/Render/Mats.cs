@@ -10,7 +10,7 @@ namespace NeonGateway
     public static class Mats
     {
         static readonly Dictionary<string, Material> cache = new Dictionary<string, Material>();
-        static Material baseLit, baseEmissive, baseTransparent, baseMapped, baseUnlit;
+        static Material baseLit, baseEmissive, baseTransparent, baseMapped, baseUnlit, baseFx;
 
         static Material Base(ref Material slot, string name)
         {
@@ -80,6 +80,31 @@ namespace NeonGateway
             if (cache.TryGetValue(key, out var m)) return m;
             m = new Material(Base(ref baseUnlit, "NGUnlit")) { name = key };
             m.SetColor("_BaseColor", color);
+            cache[key] = m;
+            return m;
+        }
+
+        /// <summary>A cached material by key, or null (e.g. to make the city's roads wet).</summary>
+        public static Material Find(string key) => cache.TryGetValue(key, out var m) ? m : null;
+
+        /// <summary>
+        /// Unlit, alpha-blended, vertex-coloured, depth-tested, no depth write: rain, smoke, sparks, skid marks, glows
+        /// and light cones. A clone of the UI/Default material NGBuild.Setup saves (an always-included shader), with its
+        /// GUI depth test switched to LessEqual so it sits in the 3D scene.
+        /// </summary>
+        public static Material Fx(string key, Color color, Texture texture = null, int queueOffset = 0)
+        {
+            if (cache.TryGetValue(key, out var m)) return m;
+            if (baseFx == null)
+            {
+                baseFx = Resources.Load<Material>("Materials/NGUI");
+                if (baseFx == null) baseFx = new Material(Shader.Find("UI/Default"));
+            }
+            m = new Material(baseFx) { name = key };
+            m.SetColor("_Color", color);
+            if (texture != null) m.SetTexture("_MainTex", texture);
+            m.SetInt("unity_GUIZTestMode", (int)UnityEngine.Rendering.CompareFunction.LessEqual);
+            m.renderQueue = 3000 + queueOffset;
             cache[key] = m;
             return m;
         }

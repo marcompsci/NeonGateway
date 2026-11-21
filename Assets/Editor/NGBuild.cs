@@ -385,6 +385,10 @@ namespace NeonGateway.EditorTools
                 if (till == null || till.Value.Profit <= 0) throw new Exception("business paid nothing");
                 Debug.Log($"[NG Smoke] business ok: {till.Value.Revenue} in, {till.Value.Costs} costs, {till.Value.Profit} profit");
 
+                // Round 3: weather, damage and repair, tyres, lights, dealer, homes, upgrades, photo, trophies,
+                // controller-free path, ghosts, adaptive quality, accessibility (Assets/Game/Meta/FeatureSmoke.cs).
+                FeatureSmoke.Run(game, dt, "Logs/shots");
+
                 // Every phone app opens and closes.
                 game.OpenPhone();
                 foreach (PhoneUI.App app in Enum.GetValues(typeof(PhoneUI.App)))
@@ -439,6 +443,9 @@ namespace NeonGateway.EditorTools
                 Application.logMessageReceived -= onLog;
                 SaveBridge.UseMemory = false;
                 Bootstrap.SkipTitle = false;
+                Bootstrap.ScriptJobCameras = false;
+                PhotoGallery.FolderOverride = null;
+                Fader.ReducedMotion = false;
             }
         }
 

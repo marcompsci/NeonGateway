@@ -30,11 +30,14 @@ namespace NeonCore
                     ["bestScore"] = kv.Value.BestScore, ["bestTime"] = kv.Value.BestTime, ["timesCompleted"] = kv.Value.TimesCompleted,
                 };
             var garage = new List<object>();
-            foreach (var v in p.Garage)
-                garage.Add(new Dictionary<string, object> { ["model"] = VehicleRaw(v.Model), ["colour"] = v.Colour, ["finish"] = v.Finish.ToString().ToLowerInvariant() });
+            foreach (var v in p.Garage) garage.Add(EncodeCar(v));
             var entries = new List<object>();
             foreach (var e in p.Books.Entries)
-                entries.Add(new Dictionary<string, object> { ["id"] = e.Id, ["time"] = e.Time, ["amount"] = e.Amount, ["category"] = e.Category.RawValue(), ["note"] = e.Note });
+            {
+                var entry = new Dictionary<string, object> { ["id"] = e.Id, ["time"] = e.Time, ["amount"] = e.Amount, ["category"] = e.Category.RawValue(), ["note"] = e.Note };
+                if (e.Date != null) entry["date"] = e.Date;
+                entries.Add(entry);
+            }
             var totals = new Dictionary<string, object>();
             foreach (var kv in p.Books.Totals) totals[kv.Key] = kv.Value;
             var props = new List<object>();
@@ -65,7 +68,15 @@ namespace NeonCore
                 {
                     ["week"] = p.Challenge.Week, ["bestTime"] = p.Challenge.BestTime, ["medal"] = p.Challenge.Medal?.RawValue(),
                     ["attempts"] = p.Challenge.Attempts, ["golds"] = p.Challenge.Golds,
+                    ["ghost"] = p.Challenge.Ghost == null ? null : EncodeGhost(p.Challenge.Ghost),
                 },
+                ["career"] = EncodeCareer(p.Career),
+                ["claimedAchievements"] = new List<string>(p.ClaimedAchievements),
+                ["notifiedAchievements"] = new List<string>(p.NotifiedAchievements),
+                ["bank"] = new Dictionary<string, object> { ["balance"] = p.Bank.Balance, ["lastInterestDay"] = p.Bank.LastInterestDay, ["interestEarned"] = p.Bank.InterestEarned },
+                ["homes"] = new List<string>(p.Homes),
+                ["designs"] = p.Designs.ConvertAll(EncodeDesign),
+                ["designSerial"] = p.DesignSerial,
                 ["playtime"] = p.PlaytimeSeconds,
                 ["tutorialStep"] = p.TutorialStep,
                 ["tutorialDone"] = p.TutorialDone,
@@ -107,6 +118,8 @@ namespace NeonCore
                 var f = g.Str("finish");
                 v.Finish = f == "metallic" ? PaintFinish.Metallic : f == "matte" ? PaintFinish.Matte : PaintFinish.Gloss;
                 if (v.Colour >= PaintShop.Colours.Count) v.Colour = -1;
+                DecodeCarExtras(g, v);
+                v.Damage = DecodeDamage(g.Obj("damage"));
                 garage.Add(v);
             }
             if (garage.Count > 0) p.Garage = garage;
@@ -126,6 +139,12 @@ namespace NeonCore
             DecodeSkills(d.Obj("skills"), p);
             DecodeChallenge(d.Obj("challenge"), p);
             if (d.Obj("settings") is Dictionary<string, object> s) p.Settings = DecodeSettingsObject(s);
+            DecodeShared(d, p);
+            p.NotifiedAchievements = Strings(d.Arr("notifiedAchievements"));
+            foreach (var raw in Strings(d.Arr("homes")))
+                if (Homes.FromRaw(raw) is HomeID h && h != HomeID.SafehouseRow && !p.Homes.Contains(raw)) p.Homes.Add(raw);
+            // A save from before trophies were announced: don't toast everything at once.
+            if (d.Arr("notifiedAchievements") == null) Achievements.MarkAllAnnounced(p);
             return p;
         }
 
@@ -136,10 +155,12 @@ namespace NeonCore
 
         /// <summary>
         /// Converts the Swift app's "neon.progress.v1" JSON (schema 1...4) into a Unity save: cash, reputation,
-        /// jobs, streaks, upgrades, mission bests, the garage, the ledger, the character, businesses (their tills
-        /// restart empty: the Swift ones ran on the wall clock), skills and the challenge record. Weapons, designs,
-        /// the league, the bank and online state don't exist in the Unity build and are left out. Null if the blob
-        /// is missing, damaged or newer than the Swift schema this knows (4).
+        /// jobs, streaks, upgrades, mission bests, the garage (with each car's design id, rims and wear), the ledger
+        /// (entries keep their calendar date), the character, businesses (their tills restart empty: the Swift ones ran
+        /// on the wall clock), skills, the bank, career totals, claimed trophies, paint designs and the challenge record
+        /// with its ghost. Weapons, the league, daily streaks, design listings and online state don't exist in the Unity
+        /// build and are left out. Every field is optional. Null if the blob is missing, damaged or newer than the
+        /// Swift schema this knows (4).
         /// </summary>
         public static PlayerProgress ImportSwift(string json)
         {
@@ -161,7 +182,11 @@ namespace NeonCore
             var garage = new List<OwnedVehicle>();
             foreach (var item in d.Arr("garage") ?? new List<object>())
                 if (item is Dictionary<string, object> g && VehicleFromRaw(g.Str("model")) is VehicleID model && model != VehicleID.HarborPatrol && model != VehicleID.Hauler)
-                    garage.Add(new OwnedVehicle(model));
+                {
+                    var car = new OwnedVehicle(model);
+                    DecodeCarExtras(g, car);
+                    garage.Add(car);
+                }
             if (garage.Count > 0) p.Garage = garage;
             if (p.SelectedVehicle < 0 || p.SelectedVehicle >= p.Garage.Count) p.SelectedVehicle = 0;
             p.Books = DecodeBooks(d.Obj("books"), unity: false);
@@ -178,8 +203,10 @@ namespace NeonCore
             }
             DecodeSkills(d.Obj("skills"), p);
             DecodeChallenge(d.Obj("challenge"), p);
+            DecodeShared(d, p);
             // A Swift player who made a character already knows the controls.
             if (p.Profile != null) { p.TutorialDone = true; p.TutorialStep = Tutorial.StepCount; }
+            Achievements.MarkAllAnnounced(p);
             return p;
         }
 
@@ -232,6 +259,8 @@ namespace NeonCore
                 FrameRate = d.Int("frameRate", 60) <= 30 ? 30 : 60,
             };
             if (!d.Bool("soundOn", true)) s.MasterVolume = 0;
+            // Swift `reduceMotionOverride` (null = follow iOS): only an explicit true carries over.
+            if (d.Get("reduceMotionOverride") is bool reduce && reduce) s.ReducedMotion = true;
             if (s.FrameRate == 30) s.Graphics = GraphicsQuality.Performance;
             return s.Normalized();
         }
@@ -252,6 +281,9 @@ namespace NeonCore
             ["haptics"] = s.Haptics, ["cameraSensitivity"] = (double)s.CameraSensitivity, ["invertLook"] = s.InvertLook,
             ["graphics"] = s.Graphics == GraphicsQuality.Performance ? "performance" : "quality", ["frameRate"] = s.FrameRate,
             ["useMph"] = s.UseMph, ["leftHanded"] = s.LeftHanded, ["radioOn"] = s.RadioOn, ["radioStation"] = s.RadioStation,
+            ["clearWeatherOnly"] = s.ClearWeatherOnly, ["textScale"] = (double)s.TextScale, ["colourBlindMarkers"] = s.ColourBlindMarkers,
+            ["reducedMotion"] = s.ReducedMotion, ["highContrastHud"] = s.HighContrastHud, ["subtitles"] = s.Subtitles,
+            ["adaptiveQuality"] = s.AdaptiveQuality, ["perfOverlay"] = s.PerfOverlay,
         };
 
         static GameSettings DecodeSettingsObject(Dictionary<string, object> d)
@@ -271,6 +303,14 @@ namespace NeonCore
                 LeftHanded = d.Bool("leftHanded", def.LeftHanded),
                 RadioOn = d.Bool("radioOn", def.RadioOn),
                 RadioStation = d.Int("radioStation", def.RadioStation),
+                ClearWeatherOnly = d.Bool("clearWeatherOnly", def.ClearWeatherOnly),
+                TextScale = (float)d.Double("textScale", def.TextScale),
+                ColourBlindMarkers = d.Bool("colourBlindMarkers", def.ColourBlindMarkers),
+                ReducedMotion = d.Bool("reducedMotion", def.ReducedMotion),
+                HighContrastHud = d.Bool("highContrastHud", def.HighContrastHud),
+                Subtitles = d.Bool("subtitles", def.Subtitles),
+                AdaptiveQuality = d.Bool("adaptiveQuality", def.AdaptiveQuality),
+                PerfOverlay = d.Bool("perfOverlay", def.PerfOverlay),
             }.Normalized();
         }
 
@@ -320,6 +360,7 @@ namespace NeonCore
                 books.Entries.Add(new LedgerEntry
                 {
                     Id = e.Int("id"), Time = unity ? e.Double("time") : 0, Amount = e.Int("amount"), Category = cat, Note = e.Str("note", ""),
+                    Date = e.Str("date"),
                 });
             }
             if (d.Obj("totals") is Dictionary<string, object> totals)
@@ -343,8 +384,166 @@ namespace NeonCore
             p.Challenge = new ChallengeState
             {
                 Week = c.Int("week", -1), BestTime = c.OptDouble("bestTime"), Medal = MedalExtensions.FromRaw(c.Str("medal")),
-                Attempts = c.Int("attempts"), Golds = c.Int("golds"),
+                Attempts = c.Int("attempts"), Golds = c.Int("golds"), Ghost = DecodeGhost(c.Obj("ghost")),
             };
+        }
+
+        // MARK: Round 3 pieces (shared by the Unity save and the Swift import)
+
+        /// <summary>Bank, career, claimed trophies, designs: the same JSON shape in both saves (Swift fields are a subset).</summary>
+        static void DecodeShared(Dictionary<string, object> d, PlayerProgress p)
+        {
+            if (d.Obj("bank") is Dictionary<string, object> b)
+                p.Bank = new BankAccount { Balance = Math.Max(0, b.Int("balance")), LastInterestDay = b.Int("lastInterestDay", -1), InterestEarned = Math.Max(0, b.Int("interestEarned")) };
+            if (d.Obj("career") is Dictionary<string, object> c)
+                p.Career = new CareerStats
+                {
+                    Driven = Math.Max(0, c.Double("driven")), Run = Math.Max(0, c.Double("run")), HitsLanded = Math.Max(0, c.Int("hitsLanded")),
+                    Tickets = Math.Max(0, c.Int("tickets")), Photos = Math.Max(0, c.Int("photos")),
+                    TopSpeed = Math.Max(0, c.Double("topSpeed")), LongestDrift = Math.Max(0, c.Double("longestDrift")),
+                    Wrecks = Math.Max(0, c.Int("wrecks")), Repairs = Math.Max(0, c.Int("repairs")),
+                    CarsBought = Math.Max(0, c.Int("carsBought")), UpgradesBought = Math.Max(0, c.Int("upgradesBought")),
+                };
+            foreach (var id in Strings(d.Arr("claimedAchievements"))) if (!p.ClaimedAchievements.Contains(id)) p.ClaimedAchievements.Add(id);
+            foreach (var item in d.Arr("designs") ?? new List<object>())
+                if (item is Dictionary<string, object> g && DecodeDesign(g) is PaintDesign design && !p.Designs.Exists(x => x.Id == design.Id)) p.Designs.Add(design);
+            p.DesignSerial = Math.Max(0, d.Int("designSerial"));
+        }
+
+        static List<string> Strings(List<object> list)
+        {
+            var outList = new List<string>();
+            if (list == null) return outList;
+            foreach (var o in list) if (o is string str && str.Length > 0 && str.Length < 64) outList.Add(str);
+            return outList;
+        }
+
+        static Dictionary<string, object> EncodeCareer(CareerStats c) => new Dictionary<string, object>
+        {
+            ["driven"] = c.Driven, ["run"] = c.Run, ["hitsLanded"] = c.HitsLanded, ["tickets"] = c.Tickets, ["photos"] = c.Photos,
+            ["topSpeed"] = c.TopSpeed, ["longestDrift"] = c.LongestDrift, ["wrecks"] = c.Wrecks, ["repairs"] = c.Repairs,
+            ["carsBought"] = c.CarsBought, ["upgradesBought"] = c.UpgradesBought,
+        };
+
+        static Dictionary<string, object> EncodeCar(OwnedVehicle v)
+        {
+            var g = new Dictionary<string, object> { ["model"] = VehicleRaw(v.Model), ["colour"] = v.Colour, ["finish"] = v.Finish.ToString().ToLowerInvariant() };
+            if (v.Design != null) g["design"] = v.Design;
+            if (v.Rims is RimSetup r) g["rims"] = new Dictionary<string, object> { ["style"] = RimRaw(r.Style), ["color"] = r.Color };
+            if (v.Wear != null && v.Wear.Parts.Count > 0)
+            {
+                var w = new Dictionary<string, object>();
+                foreach (var kv in v.Wear.Parts) w[kv.Key] = kv.Value;
+                g["wear"] = w;
+            }
+            if (v.Damage != null && !v.Damage.IsClear)
+            {
+                var dents = new List<object>();
+                foreach (var dent in v.Damage.Dents) dents.Add(new[] { Round(dent.X), Round(dent.Y), Round(dent.Z), Round(dent.Depth) });
+                g["damage"] = new Dictionary<string, object> { ["hull"] = v.Damage.Hull, ["broken"] = (int)v.Damage.Broken, ["dents"] = dents };
+            }
+            return g;
+        }
+
+        static double Round(double v) => Math.Round(v, 3, MidpointRounding.AwayFromZero);
+
+        /// <summary>Design id, rims and wear (Swift `OwnedVehicle` fields; unknown or bad values are dropped).</summary>
+        static void DecodeCarExtras(Dictionary<string, object> g, OwnedVehicle v)
+        {
+            var design = g.Str("design");
+            v.Design = string.IsNullOrEmpty(design) || design.Length > 64 ? null : design;
+            if (g.Obj("rims") is Dictionary<string, object> r && RimFromRaw(r.Str("style")) is RimStyle style)
+            {
+                int colour = r.Int("color");
+                v.Rims = new RimSetup(style, colour >= 0 && colour < RimColors.Names.Length ? colour : 0);
+            }
+            if (g.Obj("wear") is Dictionary<string, object> w)
+            {
+                var wear = new CarWear();
+                foreach (var kv in w)
+                    if (kv.Value is double n && !double.IsNaN(n) && n > 0) wear.Parts[kv.Key] = Math.Min(1, n);
+                v.Wear = wear.Parts.Count > 0 ? wear : null;
+            }
+        }
+
+        static DamageState DecodeDamage(Dictionary<string, object> d)
+        {
+            if (d == null) return null;
+            var s = new DamageState { Hull = Math.Max(0, Math.Min(99, d.Int("hull"))), Broken = (DamageState.Lamp)(d.Int("broken") & 15) };
+            foreach (var item in d.Arr("dents") ?? new List<object>())
+            {
+                if (!(item is List<object> a) || a.Count < 4 || !(a[0] is double x) || !(a[1] is double y) || !(a[2] is double z) || !(a[3] is double depth)) continue;
+                if (s.Dents.Count >= DamageState.MaxDents) break;
+                s.Dents.Add(new Dent(x, y, z, Math.Min(DamageState.MaxDepth * 1.6, Math.Max(0, depth))));
+            }
+            return s.IsClear ? null : s;
+        }
+
+        static object EncodeDesign(PaintDesign g)
+        {
+            var cells = new int[g.Cells.Length];
+            for (int i = 0; i < cells.Length; i++) cells[i] = g.Cells[i];
+            return new Dictionary<string, object> { ["id"] = g.Id, ["name"] = g.Name, ["creator"] = g.Creator, ["cells"] = cells, ["price"] = g.Price };
+        }
+
+        static PaintDesign DecodeDesign(Dictionary<string, object> g)
+        {
+            var id = g.Str("id");
+            var cells = g.Arr("cells");
+            if (string.IsNullOrEmpty(id) || cells == null || cells.Count != PaintDesign.Width * PaintDesign.Height) return null;
+            var bytes = new byte[cells.Count];
+            for (int i = 0; i < cells.Count; i++)
+            {
+                if (!(cells[i] is double n) || n < 0 || n > PaintDesign.ColorCount) return null;
+                bytes[i] = (byte)n;
+            }
+            var design = new PaintDesign(id, g.Str("name", "Design"), g.Str("creator", ""), bytes, Math.Max(0, g.Int("price")));
+            return design.IsValid ? design : null;
+        }
+
+        /// <summary>Flat [t, x, y, heading, ...] in the Unity save (compact); Swift objects on import.</summary>
+        static Dictionary<string, object> EncodeGhost(Ghost g)
+        {
+            var flat = new double[g.Frames.Count * 4];
+            for (int i = 0; i < g.Frames.Count; i++)
+            {
+                var f = g.Frames[i];
+                flat[i * 4] = Math.Round(f.T, 3); flat[i * 4 + 1] = Math.Round(f.X, 2); flat[i * 4 + 2] = Math.Round(f.Y, 2); flat[i * 4 + 3] = Math.Round(f.Heading, 4);
+            }
+            return new Dictionary<string, object> { ["vehicle"] = VehicleRaw(g.Vehicle), ["flat"] = flat };
+        }
+
+        static Ghost DecodeGhost(Dictionary<string, object> d)
+        {
+            if (d == null) return null;
+            var g = new Ghost { Vehicle = VehicleFromRaw(d.Str("vehicle")) ?? VehicleID.Vesper };
+            if (d.Arr("flat") is List<object> flat)
+            {
+                for (int i = 0; i + 3 < flat.Count && g.Frames.Count < Ghost.MaxFrames; i += 4)
+                    if (flat[i] is double t && flat[i + 1] is double x && flat[i + 2] is double y && flat[i + 3] is double h)
+                        g.Frames.Add(new GhostFrame(t, x, y, h));
+            }
+            else
+            {
+                foreach (var item in d.Arr("frames") ?? new List<object>())
+                {
+                    if (g.Frames.Count >= Ghost.MaxFrames) break;
+                    if (item is Dictionary<string, object> f) g.Frames.Add(new GhostFrame(f.Double("t"), f.Double("x"), f.Double("y"), f.Double("heading")));
+                }
+            }
+            return g.Frames.Count > 0 ? g : null;
+        }
+
+        public static string RimRaw(RimStyle s)
+        {
+            var n = s.ToString();
+            return char.ToLowerInvariant(n[0]) + n.Substring(1);
+        }
+
+        public static RimStyle? RimFromRaw(string raw)
+        {
+            foreach (RimStyle s in Enum.GetValues(typeof(RimStyle))) if (RimRaw(s) == raw) return s;
+            return null;
         }
 
         /// <summary>Swift `VehicleID` raw values are the case names in camelCase ("vesper", "razorNoir").</summary>

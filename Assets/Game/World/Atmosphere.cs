@@ -23,6 +23,32 @@ namespace NeonGateway
         readonly List<(Material mat, Color day, Color night)> glow;
         readonly List<Light> lampLights = new List<Light>();
         public float Night { get; private set; }
+        /// <summary>Rain clouds, 0 (clear) … 1 (heavy overcast): a dimmer, flatter, greyer day; the night look stays.</summary>
+        public float Overcast { get; set; }
+        /// <summary>Photo-mode grade preset (0 = the normal look).</summary>
+        public int Grade { get; private set; }
+        public static readonly string[] GradeNames = { "Normal", "Noir", "Golden", "Cool neon", "Vivid", "Faded" };
+        float gradeSat, gradeContrast, gradeTemp, gradeExposure;
+
+        /// <summary>Photo mode filters, applied on top of the time-of-day grade.</summary>
+        public void SetGrade(int preset)
+        {
+            Grade = Mathf.Clamp(preset, 0, GradeNames.Length - 1);
+            switch (Grade)
+            {
+                case 1: gradeSat = -100f; gradeContrast = 22f; gradeTemp = 0f; gradeExposure = 0.05f; break;
+                case 2: gradeSat = 8f; gradeContrast = 6f; gradeTemp = 28f; gradeExposure = 0.1f; break;
+                case 3: gradeSat = 18f; gradeContrast = 10f; gradeTemp = -30f; gradeExposure = 0f; break;
+                case 4: gradeSat = 35f; gradeContrast = 18f; gradeTemp = 0f; gradeExposure = 0.05f; break;
+                case 5: gradeSat = -35f; gradeContrast = -18f; gradeTemp = 6f; gradeExposure = 0.15f; break;
+                default: gradeSat = gradeContrast = gradeTemp = gradeExposure = 0f; break;
+            }
+            if (grade != null)
+            {
+                grade.saturation.value = -6f + gradeSat;
+                grade.contrast.value = 14f + gradeContrast;
+            }
+        }
 
         public Atmosphere(Transform parent, List<(Material, Color, Color)> nightGlow, List<Vector3> lamps)
         {
@@ -109,6 +135,8 @@ namespace NeonGateway
         }
 
         readonly List<Vector3> lamps;
+        readonly int[] nearest = new int[6];
+        readonly float[] nearestD = new float[6];
 
         /// <summary>Street lamp head positions (for previews that want a figure under a lamp).</summary>
         public IReadOnlyList<Vector3> Lamps => lamps;
@@ -129,8 +157,9 @@ namespace NeonGateway
             var noon = new Color(1f, 0.96f, 0.9f);
             var dusk = new Color(1f, 0.6f, 0.35f);
             var moon = new Color(0.45f, 0.55f, 0.8f);
-            Sun.color = up ? Color.Lerp(noon, dusk, golden) : moon;
-            Sun.intensity = up ? Mathf.Lerp(1.6f, 0.7f, golden) : 0.18f;
+            Sun.color = up ? Color.Lerp(Color.Lerp(noon, dusk, golden), new Color(0.78f, 0.8f, 0.84f), Overcast * 0.7f) : moon;
+            Sun.intensity = (up ? Mathf.Lerp(1.6f, 0.7f, golden) : 0.18f) * (1f - 0.55f * Overcast * (1f - Night));
+            Sun.shadowStrength = Mathf.Lerp(0.85f, 0.35f, Overcast * (1f - Night));
 
             // Trilight ambient (what people's SH lighting comes from): a brighter, bluer sky above,
             // a neutral horizon and a darker warm bounce from the street, so faces and bodies get
@@ -142,18 +171,28 @@ namespace NeonGateway
             // People shaders: a faint rim from the city glow at night (cool) and the low sun at dusk (warm).
             Shader.SetGlobalColor(RimId, Color.Lerp(new Color(0.06f, 0.05f, 0.04f), new Color(0.35f, 0.18f, 0.08f), golden * (1f - Night)) + new Color(0.12f, 0.16f, 0.3f) * Night);
             RenderSettings.fogColor = Color.Lerp(Color.Lerp(new Color(0.68f, 0.74f, 0.82f), new Color(0.85f, 0.6f, 0.5f), golden), new Color(0.04f, 0.05f, 0.1f), Night);
+            if (Overcast > 0.001f)
+            {
+                // Rain clouds: a flatter, greyer sky light by day; at night only a little haze, so the neon still pops.
+                float o = Overcast * (1f - 0.75f * Night);
+                var grey = new Color(0.42f, 0.45f, 0.5f) * (1f - 0.85f * Night);
+                RenderSettings.ambientSkyColor = Color.Lerp(RenderSettings.ambientSkyColor, grey, o * 0.6f);
+                RenderSettings.fogColor = Color.Lerp(RenderSettings.fogColor, grey * 1.2f, o * 0.7f);
+            }
+            RenderSettings.fogStartDistance = Mathf.Lerp(120f, 45f, Overcast);
+            RenderSettings.fogEndDistance = Mathf.Lerp(520f, 300f, Overcast);
             if (sky != null)
             {
                 sky.SetFloat("_SunSize", 0.035f);
                 sky.SetFloat("_AtmosphereThickness", Mathf.Lerp(0.9f, 1.5f, golden));
-                sky.SetFloat("_Exposure", Mathf.Lerp(1.25f, 0.08f, Night));
-                sky.SetColor("_SkyTint", Color.Lerp(new Color(0.5f, 0.55f, 0.65f), new Color(0.2f, 0.15f, 0.35f), Night));
+                sky.SetFloat("_Exposure", Mathf.Lerp(1.25f, 0.08f, Night) * (1f - 0.45f * Overcast));
+                sky.SetColor("_SkyTint", Color.Lerp(Color.Lerp(new Color(0.5f, 0.55f, 0.65f), new Color(0.45f, 0.47f, 0.5f), Overcast), new Color(0.2f, 0.15f, 0.35f), Night));
                 sky.SetColor("_GroundColor", Color.Lerp(new Color(0.4f, 0.4f, 0.42f), new Color(0.03f, 0.03f, 0.06f), Night));
             }
             foreach (var (mat, d, n) in glow) mat.SetColor("_EmissionColor", Color.Lerp(d, n, Night));
             if (bloom != null) bloom.intensity.value = Mathf.Lerp(0.35f, 1.15f, Night);
-            if (grade != null) grade.postExposure.value = Mathf.Lerp(0.2f, 0.5f, Night);
-            if (balance != null) balance.temperature.value = Mathf.Lerp(Mathf.Lerp(0f, 10f, golden), -10f, Night);
+            if (grade != null) grade.postExposure.value = Mathf.Lerp(0.2f, 0.5f, Night) + gradeExposure;
+            if (balance != null) balance.temperature.value = Mathf.Lerp(Mathf.Lerp(0f, 10f, golden), -10f, Night) - 6f * Overcast * (1f - Night) + gradeTemp;
             if (grain != null) grain.intensity.value = Mathf.Lerp(0.12f, 0.22f, Night);
         }
 
@@ -162,12 +201,22 @@ namespace NeonGateway
         {
             bool on = Night > 0.5f;
             if (!on) { foreach (var l in lampLights) l.enabled = false; return; }
-            lamps.Sort((a, b) => (a - focus).sqrMagnitude.CompareTo((b - focus).sqrMagnitude));
-            for (int i = 0; i < lampLights.Count; i++)
+            // The nearest few, picked without sorting (no closure, no allocation).
+            int n = lampLights.Count;
+            for (int i = 0; i < n; i++) { nearest[i] = -1; nearestD[i] = float.MaxValue; }
+            for (int j = 0; j < lamps.Count; j++)
+            {
+                float dd = (lamps[j] - focus).sqrMagnitude;
+                if (dd >= nearestD[n - 1]) continue;
+                int k = n - 1;
+                while (k > 0 && nearestD[k - 1] > dd) { nearestD[k] = nearestD[k - 1]; nearest[k] = nearest[k - 1]; k--; }
+                nearestD[k] = dd; nearest[k] = j;
+            }
+            for (int i = 0; i < n; i++)
             {
                 var l = lampLights[i];
-                l.enabled = i < lamps.Count;
-                if (l.enabled) { l.transform.position = lamps[i]; l.intensity = 55f * Night; }
+                l.enabled = nearest[i] >= 0;
+                if (l.enabled) { l.transform.position = lamps[nearest[i]]; l.intensity = 55f * Night; }
             }
         }
     }

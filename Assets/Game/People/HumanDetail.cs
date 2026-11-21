@@ -201,6 +201,25 @@ namespace NeonGateway
             f.MouthW = Mathf.Max(8f, (mMax - mMin) * 0.5f);
             f.EyeW = Mathf.Max(6f, (eMax0 - eMin0) * 0.5f);
             f.PxPerM = Mathf.Max(100f, Mathf.Abs(f.Eye[1].x - f.Eye[0].x) / 0.063f);
+            // Heads from Tools/people carry their landmarks (the masks' eye area is not on the
+            // face layout there): use them.
+            var an = HumanLibrary.Anchors(frame);
+            if (an.HasUV)
+            {
+                Vector2 Px(Vector2 uv) => new Vector2(uv.x * W - 0.5f, uv.y * H - 0.5f);
+                for (int s = 0; s < 2; s++)
+                {
+                    f.Eye[s] = Px(an.EyeUV[s]);
+                    f.BrowIn[s] = Px(an.BrowInUV[s]);
+                    f.BrowOut[s] = Px(an.BrowOutUV[s]);
+                    f.Brow[s] = (f.BrowIn[s] + f.BrowOut[s]) * 0.5f;
+                }
+                f.Mouth = Px(an.MouthUV);
+                f.Nose = Px(an.NoseUV);
+                f.PxPerM = Mathf.Max(100f, Mathf.Abs(f.Eye[1].x - f.Eye[0].x) / Mathf.Max(0.03f, an.EyeDistance));
+                f.MouthW = Mathf.Max(4f, Mathf.Abs(Px(an.MouthCornerUV).x - f.Mouth.x));
+                f.EyeW = 0.015f * f.PxPerM;
+            }
             // Hairline: scanning down the centre column, the first row where the scalp paint ends.
             f.Hairline = f.Brow[0].y + 0.05f * f.PxPerM;
             int cxm = W / 2;
@@ -461,7 +480,7 @@ namespace NeonGateway
                     v += (n1 - 0.5f) * 0.05f;
                     hf[i] = v;
                 }
-            return NormalTex(hf, w, h, hi ? 2.2f : 1.4f, false);
+            return NormalTex(hf, w, h, hi ? 1.5f : 1.0f, false);
         });
 
         /// <summary>Stitch lines along hems and seams for the cloth albedo (same edges as the normal map).</summary>

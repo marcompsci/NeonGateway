@@ -42,6 +42,16 @@ namespace NeonGateway
         int hitsAtStart, week;
         double driftAtStart, rivalTime;
         City city;
+        GhostRecorder recorder;
+
+        /// <summary>Street Challenge: Nova's run for this week's route (shown as a ghost car), and the player's best
+        /// ghost for the week if there is one.</summary>
+        public Ghost RivalGhost { get; private set; }
+        public Ghost BestGhost { get; private set; }
+        /// <summary>The run being recorded right now (Street Challenge only).</summary>
+        public Ghost Recording => recorder?.Ghost;
+        /// <summary>The last finished challenge run replaced the saved ghost.</summary>
+        public bool GhostSaved { get; private set; }
 
         public MissionDirector(GameSession session) { this.session = session; }
 
@@ -73,10 +83,17 @@ namespace NeonGateway
             hitsAtStart = c.Hits;
             driftAtStart = TotalDrift(c);
             rivalTime = 0;
+            RivalGhost = BestGhost = null;
+            recorder = null;
+            GhostSaved = false;
             if (def.Id == MissionID.StreetChallenge)
             {
                 week = StreetChallenge.Week(DateTime.UtcNow);
-                rivalTime = StreetChallenge.Rival(def, c.District).Duration;
+                RivalGhost = StreetChallenge.Rival(def, c.District);
+                rivalTime = RivalGhost.Duration;
+                var state = StreetChallenge.State(week, session.Progress);
+                BestGhost = state.Ghost;
+                recorder = new GhostRecorder(c.CurrentVehicle?.Model ?? session.Progress.SelectedModel);
             }
             LastReport = null;
             Notice?.Invoke(def.Title.ToUpperInvariant());
@@ -97,6 +114,7 @@ namespace NeonGateway
             events.Clear();
             int stars = city.Pursuit.Heat.Stars;
             int objBefore = Run.ObjectiveIndex;
+            recorder?.Record(Run.Elapsed, city.PlayerPosition, city.Player.Heading);
             MissionRunner.Advance(Run, Def, city.District, city.PlayerPosition, stars, dt, events);
             for (int i = 0; i < events.Count; i++)
             {
@@ -152,8 +170,17 @@ namespace NeonGateway
             report.Update = ProgressionRules.Apply(result, Def, p, session.Now);
             if (Def.Id == MissionID.StreetChallenge)
             {
-                if (result.Outcome == MissionOutcome.Success) report.Challenge = StreetChallenge.Record(Run.Elapsed, rivalTime, week, p, session.Now);
+                if (result.Outcome == MissionOutcome.Success)
+                {
+                    report.Challenge = StreetChallenge.Record(Run.Elapsed, rivalTime, week, p, session.Now);
+                    if (recorder != null)
+                    {
+                        recorder.Finish(Run.Elapsed, city.PlayerPosition, city.Player.Heading);
+                        GhostSaved = StreetChallenge.KeepGhost(recorder.Ghost, Run.Elapsed, week, p);
+                    }
+                }
                 else StreetChallenge.RecordAttempt(week, p);
+                recorder = null;
             }
             if (result.Outcome != MissionOutcome.Quit) p.JobBoardSeed++;
             report.CreditsAfter = p.Credits;
@@ -175,6 +202,9 @@ namespace NeonGateway
             if (Active) MissionRunner.ActiveZones(Run, Def, active);
             return active;
         }
+
+        /// <summary>Seconds into the job now (ghosts are posed at this time).</summary>
+        public double ElapsedNow => Active ? Run.Elapsed : 0;
 
         public string ObjectiveLine => Active && Run.ObjectiveIndex < Def.ObjectiveLines.Count ? Def.ObjectiveLines[Run.ObjectiveIndex] : "";
         public double? TimeLeft => Active ? MissionRunner.TimeRemaining(Run, Def) : null;

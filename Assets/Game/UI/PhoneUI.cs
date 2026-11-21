@@ -9,11 +9,13 @@ namespace NeonGateway
     /// <summary>
     /// The in-game phone: slides up over the street (which waits while it's open). Apps: Map (the whole
     /// district, north up), Jobs (street work, the story jobs, the weekly Street Challenge), Garage (pick your
-    /// car, the body shop), Business (your books and the businesses you can own), Radio and Settings.
+    /// car, the body shop), Business (your books, savings and the businesses you can own), Radio, Dealer (buy and
+    /// test-drive cars), Homes (places in other neighbourhoods), Mechanic (upgrades, repairs, rims, Dex), Trophies
+    /// (trophies and records), Gallery (photo mode shots, kept in the app) and Settings.
     /// </summary>
     public sealed class PhoneUI
     {
-        public enum App { Home, Map, Jobs, Garage, Business, Radio }
+        public enum App { Home, Map, Jobs, Garage, Business, Radio, Dealer, Homes, Mechanic, Trophies, Gallery }
 
         public readonly Fader Fader;
         public event Action Closed;
@@ -37,14 +39,19 @@ namespace NeonGateway
         int paintSlot, paintColour, paintFinish;
         Text paintPrice;
 
-        static readonly (App app, string name, string glyph, Color colour)[] Apps =
+        static readonly (App app, string name, Icons.Kind icon, Color colour)[] Apps =
         {
-            (App.Map, "MAP", "○", new Color(0.35f, 0.7f, 1f)),
-            (App.Jobs, "JOBS", "$", new Color(1f, 0.84f, 0.3f)),
-            (App.Garage, "GARAGE", "■", new Color(1f, 0.45f, 0.35f)),
-            (App.Business, "BUSINESS", "▲", new Color(0.45f, 1f, 0.6f)),
-            (App.Radio, "RADIO", "♪", new Color(1f, 0.3f, 0.72f)),
-            (App.Home, "SETTINGS", "≡", new Color(0.8f, 0.8f, 0.9f)),
+            (App.Map, "MAP", Icons.Kind.Map, new Color(0.35f, 0.7f, 1f)),
+            (App.Jobs, "JOBS", Icons.Kind.Jobs, new Color(1f, 0.84f, 0.3f)),
+            (App.Garage, "GARAGE", Icons.Kind.Garage, new Color(1f, 0.45f, 0.35f)),
+            (App.Business, "BUSINESS", Icons.Kind.Business, new Color(0.45f, 1f, 0.6f)),
+            (App.Dealer, "DEALER", Icons.Kind.Dealer, new Color(1f, 0.62f, 0.25f)),
+            (App.Homes, "HOMES", Icons.Kind.Homes, new Color(0.25f, 0.96f, 0.93f)),
+            (App.Mechanic, "MECHANIC", Icons.Kind.Mechanic, new Color(0.75f, 0.78f, 0.85f)),
+            (App.Trophies, "TROPHIES", Icons.Kind.Trophies, new Color(1f, 0.84f, 0.3f)),
+            (App.Radio, "RADIO", Icons.Kind.Radio, new Color(1f, 0.3f, 0.72f)),
+            (App.Gallery, "GALLERY", Icons.Kind.Gallery, new Color(0.62f, 0.5f, 1f)),
+            (App.Home, "SETTINGS", Icons.Kind.Settings, new Color(0.8f, 0.8f, 0.9f)),
         };
 
         public PhoneUI(RectTransform parent, Bootstrap game)
@@ -65,7 +72,7 @@ namespace NeonGateway
             var bar = Ui.Rect("Bar", screen.rectTransform);
             bar.anchorMin = new Vector2(0, 1); bar.anchorMax = new Vector2(1, 1); bar.pivot = new Vector2(0.5f, 1);
             bar.sizeDelta = new Vector2(0, 84); bar.anchoredPosition = Vector2.zero;
-            back = Ui.Button(bar, "‹ HOME", Ui.Teal, () => Open(App.Home), 26);
+            back = Ui.Button(bar, "< HOME", Ui.Teal, () => Open(App.Home), 26);
             Ui.Place(back.Rt, new Vector2(0, 0.5f), new Vector2(16, 0), new Vector2(200, 62));
             title = Ui.Label(bar, "", 36, Ui.Cream, TextAnchor.MiddleCenter);
             Ui.Stretch(title.rectTransform, 230, 230, 0, 0);
@@ -75,21 +82,22 @@ namespace NeonGateway
             Ui.Place(x.Rt, new Vector2(1, 0.5f), new Vector2(-16, 0), new Vector2(100, 62));
 
             home = Ui.Rect("Home", screen.rectTransform);
-            Ui.Stretch(home, 60, 60, 120, 50);
+            Ui.Stretch(home, 40, 40, 104, 40);
             var grid = home.gameObject.AddComponent<GridLayoutGroup>();
-            grid.cellSize = new Vector2(310, 220);
-            grid.spacing = new Vector2(40, 36);
+            // Fits the phone screen on every landscape iPhone (1316 canvas units wide at 16:9 down to the notch models).
+            grid.cellSize = new Vector2(236, 148);
+            grid.spacing = new Vector2(24, 22);
             grid.childAlignment = TextAnchor.MiddleCenter;
             grid.constraint = GridLayoutGroup.Constraint.FixedColumnCount;
-            grid.constraintCount = 3;
+            grid.constraintCount = 4;
             foreach (var a in Apps)
             {
                 var appCopy = a;
                 var tile = Ui.Panel(home, a.name, new Color(a.colour.r * 0.16f, a.colour.g * 0.16f, a.colour.b * 0.16f, 1f), a.colour);
-                var glyph = Ui.Label(tile.rectTransform, a.glyph, 84, a.colour, TextAnchor.MiddleCenter);
-                Ui.Stretch(glyph.rectTransform, 0, 0, 10, 60);
-                var name = Ui.Label(tile.rectTransform, a.name, 30, Ui.Cream, TextAnchor.LowerCenter);
-                Ui.Stretch(name.rectTransform, 0, 0, 0, 22);
+                var icon = Icons.Add(tile.rectTransform, a.icon, a.colour, 66);
+                Ui.Place(icon.rectTransform, new Vector2(0.5f, 1f), new Vector2(0, -14), new Vector2(66, 66));
+                var name = Ui.Label(tile.rectTransform, a.name, 24, Ui.Cream, TextAnchor.LowerCenter);
+                Ui.Stretch(name.rectTransform, 0, 0, 0, 14);
                 var b = tile.gameObject.AddComponent<Button>();
                 b.transition = Selectable.Transition.None;
                 b.onClick.AddListener(() =>
@@ -137,6 +145,7 @@ namespace NeonGateway
             Current = app;
             tills.Clear();
             waitingText = null; radioTitle = null; radioBar = null; collectAll = null; paintPrice = null; shownTrack = null; shownStation = -1;
+            ReleaseThumbs();
             message.text = "";
             bool isHome = app == App.Home;
             home.gameObject.SetActive(isHome);
@@ -153,8 +162,17 @@ namespace NeonGateway
                 case App.Garage: BuildGarage(); break;
                 case App.Business: BuildBusiness(); break;
                 case App.Radio: BuildRadio(); break;
+                case App.Dealer: BuildDealer(); break;
+                case App.Homes: BuildHomes(); break;
+                case App.Mechanic: BuildMechanic(); break;
+                case App.Trophies: BuildTrophies(); break;
+                case App.Gallery: BuildGallery(); break;
             }
+            Opened?.Invoke();
         }
+
+        /// <summary>A page was built (the game-controller layer picks a button to focus).</summary>
+        public event Action Opened;
 
         public void Tick(float dt)
         {
@@ -208,10 +226,23 @@ namespace NeonGateway
                 Ui.Place(legend, new Vector2(1, 1), new Vector2(-10, -20), new Vector2(480, 520));
                 Ui.Column(legend, 10);
                 Ui.Heading(legend, "Port Aurora Docks", Ui.Teal, 34);
-                Ui.Body(legend, "<color=#FFFFFF>▲</color> You\n<color=#FFD54D>♦</color> Where the job wants you\n<color=#40F5EE>S</color> The Safehouse (your garage)\n<color=#FF5561>●</color> Harbor Patrol (flashing: chasing you)", 26, Ui.Cream);
+                LegendRow(legend, Icons.Kind.Player, Ui.Cream, "You");
+                LegendRow(legend, Icons.Kind.Diamond, Ui.MarkerTarget, "Where the job wants you");
+                LegendRow(legend, Icons.Kind.House, Ui.MarkerHome, "The Safehouse and your homes");
+                LegendRow(legend, Icons.Kind.Dot, Ui.MarkerDanger, "Harbor Patrol (flashing: chasing you)");
                 Ui.Body(legend, "North is up. The docks and piers are south, Hillside and Overlook Park north, the Alleys west and East Harbor past Neon Row.", 22);
             }
+            bigMap.SetHomes(game.HomeSpots);
             bigMap.Update(game.City, 0, game.PlayerYaw, game.Missions.Active ? game.Missions.ActiveZones() : null, 0);
+        }
+
+        void LegendRow(Transform parent, Icons.Kind icon, Color c, string text)
+        {
+            var row = Ui.Row(parent, 40, 12);
+            var img = Icons.Add(row.transform, icon, c, 32);
+            Ui.Size(img, 32, 32, 0);
+            var l = Ui.Label(row.transform, text, 24, Ui.Cream, TextAnchor.MiddleLeft, false);
+            Ui.Size(l, -1, -1, 1);
         }
 
         // MARK: Jobs
@@ -288,7 +319,7 @@ namespace NeonGateway
             {
                 var c = Card(Ui.Gold);
                 Ui.Heading(c, $"Keep the {v.Spec.DisplayName}?", Ui.Gold, 30);
-                Ui.Body(c, $"You're in the Safehouse garage. Keep it and it's yours: worth {Ui.Credits(v.Model.MarketValue())} as an asset. Slots used: {p.Garage.Count}/{GarageRules.Slots}.", 22);
+                Ui.Body(c, $"You're at one of your garages. Keep it and it's yours: worth {Ui.Credits(v.Model.MarketValue())} as an asset. Slots used: {p.Garage.Count}/{GarageRules.Slots}.", 22);
                 var keep = Ui.Button(c, p.Garage.Count < GarageRules.Slots ? "KEEP IT" : "GARAGE FULL", Ui.Gold, () =>
                 {
                     Say(game.KeepCurrentCar() ? "It's yours now. Find it in the list below." : "No room in the garage.");
@@ -315,6 +346,11 @@ namespace NeonGateway
                 var paintButton = Ui.Button(row.transform, paintSlot == i ? "PAINTING" : "PAINT", Ui.Sunset, () => { paintSlot = slot; Open(App.Garage); }, 24, 70);
                 Ui.Size(paintButton.Rt, -1, 170, 0);
             }
+
+            if (p.Designs.Count > 0)
+                Ui.Body(pageContent, $"Paint designs brought over from the original app: {string.Join(", ", p.Designs.ConvertAll(d => d.Name))}. They're kept on your save; this version paints in solid colours.", 21);
+            var hurt = p.Garage.FindAll(c => c.Damage != null && !c.Damage.IsClear).Count;
+            if (hurt > 0) Ui.Body(pageContent, $"{hurt} of your cars {(hurt == 1 ? "has" : "have")} body damage: the Mechanic app fixes dents and lamps.", 22, Ui.Sunset);
 
             // Body shop.
             var target = p.Garage[paintSlot];
@@ -369,6 +405,8 @@ namespace NeonGateway
                 Say(t.Revenue > 0 ? $"Took {Ui.Credits(t.Revenue)} in, paid {Ui.Credits(t.Costs)} in running costs: {Ui.Credits(t.Profit)} profit." : "The tills are empty.");
                 Open(App.Business);
             }, 28, 74);
+
+            Savings();
 
             foreach (var id in PropertyIDExtensions.AllCases)
             {
@@ -430,6 +468,313 @@ namespace NeonGateway
             Lesson("Fines are a cost of risk", "A ticket or impound fee comes straight out of profit. Businesses budget for risks and work to keep them rare.", books.Total(LedgerCategory.Fines) < 0);
         }
 
+        void Savings()
+        {
+            int interest = game.Session.AccrueInterest();
+            var p = game.Session.Progress;
+            var c = Card(Ui.Teal);
+            Ui.Heading(c, "Harbor Savings", Ui.Teal, 30);
+            Ui.Body(c, $"Money saved here earns {Bank.DailyRate * 100:0}% a day (on up to {Ui.Credits(Bank.InterestCap)}), for up to {Bank.MaxCatchUpDays} days away. Tickets and fees only ever come out of cash.", 21);
+            Ui.Fact(c, "Saved", Ui.Credits(p.Bank.Balance), Ui.Good);
+            Ui.Fact(c, "Interest earned (lifetime)", Ui.Credits(p.Bank.InterestEarned));
+            if (interest > 0) Ui.Body(c, $"+{Ui.Credits(interest)} interest since your last visit.", 22, Ui.Good);
+            var row = Ui.Row(c, 66, 10);
+            void Move(string label, Func<int> amount, bool deposit)
+            {
+                var b = Ui.Button(row.transform, label, deposit ? Ui.Good : Ui.Sunset, () =>
+                {
+                    int a = amount();
+                    var r = deposit ? game.Session.Deposit(a) : game.Session.Withdraw(a);
+                    if (r == null) { game.Audio.MenuCue(Cue.Cash); Say(deposit ? $"Saved {Ui.Credits(a)}." : $"Took out {Ui.Credits(a)}."); }
+                    else Say(r.Value.Kind == Bank.RefusalKind.BadAmount ? "Nothing to move." : r.Value.Kind == Bank.RefusalKind.NotEnoughCash ? "Not enough cash on you." : "Not that much saved.");
+                    Open(App.Business);
+                }, 22, 62);
+                Ui.Size(b.Rt, -1, -1, 1);
+            }
+            Move("SAVE 500", () => 500, true);
+            Move("SAVE ALL", () => game.Session.Progress.Credits, true);
+            Move("TAKE 500", () => 500, false);
+            Move("TAKE ALL", () => game.Session.Progress.Bank.Balance, false);
+
+            var h = Card(Ui.Dim);
+            Ui.Heading(h, "Recent money in and out", Ui.Cream, 28);
+            var entries = p.Books.Entries;
+            if (entries.Count == 0) Ui.Body(h, "Nothing yet.", 21);
+            for (int i = entries.Count - 1, n = 0; i >= 0 && n < 12; i--, n++)
+            {
+                var e = entries[i];
+                string when = e.Date != null && e.Date.Length >= 10 ? $"  ·  {e.Date.Substring(0, 10)} (Swift app)" : "";
+                Ui.Fact(h, $"{e.Note}{when}", Ui.Signed(e.Amount), e.Amount >= 0 ? Ui.Good : Ui.Danger, 21);
+            }
+        }
+
+        // MARK: Dealer
+
+        void BuildDealer()
+        {
+            var p = game.Session.Progress;
+            var top = Card(Ui.Sunset);
+            Ui.Heading(top, CarLineup.DealerName, Ui.Sunset, 32);
+            Ui.Body(top, $"New cars, delivered to your nearest home ({game.HomeNow.Spec().Name}). Test drives last {CarLineup.TestDriveSeconds:0} seconds, from where you stand. Garage: {p.Garage.Count}/{GarageRules.Slots}  ·  cash {Ui.Credits(p.Credits)}  ·  rep level {p.RepLevel}.", 22);
+            if (game.TestDriving) Ui.Button(top, "END THE TEST DRIVE", Ui.Danger, () => { game.EndTestDrive(); Open(App.Dealer); }, 26, 66);
+            foreach (var tier in new[] { CarTier.Dealer, CarTier.Exclusive, CarTier.Legendary })
+            {
+                Ui.Heading(pageContent, tier.Label(), Ui.Magenta, 30);
+                foreach (var e in CarLineup.All)
+                {
+                    if (e.Tier != tier) continue;
+                    var entry = e;
+                    var spec = e.Model.Spec();
+                    bool owned = CarLineup.Owns(e.Model, p);
+                    var c = Card(owned ? Ui.Teal : Ui.Dim);
+                    Ui.Heading(c, $"{e.Brand.DisplayName()} {spec.DisplayName}" + (owned ? "  ·  in your garage" : ""), owned ? Ui.Teal : Ui.Cream, 28);
+                    Ui.Body(c, e.Blurb, 21);
+                    string cost = tier == CarTier.Legendary ? $"Win {e.Golds} Street Challenge gold{(e.Golds == 1 ? "" : "s")} (you have {p.Challenge.Golds})" : $"{Ui.Credits(e.Price)}  ·  rep level {e.RepLevel}";
+                    Ui.Body(c, $"{cost}  ·  top speed {Mathf.RoundToInt((float)(spec.MaxSpeed / 12.8 * 3.6))} km/h  ·  takes {spec.MaxIntegrity} hits", 21, Ui.Teal);
+                    var row = Ui.Row(c, 66, 12);
+                    var refusal = CarLineup.Check(e.Model, p);
+                    string label = refusal == null ? (tier == CarTier.Legendary ? "CLAIM IT" : $"BUY · {Ui.Credits(e.Price)}") : refusal.Value.Message().ToUpperInvariant().TrimEnd('.');
+                    var buy = Ui.Button(row.transform, label, Ui.Gold, () => { Say(game.BuyCar(entry.Model)); Open(App.Dealer); }, 22, 62);
+                    Ui.Size(buy.Rt, -1, -1, 1);
+                    buy.Enabled = refusal == null;
+                    if (tier != CarTier.Legendary)
+                    {
+                        var drive = Ui.Button(row.transform, "TEST DRIVE", Ui.Teal, () => { if (!game.StartTestDrive(entry.Model)) Say("Finish your job or test drive first."); }, 22, 62);
+                        Ui.Size(drive.Rt, -1, 260, 0);
+                        drive.Enabled = !game.Missions.Active && !game.TestDriving;
+                    }
+                }
+            }
+        }
+
+        // MARK: Homes
+
+        void BuildHomes()
+        {
+            var p = game.Session.Progress;
+            var top = Card(Ui.Teal);
+            Ui.Heading(top, "Places to live", Ui.Teal, 32);
+            Ui.Body(top, $"Own a place in another neighbourhood and you wake up at the nearest one after a bust or a knockout (and when you restart), with your car parked outside. Right now that's {game.HomeNow.Spec().Name}.", 22);
+            foreach (var id in Homes.AllCases)
+            {
+                var spec = id.Spec();
+                bool owned = Homes.Owns(id, p);
+                var c = Card(owned ? Ui.Teal : Ui.Dim);
+                Ui.Heading(c, $"{spec.Name}  ·  {spec.Neighbourhood}", owned ? Ui.Teal : Ui.Cream, 28);
+                Ui.Body(c, spec.Blurb, 21);
+                if (owned) { Ui.Body(c, id == HomeID.SafehouseRow ? "Always yours." : $"Yours. Worth {Ui.Credits((int)(spec.Price * Homes.ValueShare))} as an asset.", 22, Ui.Good); continue; }
+                bool locked = p.RepLevel < spec.RequiredRepLevel;
+                var homeId = id;
+                var buy = Ui.Button(c, locked ? $"NEEDS REP LEVEL {spec.RequiredRepLevel}" : $"BUY · {Ui.Credits(spec.Price)}", Ui.Magenta, () => { Say(game.BuyHome(homeId)); Open(App.Homes); }, 24, 66);
+                buy.Enabled = !locked;
+            }
+        }
+
+        // MARK: Mechanic
+
+        int mechSlot, rimStyle, rimColour;
+        Text rimPrice, dexAnswer;
+
+        void BuildMechanic()
+        {
+            var p = game.Session.Progress;
+            mechSlot = Mathf.Clamp(mechSlot, 0, p.Garage.Count - 1);
+            var car = p.Garage[mechSlot];
+            // Which car.
+            var pick = Ui.Row(pageContent, 66, 10);
+            for (int i = 0; i < p.Garage.Count; i++)
+            {
+                int slot = i;
+                var b = Ui.Button(pick.transform, p.Garage[i].Model.Spec().DisplayName, slot == mechSlot ? Ui.Teal : Ui.Dim, () => { mechSlot = slot; Open(App.Mechanic); }, 18, 60);
+                Ui.Size(b.Rt, -1, -1, 1);
+            }
+
+            var up = Card(Ui.Gold);
+            Ui.Heading(up, "Upgrades (every car you own)", Ui.Gold, 30);
+            foreach (var track in UpgradeShop.Tracks)
+            {
+                var t = track;
+                int level = UpgradeShop.Level(track, p.Upgrades);
+                var row = Ui.Row(up, 70, 12);
+                var l = Ui.Label(row.transform, $"{UpgradeShop.Label(track)}  {new string('|', level)}{new string('.', UpgradeShop.MaxLevel - level)}  {level}/{UpgradeShop.MaxLevel}\n<size=19><color=#FFFFFF99>{UpgradeShop.EffectText(track)} per level</color></size>", 24, Ui.Cream);
+                Ui.Size(l, -1, -1, 1);
+                var refusal = UpgradeShop.Check(track, p, out var tier);
+                string label = refusal?.Kind == UpgradeShop.RefusalKind.Maxed ? "MAXED" : refusal?.Kind == UpgradeShop.RefusalKind.NeedsRep ? $"REP {tier.RequiredRepLevel}" : $"BUY · {Ui.Credits(tier.Cost)}";
+                var b = Ui.Button(row.transform, label, Ui.Gold, () => { Say(game.BuyUpgrade(t)); Open(App.Mechanic); }, 22, 62);
+                Ui.Size(b.Rt, -1, 230, 0);
+                b.Enabled = refusal == null;
+            }
+
+            var dex = Card(Ui.Teal);
+            Ui.Heading(dex, $"{Mechanic.Name} on the {car.Model.Spec().DisplayName}", Ui.Teal, 30);
+            Ui.Body(dex, Mechanic.Greeting(car), 22, Ui.Cream);
+            foreach (var item in Mechanic.Report(car))
+            {
+                var part = item.Part;
+                var row = Ui.Row(dex, 60, 12);
+                var l = Ui.Label(row.transform, $"{part.Name()}: {item.Condition} ({Mathf.RoundToInt((float)item.Wear * 100)}% worn)", 23, item.NeedsWork ? Ui.Sunset : Ui.Cream, TextAnchor.MiddleLeft, false);
+                Ui.Size(l, -1, -1, 1);
+                var b = Ui.Button(row.transform, item.Cost > 0 ? $"FIX · {Ui.Credits(item.Cost)}" : "OK", Ui.Teal, () => { Say(game.FixPart(part, mechSlot)); Open(App.Mechanic); }, 20, 56);
+                Ui.Size(b.Rt, -1, 210, 0);
+                b.Enabled = item.Cost > 0 && p.Credits >= item.Cost;
+            }
+
+            var body = Card(Ui.Sunset);
+            Ui.Heading(body, "Collision repair", Ui.Sunset, 30);
+            var dmg = car.Damage;
+            int cost = CollisionRepair.Cost(dmg);
+            if (dmg == null || dmg.IsClear) Ui.Body(body, "Not a scratch on it.", 22);
+            else
+            {
+                int lamps = 0;
+                for (int bits = (int)dmg.Broken; bits != 0; bits &= bits - 1) lamps++;
+                Ui.Body(body, $"{dmg.Dents.Count} dent{(dmg.Dents.Count == 1 ? "" : "s")}, {lamps} broken lamp{(lamps == 1 ? "" : "s")}, hull {dmg.Hull}/{car.Model.Spec().MaxIntegrity + p.Upgrades.Durability} hits taken.", 22, Ui.Cream);
+            }
+            var repair = Ui.Button(body, cost > 0 ? $"REPAIR · {Ui.Credits(cost)}" : "NOTHING TO REPAIR", Ui.Sunset, () => { Say(game.RepairCar(mechSlot)); Open(App.Mechanic); }, 24, 64);
+            repair.Enabled = cost > 0 && p.Credits >= cost;
+
+            var rims = Card(Ui.Violet);
+            Ui.Heading(rims, "Wheels", Ui.Violet, 30);
+            var current = car.Rims ?? new RimSetup();
+            rimStyle = (int)current.Style;
+            rimColour = current.Color;
+            var styles = (RimStyle[])Enum.GetValues(typeof(RimStyle));
+            var names = new string[styles.Length];
+            for (int i = 0; i < styles.Length; i++) names[i] = styles[i].Name();
+            Ui.Choice(rims, "Style", names, rimStyle, i => { rimStyle = i; ShowRimPrice(); }, Ui.Violet);
+            var colours = new Color[RimColors.Hex.Length];
+            for (int i = 0; i < colours.Length; i++) { uint h = RimColors.Hex[i]; colours[i] = new Color(((h >> 16) & 255) / 255f, ((h >> 8) & 255) / 255f, (h & 255) / 255f); }
+            Ui.Swatches(rims, "Colour", colours, rimColour, i => { rimColour = i; ShowRimPrice(); });
+            rimPrice = Ui.Body(rims, "", 22, Ui.Cream);
+            Ui.Body(rims, "The finish and colour change on the car; the spoke shape is the model's own in this build.", 19);
+            Ui.Button(rims, "FIT THESE RIMS", Ui.Violet, () => { Say(game.FitRims(new RimSetup((RimStyle)rimStyle, rimColour), mechSlot)); Open(App.Mechanic); }, 24, 64);
+            ShowRimPrice();
+
+            var ask = Card(Ui.Teal);
+            Ui.Heading(ask, $"Ask {Mechanic.Name}", Ui.Teal, 30);
+            var qs = Ui.Rect("Questions", ask);
+            var grid = qs.gameObject.AddComponent<GridLayoutGroup>();
+            grid.cellSize = new Vector2(330, 58); grid.spacing = new Vector2(10, 10); grid.constraint = GridLayoutGroup.Constraint.FixedColumnCount; grid.constraintCount = 3;
+            Ui.Size(qs.gameObject.AddComponent<LayoutElement>(), 128);
+            foreach (var q in Mechanic.Suggestions)
+            {
+                var question = q;
+                new NeonButton(qs, q, Ui.Teal, () => { if (dexAnswer != null) dexAnswer.text = Mechanic.Answer(question, game.Session.Progress.Garage[mechSlot]); }, 19);
+            }
+            dexAnswer = Ui.Body(ask, "Tap a question.", 22, Ui.Cream);
+            foreach (var tip in Mechanic.Recommendations(car))
+                Ui.Body(ask, $"<color=#40F5EE>{tip.Name}</color> ({tip.Place}): {tip.Pitch}", 20);
+        }
+
+        void ShowRimPrice()
+        {
+            if (rimPrice == null) return;
+            var p = game.Session.Progress;
+            var car = p.Garage[Mathf.Clamp(mechSlot, 0, p.Garage.Count - 1)];
+            var want = new RimSetup((RimStyle)rimStyle, rimColour);
+            int cost = RimShop.Cost(car.Rims ?? new RimSetup(), want);
+            rimPrice.text = cost > 0 ? $"{want.Style.Name()}, {RimColors.Names[want.Color].ToLowerInvariant()}: {Ui.Credits(cost)}. You have {Ui.Credits(p.Credits)}." : "That's what it has now.";
+        }
+
+        // MARK: Trophies and records
+
+        void BuildTrophies()
+        {
+            var p = game.Session.Progress;
+            var top = Card(Ui.Gold);
+            int done = 0;
+            foreach (var a in Achievements.All) if (a.IsDone(p)) done++;
+            Ui.Heading(top, $"{Mathf.RoundToInt((float)Achievements.Completion(p) * 100)}% complete  ·  {done} of {Achievements.All.Count} trophies", Ui.Gold, 30);
+            var rec = Card(Ui.Teal);
+            Ui.Heading(rec, "Records", Ui.Teal, 30);
+            foreach (var (label, value) in Records.Lines(p, game.Session.Settings.UseMph)) Ui.Fact(rec, label, value, Ui.Cream, 22);
+            // Claimable first, then in progress, then claimed.
+            var ordered = new List<Achievement>(Achievements.All);
+            int Rank(Achievement a) => a.IsDone(p) ? (Achievements.IsClaimed(a.Id, p) ? 2 : 0) : 1;
+            ordered.Sort((a, b) => Rank(a).CompareTo(Rank(b)));
+            foreach (var a in ordered)
+            {
+                bool isDone = a.IsDone(p), claimed = Achievements.IsClaimed(a.Id, p);
+                var c = Card(isDone && !claimed ? Ui.Gold : Ui.Dim);
+                var row = Ui.Row(c, 64, 12);
+                var icon = Icons.Add(row.transform, isDone ? Icons.Kind.Trophies : Icons.Kind.StarOutline, isDone ? Ui.Gold : Ui.Dim, 48);
+                Ui.Size(icon, 48, 48, 0);
+                var l = Ui.Label(row.transform, $"{a.Title}\n<size=19><color=#FFFFFF99>{a.Detail}{(isDone ? "" : $"  ({a.Progress(p):N0} / {a.Goal:N0})")}</color></size>", 24, isDone ? Ui.Cream : Ui.Dim);
+                Ui.Size(l, -1, -1, 1);
+                var id = a.Id;
+                var b = Ui.Button(row.transform, claimed ? "CLAIMED" : isDone ? $"CLAIM +{a.Reward:N0}" : $"{a.Reward:N0} cr", Ui.Gold, () => { Say(game.ClaimTrophy(id)); Open(App.Trophies); }, 20, 56);
+                Ui.Size(b.Rt, -1, 210, 0);
+                b.Enabled = isDone && !claimed;
+            }
+        }
+
+        // MARK: Gallery
+
+        readonly List<Texture2D> thumbs = new List<Texture2D>();
+        string viewing;
+
+        void ReleaseThumbs()
+        {
+            foreach (var t in thumbs)
+                if (t != null) { if (Application.isPlaying) UnityEngine.Object.Destroy(t); else UnityEngine.Object.DestroyImmediate(t); }
+            thumbs.Clear();
+        }
+
+        /// <summary>Photos on the page right now (for the smoke test).</summary>
+        public int GalleryShown { get; private set; }
+
+        void BuildGallery()
+        {
+            var photos = PhotoGallery.List();
+            GalleryShown = 0;
+            var top = Card(Ui.Violet);
+            Ui.Heading(top, $"Gallery  ·  {photos.Count}/{PhotoGallery.MaxPhotos}", Ui.Violet, 30);
+            Ui.Body(top, "Take photos from the pause menu (PHOTO MODE). They stay inside the game on this phone: nothing goes to your photo library and nothing is uploaded.", 21);
+            if (viewing != null && !photos.Contains(viewing)) viewing = null;
+            if (viewing != null)
+            {
+                var tex = PhotoGallery.Load(viewing);
+                if (tex != null)
+                {
+                    thumbs.Add(tex);
+                    var big = Ui.Rect("Photo", pageContent);
+                    var raw = big.gameObject.AddComponent<RawImage>();
+                    raw.texture = tex;
+                    Ui.Size(raw, 1050f * tex.height / Mathf.Max(1, tex.width), 1050);
+                    var row = Ui.Row(pageContent, 66, 12);
+                    var path = viewing;
+                    Ui.Size(Ui.Button(row.transform, "CLOSE", Ui.Teal, () => { viewing = null; Open(App.Gallery); }, 24, 62).Rt, -1, -1, 1);
+                    Ui.Size(Ui.Button(row.transform, "DELETE", Ui.Danger, () => { if (PhotoGallery.Delete(path)) Say("Photo deleted."); viewing = null; Open(App.Gallery); }, 24, 62).Rt, -1, -1, 1);
+                }
+            }
+            if (photos.Count == 0) { Ui.Body(pageContent, "No photos yet.", 24, Ui.Cream); return; }
+            var gridRt = Ui.Rect("Thumbs", pageContent);
+            var grid = gridRt.gameObject.AddComponent<GridLayoutGroup>();
+            grid.cellSize = new Vector2(250, 150); grid.spacing = new Vector2(14, 14);
+            grid.constraint = GridLayoutGroup.Constraint.FixedColumnCount; grid.constraintCount = 4;
+            int shown = Mathf.Min(photos.Count, 16);
+            Ui.Size(gridRt.gameObject.AddComponent<LayoutElement>(), Mathf.Ceil(shown / 4f) * 164);
+            for (int i = 0; i < shown; i++)
+            {
+                var path = photos[i];
+                var tex = PhotoGallery.LoadThumb(path);
+                if (tex == null) continue;
+                thumbs.Add(tex);
+                var cell = Ui.Rect("Thumb", gridRt);
+                var raw = cell.gameObject.AddComponent<RawImage>();
+                raw.texture = tex;
+                var b = cell.gameObject.AddComponent<Button>();
+                b.transition = Selectable.Transition.None;
+                b.onClick.AddListener(() => { Ui.Clicked?.Invoke(); viewing = path; Open(App.Gallery); });
+                cell.gameObject.AddComponent<PressScale>();
+                GalleryShown++;
+            }
+            if (photos.Count > shown) Ui.Body(pageContent, $"And {photos.Count - shown} older photos.", 21);
+        }
+
+        /// <summary>For the smoke test: open a photo, or delete the one open.</summary>
+        public void ScriptView(string path) { viewing = path; Open(App.Gallery); }
+
         void Lesson(string head, string text, bool unlocked)
         {
             var c = Card(unlocked ? Ui.Sunset : new Color(1, 1, 1, 0.2f));
@@ -453,9 +798,9 @@ namespace NeonGateway
             radioBar = fill.gameObject.AddComponent<Image>();
             radioBar.sprite = Ui.Rounded; radioBar.type = Image.Type.Filled; radioBar.fillMethod = Image.FillMethod.Horizontal; radioBar.color = Ui.Magenta;
             var row = Ui.Row(now, 76, 12);
-            Ui.Size(Ui.Button(row.transform, "‹‹ BACK", Ui.Magenta, () => audio.PreviousTrack(), 26, 70).Rt, -1, -1, 1);
+            Ui.Size(Ui.Button(row.transform, "<< BACK", Ui.Magenta, () => audio.PreviousTrack(), 26, 70).Rt, -1, -1, 1);
             Ui.Size(Ui.Button(row.transform, "STATION", Ui.Teal, () => { game.CycleStation(); Open(App.Radio); }, 26, 70).Rt, -1, -1, 1);
-            Ui.Size(Ui.Button(row.transform, "NEXT ››", Ui.Magenta, () => audio.NextTrack(), 26, 70).Rt, -1, -1, 1);
+            Ui.Size(Ui.Button(row.transform, "NEXT >>", Ui.Magenta, () => audio.NextTrack(), 26, 70).Rt, -1, -1, 1);
             Ui.Switch(now, "Radio on", audio.RadioOn, on => game.SetRadio(on));
             Ui.Body(now, "The radio plays while you're in a car. Every track is original, made on your phone as you listen.", 21);
             foreach (var station in AuroraFM.Stations)

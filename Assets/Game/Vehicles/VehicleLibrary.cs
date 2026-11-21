@@ -32,6 +32,9 @@ namespace NeonGateway
             public Mesh[] Wheels;
             public Slot[][] WheelSlots;
             public Bounds Bounds => Mesh.bounds;
+            /// <summary>Lamp centres (model space; from the Head and Tail parts), left = -x.</summary>
+            public Vector3 HeadLeft, HeadRight, TailLeft, TailRight;
+            public bool HasHeads, HasTails;
         }
 
         static readonly Dictionary<string, Model> cache = new Dictionary<string, Model>();
@@ -57,6 +60,7 @@ namespace NeonGateway
             }
             m.Wheels = wheels.ToArray();
             m.WheelSlots = wslots.ToArray();
+            FindLamps(m);
             cache[name] = m;
             return m;
         }
@@ -120,12 +124,64 @@ namespace NeonGateway
             }
         }
 
-        /// <summary>The materials for a model's slots; paint is the car's own colour.</summary>
-        public static Material[] Materials(Slot[] slots, Material paint, bool lightsOn = false, bool braking = false)
+        /// <summary>Averages the Head and Tail parts' vertices on each side: where the glow sprites and beams go.</summary>
+        static void FindLamps(Model m)
+        {
+            var verts = m.Mesh.vertices;
+            for (int s = 0; s < m.Slots.Length; s++)
+            {
+                if (m.Slots[s] != Slot.Head && m.Slots[s] != Slot.Tail) continue;
+                var idx = m.Mesh.GetIndices(s);
+                Vector3 l = Vector3.zero, r = Vector3.zero;
+                int nl = 0, nr = 0;
+                foreach (var i in idx)
+                {
+                    var v = verts[i];
+                    if (v.x < 0) { l += v; nl++; } else { r += v; nr++; }
+                }
+                if (nl == 0 && nr == 0) continue;
+                // A bike's single lamp sits on the centre line: use it for both sides.
+                if (nl == 0) l = r / nr; else l /= nl;
+                if (nr == 0) r = l; else r /= nr;
+                if (m.Slots[s] == Slot.Head) { m.HeadLeft = l; m.HeadRight = r; m.HasHeads = true; }
+                else { m.TailLeft = l; m.TailRight = r; m.HasTails = true; }
+            }
+            var b = m.Mesh.bounds;
+            if (!m.HasHeads) { m.HeadLeft = new Vector3(b.min.x * 0.7f, b.center.y, b.max.z); m.HeadRight = new Vector3(b.max.x * 0.7f, b.center.y, b.max.z); }
+            if (!m.HasTails) { m.TailLeft = new Vector3(b.min.x * 0.7f, b.center.y + b.extents.y * 0.2f, b.min.z); m.TailRight = new Vector3(b.max.x * 0.7f, b.center.y + b.extents.y * 0.2f, b.min.z); }
+        }
+
+        /// <summary>The materials for a model's slots; paint is the car's own colour. Cracked lamps stay dark.</summary>
+        public static Material[] Materials(Slot[] slots, Material paint, bool lightsOn = false, bool braking = false, bool brokenHead = false, bool brokenTail = false, Material rim = null)
         {
             var mats = new Material[slots.Length];
-            for (int i = 0; i < slots.Length; i++) mats[i] = SlotMaterial(slots[i], paint, lightsOn, braking);
+            for (int i = 0; i < slots.Length; i++)
+            {
+                var s = slots[i];
+                if (s == Slot.Head && brokenHead) mats[i] = lightsOn ? Mats.Glow("v.head.cracked.on", new Color(0.35f, 0.34f, 0.3f), new Color(0.7f, 0.6f, 0.45f), 0.3f) : Mats.Lit("v.head.cracked", new Color(0.22f, 0.22f, 0.22f), 0.25f);
+                else if (s == Slot.Tail && brokenTail) mats[i] = Mats.Lit("v.tail.cracked", new Color(0.18f, 0.02f, 0.02f), 0.25f);
+                else if (s == Slot.Rim && rim != null) mats[i] = rim;
+                else mats[i] = SlotMaterial(s, paint, lightsOn, braking);
+            }
             return mats;
+        }
+
+        /// <summary>Aftermarket rims: the colour, and a finish per style (the spoke shape stays the model's own).</summary>
+        public static Material RimMaterial(NeonCore.RimSetup setup)
+        {
+            uint hex = NeonCore.RimColors.Hex[Mathf.Clamp(setup.Color, 0, NeonCore.RimColors.Hex.Length - 1)];
+            var c = new Color(((hex >> 16) & 0xFF) / 255f, ((hex >> 8) & 0xFF) / 255f, (hex & 0xFF) / 255f);
+            float smooth, metal;
+            switch (setup.Style)
+            {
+                case NeonCore.RimStyle.Stock: smooth = 0.45f; metal = 0.3f; break;
+                case NeonCore.RimStyle.Mesh: smooth = 0.75f; metal = 0.85f; break;
+                case NeonCore.RimStyle.DeepDish: smooth = 0.95f; metal = 1f; break;
+                case NeonCore.RimStyle.Wire: smooth = 0.92f; metal = 1f; break;
+                case NeonCore.RimStyle.Turbofan: smooth = 0.6f; metal = 0.6f; break;
+                default: smooth = 0.82f; metal = 0.9f; break;
+            }
+            return Mats.Lit($"v.rim.{setup.Style}.{setup.Color}", c, smooth, metal);
         }
 
         public static Material SlotMaterial(Slot s, Material paint, bool lightsOn, bool braking)

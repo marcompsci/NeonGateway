@@ -171,6 +171,15 @@ namespace NeonGateway
             si.sprite = Ui.Rounded; si.type = Image.Type.Sliced; si.color = Ui.Teal; si.raycastTarget = false;
             var sl = Ui.Label(safehouse, "S", 20, new Color(0.02f, 0.05f, 0.08f), TextAnchor.MiddleCenter);
             Ui.Stretch(sl.rectTransform);
+            safehouse.gameObject.SetActive(false);
+            // Homes the player owns (the Safehouse is always one): house markers.
+            for (int i = 0; i < 5; i++)
+            {
+                var h = Icons.Add(content, Icons.Kind.House, Ui.MarkerHome, rotating ? 26 : 30);
+                h.gameObject.AddComponent<Shadow>().effectColor = new Color(0, 0, 0, 0.7f);
+                h.gameObject.SetActive(false);
+                homes.Add(h);
+            }
 
             for (int i = 0; i < 6; i++)
             {
@@ -180,6 +189,7 @@ namespace NeonGateway
                 ji.sprite = DiamondSprite; ji.color = Ui.Gold; ji.raycastTarget = false;
                 j.gameObject.SetActive(false);
                 jobs.Add(j);
+                jobImages.Add(ji);
             }
             for (int i = 0; i < 6; i++)
             {
@@ -203,6 +213,19 @@ namespace NeonGateway
                 ri.sprite = Ui.CircleRing; ri.color = new Color(Ui.Magenta.r, Ui.Magenta.g, Ui.Magenta.b, 0.9f); ri.raycastTarget = false;
             }
         }
+
+        readonly List<Image> homes = new List<Image>();
+        readonly List<Image> jobImages = new List<Image>();
+        readonly List<Vec2> homeSpots = new List<Vec2>();
+
+        /// <summary>Where the player's homes are (sim points); markers update on the next Update.</summary>
+        public void SetHomes(List<Vec2> spots)
+        {
+            homeSpots.Clear();
+            if (spots != null) homeSpots.AddRange(spots);
+        }
+
+        public int HomesShown { get; private set; }
 
         /// <summary>Sim point → map-local canvas units, relative to the map centre (north-up) or the player (rotating).</summary>
         Vector2 Local(Vec2 p, Vec2 player, float cos, float sin)
@@ -249,6 +272,19 @@ namespace NeonGateway
             }
             if (district.Zones.TryGetValue(ZoneID.Safehouse, out var safe))
                 safehouse.anchoredPosition = Clamp(Local(safe.Rect.Center, me, cos, sin), 14);
+            var spots = homeSpots;
+            if (spots.Count == 0 && district.Zones.TryGetValue(ZoneID.Safehouse, out var sz)) { homeSpots.Add(sz.Rect.Center); }
+            HomesShown = 0;
+            for (int i = 0; i < homes.Count; i++)
+            {
+                bool on = i < homeSpots.Count;
+                if (homes[i].gameObject.activeSelf != on) homes[i].gameObject.SetActive(on);
+                if (!on) continue;
+                homes[i].rectTransform.anchoredPosition = Clamp(Local(homeSpots[i], me, cos, sin), 14);
+                homes[i].rectTransform.localEulerAngles = rotating ? new Vector3(0, 0, 0) : Vector3.zero;
+                homes[i].color = Ui.MarkerHome;
+                HomesShown++;
+            }
 
             float pulse = 1f + 0.15f * Mathf.Sin(blink * 6f);
             for (int i = 0; i < jobs.Count; i++)
@@ -258,6 +294,7 @@ namespace NeonGateway
                 if (!on) continue;
                 jobs[i].anchoredPosition = Clamp(Local(district.Zones[targets[i]].Rect.Center, me, cos, sin), 16);
                 jobs[i].localScale = Vector3.one * pulse;
+                jobImages[i].color = Ui.MarkerTarget;
             }
             var list = city.Pursuit.Patrols;
             bool red = (blink % 0.5f) < 0.25f;
@@ -276,7 +313,7 @@ namespace NeonGateway
                 if (!on) continue;
                 patrols[i].rectTransform.anchoredPosition = at;
                 bool chasing = list[i].Mode == PatrolMode.Chase;
-                patrols[i].color = chasing ? (red ? Ui.Danger : new Color(0.3f, 0.5f, 1f)) : new Color(0.75f, 0.78f, 0.9f);
+                patrols[i].color = chasing ? (red ? Ui.MarkerDanger : Ui.MarkerDangerAlt) : new Color(0.75f, 0.78f, 0.9f);
             }
         }
     }

@@ -75,8 +75,10 @@ namespace NeonCore
         public int Amount;
         public LedgerCategory Category;
         public string Note;
+        /// <summary>The calendar date (ISO 8601) of an entry imported from the Swift app; null for Unity entries.</summary>
+        public string Date;
 
-        public bool Equals(LedgerEntry o) => Id == o.Id && Time == o.Time && Amount == o.Amount && Category == o.Category && Note == o.Note;
+        public bool Equals(LedgerEntry o) => Id == o.Id && Time == o.Time && Amount == o.Amount && Category == o.Category && Note == o.Note && Date == o.Date;
         public override bool Equals(object obj) => obj is LedgerEntry o && Equals(o);
         public override int GetHashCode() => HashCode.Combine(Id, Amount, Category);
     }

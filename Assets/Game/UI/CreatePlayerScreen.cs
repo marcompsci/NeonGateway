@@ -158,13 +158,13 @@ namespace NeonGateway
                 var row = Ui.Row(parent, 70, 12);
                 var l = Ui.Label(row.transform, label, 26, Ui.Cream);
                 Ui.Size(l, -1, 220, 0);
-                var prev = Ui.Button(row.transform, "‹", Ui.Magenta, () => { Set(index - 1); changed(index); }, 38, 64);
+                var prev = Ui.Button(row.transform, "<", Ui.Magenta, () => { Set(index - 1); changed(index); }, 38, 64);
                 Ui.Size(prev.Rt, -1, 84, 0);
                 var box = Ui.Panel(row.transform, "Value", new Color(1, 1, 1, 0.06f), null, false);
                 Ui.Size(box, -1, -1, 1);
                 value = Ui.Label(box.rectTransform, "", 28, Ui.Teal, TextAnchor.MiddleCenter);
                 Ui.Stretch(value.rectTransform);
-                var next = Ui.Button(row.transform, "›", Ui.Magenta, () => { Set(index + 1); changed(index); }, 38, 64);
+                var next = Ui.Button(row.transform, ">", Ui.Magenta, () => { Set(index + 1); changed(index); }, 38, 64);
                 Ui.Size(next.Rt, -1, 84, 0);
                 Set(start);
             }

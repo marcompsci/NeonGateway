@@ -159,6 +159,83 @@ namespace NeonGateway
             return v;
         }
 
+        // MARK: Round 3 shops (dealership, homes, garage, trophies, bank)
+
+        /// <summary>Today's bank day (local calendar, Swift `GameClock.day`).</summary>
+        public static int Today => Bank.Day(DateTime.UtcNow, TimeZoneInfo.Local.GetUtcOffset(DateTime.UtcNow));
+
+        public CarRefusal? BuyCar(VehicleID model)
+        {
+            var r = CarLineup.Acquire(model, Progress, Now);
+            if (r == null) Save();
+            return r;
+        }
+
+        public Homes.Refusal? BuyHome(HomeID id)
+        {
+            var r = Homes.Buy(id, Progress, Now);
+            if (r == null) Save();
+            return r;
+        }
+
+        public UpgradeShop.Refusal? BuyUpgrade(UpgradeTrack track)
+        {
+            var r = UpgradeShop.Buy(track, Progress, Now);
+            if (r == null) Save();
+            return r;
+        }
+
+        public int? FixPart(CarPart part, int slot)
+        {
+            var paid = Mechanic.Fix(part, slot, Progress, Now);
+            if (paid != null) Save();
+            return paid;
+        }
+
+        public CollisionRepair.Refusal? RepairBody(int slot)
+        {
+            var r = CollisionRepair.Repair(Progress, slot, Now);
+            if (r == null) Save();
+            return r;
+        }
+
+        public int? FitRims(RimSetup setup, int slot)
+        {
+            var r = RimShop.Fit(setup, slot, Progress, Now);
+            if (r == null) Save();
+            return r;
+        }
+
+        public Achievements.Refusal? ClaimTrophy(string id)
+        {
+            var r = Achievements.Claim(id, Progress, Now);
+            if (r == null) Save();
+            return r;
+        }
+
+        public Bank.Refusal? Deposit(int amount)
+        {
+            var r = Bank.Deposit(amount, Progress, Today, Now);
+            if (r == null) Save();
+            return r;
+        }
+
+        public Bank.Refusal? Withdraw(int amount)
+        {
+            var r = Bank.Withdraw(amount, Progress, Today, Now);
+            if (r == null) Save();
+            return r;
+        }
+
+        /// <summary>Interest since the last visit (when the Business app opens).</summary>
+        public int AccrueInterest()
+        {
+            if (Progress.Bank.Balance <= 0 && Progress.Bank.LastInterestDay < 0) return 0;
+            int paid = Bank.Accrue(Progress, Today, Now);
+            if (paid > 0) Save();
+            return paid;
+        }
+
         public int ChargeFee(CityEventKind kind)
         {
             int paid = kind == CityEventKind.Busted ? StreetFees.Busted(Progress, Now)

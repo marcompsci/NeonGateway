@@ -92,7 +92,7 @@ namespace NeonCore
 
     /// <summary>The cars the player can own and how to get them (catalogue data only; buying needs
     /// PlayerProgress, which isn't ported yet).</summary>
-    public static class CarLineup
+    public static partial class CarLineup
     {
         public static readonly IReadOnlyList<CarEntry> All = new[]
         {

@@ -278,7 +278,7 @@ namespace NeonGateway
                         oil += ue * 0.12f;
                         // Eye socket: the lid and the hollow under the brow sit deeper and darker.
                         float sock = Gauss(fx - (e.x + side * 0.002f * m), fy - (e.y + 0.003f * m), 0.017f * m, 0.011f * m);
-                        col = Mul(col, Lerp(Color.white, new Color(0.84f, 0.8f, 0.8f), sock * (0.55f + 0.3f * age)));
+                        col = Mul(col, Lerp(Color.white, new Color(0.88f, 0.84f, 0.84f), sock * (0.35f + 0.3f * age)));
                     }
                     // Nose tip and T-zone oiliness; redness on the nose tip.
                     float noseG = Gauss(fx - f.Nose.x, fy - (f.Nose.y + 0.012f * m), 0.009f * m, 0.02f * m);
@@ -349,15 +349,16 @@ namespace NeonGateway
                         var dir = new Vector2(side * Mathf.Cos(angDeg), Mathf.Sin(angDeg));
                         var across = new Vector2(-dir.y, dir.x);
                         float py = fy - (s == 0 ? browTilt : -browTilt);
-                        float u = (fx * across.x + py * across.y) / (0.00045f * m);
-                        float along = (fx * dir.x + py * dir.y) / (0.0045f * m);
+                        float u = (fx * across.x + py * across.y) / (0.0008f * m);
+                        float along = (fx * dir.x + py * dir.y) / (0.006f * m);
                         int strand = Mathf.FloorToInt(u);
                         float fu = u - strand;
                         float seg = along + Hash(strand, 0, 61) * 7f;
-                        float present = Hash(strand, Mathf.FloorToInt(seg), 62);
-                        float hairLine = Smooth(0.5f, 0.15f, Mathf.Abs(fu - 0.5f)) * (present > 0.35f ? 1f : 0f) * Smooth(0.0f, 0.25f, seg - Mathf.Floor(seg)) * Smooth(1f, 0.75f, seg - Mathf.Floor(seg));
-                        float density = Smooth(0.05f, 0.55f, brows);
-                        float wgt = Mathf.Clamp01(density * (0.35f + 0.85f * hairLine)) * (l.Frame == 1 ? 0.85f : 1f);
+                        // Fine hairs over a soft base (no on/off gating: that read as dots).
+                        float hairLine = Smooth(0.5f, 0.1f, Mathf.Abs(fu - 0.5f)) * (0.35f + 0.65f * Hash(strand, Mathf.FloorToInt(seg), 62))
+                                         * (0.7f + 0.3f * HumanDetail.Noise(fx, fy, 3f, 64));
+                        float density = Smooth(0.03f, 0.6f, brows);
+                        float wgt = Mathf.Clamp01(density * (0.35f + 0.5f * hairLine)) * (l.Frame == 1 ? 0.68f : 0.8f);
                         col = Lerp(col, brow * (0.85f + 0.3f * Hash(strand, 5, 63)), wgt);
                         oil = Mathf.Lerp(oil, 0.15f, wgt);
                     }
@@ -372,17 +373,22 @@ namespace NeonGateway
                         oil = Mathf.Lerp(oil, lipstick ? 0.95f : 0.72f - 0.25f * age, lips);
                     }
                     col = Lerp(col, mouth, mth);
-                    // Teeth and gums: whiter at the centre, the gum line pinker, shadowed inside.
+                    // Teeth, gums and tongue (their own strip at the bottom of the map, masks C.a,
+                    // D.a and D.b): ivory teeth with darker gaps, pink gums, a matte tongue.
+                    float tongue = d.z, gums = d.w;
                     if (inn > 0.001f)
                     {
-                        float tx = Mathf.Abs(fx - f.Mouth.x) / Mathf.Max(1f, f.MouthW);
-                        var teeth = Lerp(new Color(0.86f, 0.83f, 0.76f), new Color(0.55f, 0.46f, 0.42f), Smooth(0.2f, 0.9f, tx));
-                        float gap = Mathf.Abs(Mathf.Sin(fx / (0.0045f * m) * Mathf.PI));
-                        teeth = Scale(teeth, 0.85f + 0.15f * gap);
-                        var gum = Mul(skin, new Color(1.1f, 0.62f, 0.62f));
-                        float gumW = Smooth(0.4f, 0.9f, Mathf.Abs(fy - f.Mouth.y) / Mathf.Max(1f, 0.004f * m));
-                        col = Lerp(col, Lerp(teeth, gum, gumW * 0.6f), inn);
+                        float gap = Mathf.Abs(Mathf.Sin(fx / (0.0042f * m) * Mathf.PI));
+                        var teeth = Scale(Lerp(new Color(0.84f, 0.81f, 0.74f), new Color(0.93f, 0.9f, 0.84f), Hash(Mathf.FloorToInt(fx / (0.0042f * m)), 3, 9)), 0.8f + 0.2f * gap);
+                        var gum = Mul(Lerp(skin, new Color(0.75f, 0.45f, 0.45f), 0.6f), new Color(1.1f, 0.7f, 0.7f));
+                        col = Lerp(col, Lerp(teeth, gum, gums), inn);
                         oil = Mathf.Lerp(oil, 0.85f, inn);
+                    }
+                    if (tongue > 0.001f)
+                    {
+                        var tc = Mul(Lerp(skin, new Color(0.72f, 0.42f, 0.42f), 0.7f), new Color(1.05f, 0.72f, 0.72f));
+                        col = Lerp(col, Scale(tc, 0.85f + 0.15f * HumanDetail.Noise(fx, fy, 2f, 13)), tongue);
+                        oil = Mathf.Lerp(oil, 0.6f, tongue);
                     }
                     col = Lerp(col, lash, Mathf.Clamp01(lsh * (1f + l.Liner)));
                     if (!hi)
@@ -632,20 +638,21 @@ namespace NeonGateway
             }
             if (kind == "hoodie")
             {
-                if (torso && my > 0.86f && my < 0.93f) return Scale(c, 0.85f);
-                if (torso && Mathf.Abs(fx) < 0.09f && my > 0.73f && my < 0.86f && (Mathf.Abs(Mathf.Abs(fx) - 0.088f) < 0.004f || Mathf.Abs(my - 0.735f) < 0.004f)) return Scale(c, 0.75f);
+                // (atlas my = 1.8 m - height on the torso; see Tools/people/body.py)
+                if (torso && my > 0.82f && my < 0.89f) return Scale(c, 0.85f);
+                if (torso && Mathf.Abs(fx) < 0.09f && my > 0.70f && my < 0.82f && (Mathf.Abs(Mathf.Abs(fx) - 0.088f) < 0.004f || Mathf.Abs(my - 0.705f) < 0.004f)) return Scale(c, 0.75f);
                 if (!torso && mx < 1.82f && my > 0.47f && my < 0.53f) return Scale(c, 0.85f);
             }
             if (kind == "jacket")
             {
                 if (torso && Mathf.Abs(Mathf.Abs(fx) - 0.03f) < 0.004f && my > 0.38f) return Scale(c, 0.6f);
                 if (torso && Mathf.Abs(fx) < 0.0015f && my > 0.38f) return new Color(0.6f, 0.6f, 0.62f);
-                if (torso && my > 0.86f && my < 0.94f) return Scale(c, 0.85f);
+                if (torso && my > 0.83f && my < 0.89f) return Scale(c, 0.85f);
             }
             if (kind == "trousers" || kind == "shorts")
             {
-                if (torso && my > 0.80f && my < 0.84f) return Scale(c, 0.85f);
-                if (torso && Mathf.Abs(fx) < 0.003f && my > 0.84f) return Scale(c, 0.75f);
+                if (torso && my > 0.75f && my < 0.79f) return Scale(c, 0.85f);
+                if (torso && Mathf.Abs(fx) < 0.003f && my > 0.79f && my < 0.91f) return Scale(c, 0.75f);
                 if (!torso && mx > 1.82f && mx < 3.02f)
                 {
                     float lu = (mx - 1.82f) % 0.6f;
@@ -654,7 +661,7 @@ namespace NeonGateway
             }
             if (kind == "tee" || kind == "longsleeve" || kind == "tank")
             {
-                if (torso && my > 0.27f && my < 0.30f && Mathf.Abs(fx) < 0.12f && kind != "tank") return Scale(c, 0.9f);
+                // (collars and hems get their rib/stitch from the normal map's island edges)
             }
             return c;
         }

@@ -3,7 +3,7 @@ using System;
 namespace NeonCore
 {
     // Minimal pieces of Swift Models/Progress.swift, Economy/UpgradeShop.swift and Economy/Properties.swift
-    // that the street simulation needs. Buying, saving and XP awards (PlayerProgress) are not ported yet.
+    // that the street simulation needs, plus upgrade buying (UpgradeShop.NextTier / Check / Buy).
 
     public enum UpgradeTrack { Speed, Handling, Durability }
 
@@ -57,6 +57,85 @@ namespace NeonCore
         public static string EffectText(UpgradeTrack track) =>
             track == UpgradeTrack.Speed ? "+8% top speed, +6% acceleration"
             : track == UpgradeTrack.Handling ? "+10% steering, firmer grip" : "+1 hull point";
+
+        /// <summary>What the Unity garage calls each track.</summary>
+        public static string Label(UpgradeTrack track) =>
+            track == UpgradeTrack.Speed ? "Engine" : track == UpgradeTrack.Handling ? "Tyres & suspension" : "Armour";
+
+        public static readonly UpgradeTrack[] Tracks = { UpgradeTrack.Speed, UpgradeTrack.Handling, UpgradeTrack.Durability };
+
+        // MARK: Buying (Swift `nextTier`, `check`, `buy`)
+
+        public readonly struct Tier : IEquatable<Tier>
+        {
+            public readonly UpgradeTrack Track;
+            /// <summary>The level this purchase reaches (1...4).</summary>
+            public readonly int Level;
+            public readonly int Cost;
+            public readonly int RequiredRepLevel;
+            public Tier(UpgradeTrack track, int level, int cost, int rep) { Track = track; Level = level; Cost = cost; RequiredRepLevel = rep; }
+            public bool Equals(Tier o) => Track == o.Track && Level == o.Level && Cost == o.Cost && RequiredRepLevel == o.RequiredRepLevel;
+            public override bool Equals(object obj) => obj is Tier o && Equals(o);
+            public override int GetHashCode() => HashCode.Combine(Track, Level, Cost);
+        }
+
+        public enum RefusalKind { Maxed, NeedsRep, NeedsCredits }
+
+        public readonly struct Refusal : IEquatable<Refusal>
+        {
+            public readonly RefusalKind Kind;
+            /// <summary>NeedsRep: the level. NeedsCredits: credits short.</summary>
+            public readonly int Amount;
+            public Refusal(RefusalKind kind, int amount = 0) { Kind = kind; Amount = amount; }
+            public bool Equals(Refusal o) => Kind == o.Kind && Amount == o.Amount;
+            public override bool Equals(object obj) => obj is Refusal o && Equals(o);
+            public override int GetHashCode() => HashCode.Combine(Kind, Amount);
+            public override string ToString() => $"{Kind}({Amount})";
+            public string Message() => Kind == RefusalKind.Maxed ? "Maxed out." : Kind == RefusalKind.NeedsRep ? $"Needs rep level {Amount}." : $"You're ¢{Amount:N0} short.";
+        }
+
+        public static Tier? NextTier(UpgradeTrack track, UpgradeLevels levels)
+        {
+            int current = Level(track, levels);
+            if (current >= MaxLevel) return null;
+            return new Tier(track, current + 1, Costs[current], RepGates[current]);
+        }
+
+        /// <summary>Whether the next level of `track` can be bought now; if not, why.</summary>
+        public static Refusal? Check(UpgradeTrack track, PlayerProgress p, out Tier tier)
+        {
+            tier = default;
+            if (!(NextTier(track, p.Upgrades) is Tier t)) return new Refusal(RefusalKind.Maxed);
+            tier = t;
+            if (ProgressionRules.Level(p.ReputationXP) < t.RequiredRepLevel) return new Refusal(RefusalKind.NeedsRep, t.RequiredRepLevel);
+            if (p.Credits < t.Cost) return new Refusal(RefusalKind.NeedsCredits, t.Cost - p.Credits);
+            return null;
+        }
+
+        /// <summary>Buys the next level: takes the credits and raises the track. Changes nothing if refused.</summary>
+        public static Refusal? Buy(UpgradeTrack track, PlayerProgress p, double now = 0) => Buy(track, p, out _, now);
+
+        public static Refusal? Buy(UpgradeTrack track, PlayerProgress p, out Tier tier, double now = 0)
+        {
+            if (Check(track, p, out tier) is Refusal r) return r;
+            p.Credits -= tier.Cost;
+            var u = p.Upgrades;
+            if (track == UpgradeTrack.Speed) u.Speed = tier.Level;
+            else if (track == UpgradeTrack.Handling) u.Handling = tier.Level;
+            else u.Durability = tier.Level;
+            p.Upgrades = u;
+            var name = track.ToString();
+            p.Books.Record(-tier.Cost, LedgerCategory.Upgrades, $"{name} level {tier.Level}", now);
+            p.Career.UpgradesBought += 1;
+            return null;
+        }
+
+        /// <summary>The handling the player's own car drives with: stock spec, then upgrades, then wear.</summary>
+        public static VehicleSpec OwnedSpec(VehicleID model, UpgradeLevels levels, CarWear wear)
+        {
+            var s = Spec(model.Spec(), levels);
+            return wear != null ? wear.Apply(s) : s;
+        }
     }
 
     /// <summary>How generously shots snap to targets (Settings).</summary>

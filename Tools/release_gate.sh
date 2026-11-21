@@ -28,6 +28,12 @@ else
   if [ -z "$t" ]; then NOTRUN "EditMode tests (no result in $S)"
   elif echo "$t" | grep -q 'failed="0"'; then PASS "EditMode tests: $t"; else FAIL "EditMode tests: $t"; fi
   grep -q "\[NG Smoke\] OK" "$S" && PASS "smoke test: boot, drive, exit, walk, knockout recovery" || FAIL "smoke test (see $S)"
+  # Round 3: one smoke line per feature area (Assets/Game/Meta/FeatureSmoke.cs).
+  missing=""
+  for area in weather damage tyres lights dealer homes upgrades photo trophies controller ghost quality accessibility; do
+    grep -q "\[NG Smoke\] $area ok" "$S" || missing="$missing $area"
+  done
+  [ -z "$missing" ] && PASS "smoke test: rain, damage + repair, tyres, night lights, dealer, homes, upgrades, photo + gallery, trophies, touch path, ghosts, adaptive quality, accessibility" || FAIL "smoke areas missing from $S:$missing"
 fi
 
 # --- 2. Exported Xcode project -----------------------------------------------------------------
@@ -36,6 +42,9 @@ else
   [ "$(pl ITSAppUsesNonExemptEncryption)" = "false" ] && PASS "export compliance: ITSAppUsesNonExemptEncryption = NO" || FAIL "ITSAppUsesNonExemptEncryption missing or not NO"
   if /usr/libexec/PlistBuddy -c "Print :NSAppTransportSecurity" "$PLIST" 2>/dev/null | grep -q "AllowsArbitraryLoads"; then FAIL "ATS: arbitrary loads allowed"
   else PASS "ATS: no arbitrary-loads exception"; fi
+  # Photo mode keeps pictures inside the app: no Photos-library, camera or microphone permission may appear.
+  media=$(grep -oE "NS(PhotoLibrary|PhotoLibraryAdd|Camera|Microphone)UsageDescription" "$PLIST" | sort -u | tr '\n' ' ')
+  [ -z "$media" ] && PASS "no Photos, camera or microphone permission keys (photo mode saves in the app only)" || FAIL "media permission keys present: $media"
   usage=$(grep -oE "NS[A-Za-z]+UsageDescription" "$PLIST" | sort -u | tr '\n' ' ')
   [ -z "$usage" ] && PASS "no permission prompts declared (the game asks for none)" || MANUAL "permission strings present, check each is used and explained: $usage"
   ver=$(pl CFBundleShortVersionString); build=$(pl CFBundleVersion)
@@ -84,6 +93,12 @@ sec=$(grep -rIlE "BEGIN (EC |RSA )?PRIVATE KEY|AuthKey_[A-Z0-9]{10}|sk_live_|AKI
 [ -z "$(find . \( -name '*.p8' -o -name '*.p12' -o -name '*.mobileprovision' \) 2>/dev/null | grep -vE '^./(Library|Builds)/' | head -1)" ] && PASS "no certificates, keys or profiles in the project folder (built apps under Builds/ carry their own embedded profile)" || FAIL "certificate/key/profile file inside the project"
 net=$(grep -rIlE "UnityWebRequest|\bWWW\(|HttpClient|TcpClient|Socket\(|NSURLSession|Application\.OpenURL" Assets/Game Assets/NeonCore Assets/Plugins 2>/dev/null)
 [ -z "$net" ] && PASS "no networking code (offline game, nothing sent anywhere)" || FAIL "networking code found, privacy answers and docs must change: $net"
+photos=$(grep -rIlE "UIImageWriteToSavedPhotosAlbum|PHPhotoLibrary|PHAssetChangeRequest|ALAssetsLibrary|NSPhotoLibrary|ScreenCapture\.CaptureScreenshot|UIActivityViewController|AVCaptureDevice|Microphone\.Start|WebCamTexture" Assets/Game Assets/NeonCore Assets/Plugins 2>/dev/null)
+[ -z "$photos" ] && PASS "no Photos-library, share-sheet, camera or microphone code" || FAIL "media/sharing code found (would need permission strings and privacy answers): $photos"
+iap=$(grep -rIlE "StoreKit|UnityEngine\.Purchasing|SKPaymentQueue|SKProduct" Assets/Game Assets/NeonCore Assets/Plugins 2>/dev/null)
+[ -z "$iap" ] && PASS "no in-app purchase code (the shops take in-game credits only)" || FAIL "purchase code found: $iap"
+grep -q 'Path.Combine(Application.persistentDataPath, "Photos")' Assets/Game/Meta/PhotoGallery.cs 2>/dev/null \
+  && PASS "photo gallery is in the app's own data folder (persistentDataPath/Photos)" || FAIL "photo gallery location changed: check Assets/Game/Meta/PhotoGallery.cs"
 brand=$(grep -rIniE "ferrari|porsche|lamborghini|chevrolet|toyota|honda|ducati|yamaha|kawasaki|\bbmw\b|mercedes|nike|adidas|rockstar|\bgta\b|grand theft|vice city|los santos|liberty city" Assets/Game Assets/NeonCore Tools/vehicles Tools/people 2>/dev/null | grep -v release_gate.sh | head -3)
 [ -z "$brand" ] && PASS "no real brand or franchise names in game text or asset generators" || FAIL "brand names: $brand"
 cs=ProjectSettings/UnityConnectSettings.asset
@@ -92,6 +107,7 @@ on=$(grep -E "m_EngineDiagnosticsEnabled: 1|m_EnableCloudDiagnosticsReporting: 1
 
 # --- 4. Things only a person can confirm ------------------------------------------------------
 MANUAL "fresh install on an iPhone: cold start, drive, get out, walk, punch, get busted, background/foreground"
+MANUAL "on an iPhone: rain at night, photo mode capture/delete, a game controller (connect, drive, menus, disconnect), text size at 1.4x"
 MANUAL "App Store Connect: Paid Applications / beta agreement active (external testing needs it)"
 MANUAL "App Store Connect: age rating questionnaire matches docs/app-review-notes.md"
 MANUAL "App Store Connect: App Privacy = Data Not Collected; privacy policy URL works"

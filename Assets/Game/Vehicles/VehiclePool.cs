@@ -20,6 +20,7 @@ namespace NeonGateway
             {
                 var v = stack.Pop();
                 v.SetPaint(colour, 0.72f, 0.06f);
+                v.ResetLook();
                 v.SetVisible(true);
                 Reused++;
                 return v;
@@ -47,7 +48,7 @@ namespace NeonGateway
                 while (kv.Value.Count > 0)
                 {
                     var v = kv.Value.Pop();
-                    if (Application.isPlaying) Object.Destroy(v.Root); else Object.DestroyImmediate(v.Root);
+                    v.Dispose();
                 }
         }
     }

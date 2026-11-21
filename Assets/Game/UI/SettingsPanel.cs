@@ -5,7 +5,9 @@ using UnityEngine;
 namespace NeonGateway
 {
     /// <summary>
-    /// Settings: volumes, haptics, camera, graphics, units and hand. Every change is saved at once (own key,
+    /// Settings: volumes, haptics, camera, graphics (adaptive quality, the performance overlay), units, hand,
+    /// weather and accessibility (text size, colour-blind markers, reduced motion, high contrast, subtitles).
+    /// Every change is saved at once (own key,
     /// "neon.unity.settings.v1") and applied live through GameSession.SettingsChanged.
     /// </summary>
     public sealed class SettingsPanel
@@ -13,8 +15,8 @@ namespace NeonGateway
         public readonly Fader Fader;
         public event Action Closed;
         readonly GameSession session;
-        NeonSlider master, music, sfx, sensitivity;
-        NeonSwitch haptics, invert, radio;
+        NeonSlider master, music, sfx, sensitivity, textSize;
+        NeonSwitch haptics, invert, radio, clearWeather, colourBlind, reducedMotion, highContrast, subtitles, adaptive, perfOverlay;
         Segmented graphics, fps, units, hand;
 
         public SettingsPanel(RectTransform parent, GameSession session)
@@ -52,6 +54,22 @@ namespace NeonGateway
             Ui.Body(list, "Performance draws at 75% resolution with shorter shadows: cooler phone, longer battery. Quality is full resolution.", 22);
             fps = Ui.Choice(list, "Frame rate", new[] { "30 fps (battery)", "60 fps (smooth)" }, s.FrameRate <= 30 ? 0 : 1, i => session.ChangeSettings(x => x.FrameRate = i == 0 ? 30 : 60));
             units = Ui.Choice(list, "Speed in", new[] { "km/h", "mph" }, s.UseMph ? 1 : 0, i => session.ChangeSettings(x => x.UseMph = i == 1));
+            adaptive = Ui.Switch(list, "Adaptive quality", s.AdaptiveQuality, v => session.ChangeSettings(x => x.AdaptiveQuality = v));
+            Ui.Body(list, "Steps resolution, shadow distance and how far away people are drawn down (and back up) to hold the frame rate.", 22);
+            perfOverlay = Ui.Switch(list, "Performance overlay", s.PerfOverlay, v => session.ChangeSettings(x => x.PerfOverlay = v));
+
+            Ui.Heading(list, "Weather", Ui.Magenta, 32);
+            clearWeather = Ui.Switch(list, "Clear weather only", s.ClearWeatherOnly, v => session.ChangeSettings(x => x.ClearWeatherOnly = v));
+            Ui.Body(list, "Otherwise it rains now and then: wet roads are slippery and brakes take longer.", 22);
+
+            Ui.Heading(list, "Accessibility", Ui.Magenta, 32);
+            textSize = Ui.Slider(list, "Text size", s.TextScale, v => session.ChangeSettings(x => x.TextScale = Mathf.Round(v * 20f) / 20f), GameSettings.MinTextScale, GameSettings.MaxTextScale);
+            colourBlind = Ui.Switch(list, "Colour-blind-safe markers", s.ColourBlindMarkers, v => session.ChangeSettings(x => x.ColourBlindMarkers = v));
+            reducedMotion = Ui.Switch(list, "Reduced motion", s.ReducedMotion, v => session.ChangeSettings(x => x.ReducedMotion = v));
+            Ui.Body(list, "No camera shake or speed zoom, screens fade instead of sliding, and job cameras cut instead of flying.", 22);
+            highContrast = Ui.Switch(list, "High-contrast HUD", s.HighContrastHud, v => session.ChangeSettings(x => x.HighContrastHud = v));
+            subtitles = Ui.Switch(list, "Subtitles for sounds and radio", s.Subtitles, v => session.ChangeSettings(x => x.Subtitles = v));
+            Ui.Body(list, "Game controllers work too: drive, walk and use every menu with one connected.", 22);
 
             Ui.Heading(list, "About", Ui.Magenta, 32);
             Ui.Body(list, "Neon Getaway is played offline. No accounts, no ads, nothing leaves your phone. Your progress is saved on this device.", 22);
@@ -63,6 +81,8 @@ namespace NeonGateway
             master.Set(s.MasterVolume); music.Set(s.MusicVolume); sfx.Set(s.SfxVolume); sensitivity.Set(s.CameraSensitivity);
             haptics.Set(s.Haptics); invert.Set(s.InvertLook); radio.Set(s.RadioOn);
             graphics.Set((int)s.Graphics); fps.Set(s.FrameRate <= 30 ? 0 : 1); units.Set(s.UseMph ? 1 : 0); hand.Set(s.LeftHanded ? 1 : 0);
+            textSize.Set(s.TextScale); clearWeather.Set(s.ClearWeatherOnly); colourBlind.Set(s.ColourBlindMarkers); reducedMotion.Set(s.ReducedMotion);
+            highContrast.Set(s.HighContrastHud); subtitles.Set(s.Subtitles); adaptive.Set(s.AdaptiveQuality); perfOverlay.Set(s.PerfOverlay);
             Fader.Rt.SetAsLastSibling();
             Fader.Show(true);
         }
@@ -80,5 +100,10 @@ namespace NeonGateway
         /// <summary>For the smoke test: flip a switch and a choice the way a tap would.</summary>
         public void ScriptToggleHaptics() => haptics.Toggle();
         public void ScriptChooseUnits(int i) => units.Click(i);
+        public void ScriptToggleClearWeather() => clearWeather.Toggle();
+        public void ScriptToggleReducedMotion() => reducedMotion.Toggle();
+        public void ScriptToggleSubtitles() => subtitles.Toggle();
+        public void ScriptToggleHighContrast() => highContrast.Toggle();
+        public void ScriptToggleColourBlind() => colourBlind.Toggle();
     }
 }

@@ -10,7 +10,7 @@ namespace NeonGateway
     /// the ground floor, facades above, rooftop plant), container stacks on the docks, quay walls
     /// and the bay. Everything is merged into a handful of meshes per material.
     /// </summary>
-    public sealed class CityBuilder
+    public sealed partial class CityBuilder
     {
         public const float Tile = 10f;      // metres (128 points)
         public const float Kerb = 0.15f;
@@ -22,6 +22,7 @@ namespace NeonGateway
         public readonly List<Vector3> LampPositions = new List<Vector3>();
 
         Material asphalt, paving, plaza, grass, dock, curb, roof, roofPlant, line, yellow, water, quay, alley, fence, lampPole, lampHead, trunk, leaves, shop;
+        MeshBuilder dress;
         Material[] facades, containers;
 
         public CityBuilder(District district, Transform parent)
@@ -82,8 +83,12 @@ namespace NeonGateway
                 containers[i] = Mats.Mapped("c.cont" + i, Textures.Ribbed(cols[i]), black, Color.black, 0.35f);
         }
 
+        /// <summary>The city built most recently (preview shots reach it for wet roads).</summary>
+        public static CityBuilder Last { get; private set; }
+
         public Transform Build()
         {
+            Last = this;
             MakeMaterials();
             var ground = new MeshBuilder();
             var marks = new MeshBuilder();
@@ -138,15 +143,21 @@ namespace NeonGateway
                     }
                 }
 
+            MakeDressingMaterials();
+            dress = new MeshBuilder();
             Markings(marks);
             Buildings(blocks);
             Lamps(props);
             Safehouse(blocks);
+            StreetFurniture(dress, props);
 
             ground.Bake("Ground", root, shadows: false);
             marks.Bake("Markings", root, shadows: false);
             blocks.Bake("Buildings", root).AddComponent<MeshCollider>();
             props.Bake("Props", root);
+            dress.Bake("Dressing", root, shadows: false);
+            Spill();
+            Puddles();
             Water();
             return root;
         }
@@ -357,7 +368,9 @@ namespace NeonGateway
                 float cx = x0 + (x1 - x0) * (0.3f + 0.4f * Hash(c0, r0)), cz = z0 + (z1 - z0) * 0.4f;
                 b.Box(roofPlant, roofPlant, new Vector3(cx - 1.5f, top, cz - 1f), new Vector3(cx + 1.5f, top + 1.6f, cz + 1f));
                 b.Box(roof, roof, new Vector3(cx + 2.5f, top, cz + 1.5f), new Vector3(cx + 4f, top + 2.6f, cz + 3f));
+                Rooftop(dress, x0, z0, x1, z1, top, c0, r0);
             }
+            Frontage(dress, x0, z0, x1, z1, shopH, top, facade, c0 * 31 + r0);
         }
 
         /// <summary>A box whose sides use separate u/v scales (facade tiles aren't square).</summary>
@@ -401,15 +414,26 @@ namespace NeonGateway
             else b.Box(fence, fence, new Vector3(x0, 0, mz - 0.04f), new Vector3(x1, 2.4f, mz + 0.04f));
         }
 
+        /// <summary>A tree: a tapered trunk and a crown of faceted blobs in two greens (one of three shapes).</summary>
         void Tree(MeshBuilder b, float x, float z, float s)
         {
-            b.Box(trunk, trunk, new Vector3(x - 0.15f * s, Kerb, z - 0.15f * s), new Vector3(x + 0.15f * s, Kerb + 2.6f * s, z + 0.15f * s));
-            // Foliage: three offset boxes read as a rounded crown once shaded.
-            for (int i = 0; i < 3; i++)
+            int kind = Mathf.FloorToInt(Hash((int)(x * 7), (int)(z * 3)) * 3f) % 3;
+            float trunkH = (kind == 2 ? 3.4f : 2.4f) * s;
+            b.Cylinder(trunk, null, new Vector3(x, Kerb, z), 0.2f * s, trunkH * 0.55f, 6);
+            b.Cylinder(trunk, trunk, new Vector3(x, Kerb + trunkH * 0.55f, z), 0.13f * s, trunkH * 0.5f, 6);
+            float top = Kerb + trunkH;
+            if (kind == 2)
             {
-                float ox = (i - 1) * 0.7f * s, oy = (i == 1 ? 0.9f : 0f) * s;
-                b.Box(leaves, leaves, new Vector3(x + ox - 1.3f * s, Kerb + (2.4f + oy) * s, z - 1.3f * s + i * 0.3f), new Vector3(x + ox + 1.3f * s, Kerb + (4.6f + oy) * s, z + 1.3f * s + i * 0.3f));
+                // Tall and narrow (a poplar).
+                b.Blob(leaves, new Vector3(x, top + 1.2f * s, z), new Vector3(1.1f, 2.4f, 1.1f) * s);
+                b.Blob(leavesDark, new Vector3(x + 0.2f * s, top + 2.6f * s, z - 0.1f * s), new Vector3(0.8f, 1.6f, 0.8f) * s);
+                return;
             }
+            float w = kind == 0 ? 1.0f : 1.25f;
+            b.Blob(leaves, new Vector3(x, top + 0.9f * s, z), new Vector3(1.9f * w, 1.4f, 1.9f * w) * s);
+            b.Blob(leavesDark, new Vector3(x - 0.9f * s, top + 0.5f * s, z + 0.5f * s), new Vector3(1.2f * w, 1.0f, 1.2f * w) * s);
+            b.Blob(leavesDark, new Vector3(x + 0.8f * s, top + 0.6f * s, z - 0.6f * s), new Vector3(1.1f * w, 1.0f, 1.1f * w) * s);
+            b.Blob(leaves, new Vector3(x + 0.2f * s, top + 1.9f * s, z + 0.1f * s), new Vector3(1.2f * w, 1.0f, 1.2f * w) * s);
         }
 
         /// <summary>Street lamps on the kerbside of sidewalks, about every 20 m.</summary>

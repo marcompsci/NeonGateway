@@ -15,7 +15,10 @@ namespace NeonGateway
     /// </summary>
     public sealed class Hud
     {
-        readonly Text clock, speed, wanted, toast, credits, creditDelta, objective, timer, tutorial, tutorialStep, radioLabel, nowPlaying;
+        readonly Text clock, speed, toast, credits, creditDelta, objective, timer, tutorial, tutorialStep, radioLabel, nowPlaying, caption, perf, padPrompt;
+        readonly Image[] stars = new Image[5];
+        readonly List<Image> plates = new List<Image>();
+        float captionTime;
         readonly Image health, jobPanel;
         readonly RectTransform wantedRt, creditDeltaRt, tutorialRt, nowPlayingRt;
         public readonly MapView Minimap;
@@ -59,10 +62,17 @@ namespace NeonGateway
             credits.color = Ui.Gold;
             creditDelta = Label(Root, "CreditDelta", new Vector2(1, 1), new Vector2(-28, -166), 30, TextAnchor.UpperRight, 420);
             creditDeltaRt = creditDelta.rectTransform;
-            wanted = Label(Root, "Wanted", new Vector2(1, 1), new Vector2(-28, -168), 40, TextAnchor.UpperRight, 420);
-            wanted.color = Ui.Gold;
-            wantedRt = wanted.rectTransform;
-            wantedRt.pivot = new Vector2(1, 1);
+            // Heat: five drawn stars (the font's star glyphs aren't on every device).
+            wantedRt = Ui.Rect("Wanted", Root);
+            Ui.Place(wantedRt, new Vector2(1, 1), new Vector2(-28, -168), new Vector2(5 * 40, 40));
+            for (int i = 0; i < 5; i++)
+            {
+                var img = Icons.Add(wantedRt, Icons.Kind.StarOutline, Ui.Gold, 38);
+                Ui.Place(img.rectTransform, new Vector2(0, 0.5f), new Vector2(i * 40, 0), new Vector2(38, 38));
+                img.rectTransform.pivot = new Vector2(0, 0.5f);
+                stars[i] = img;
+            }
+            wantedRt.gameObject.SetActive(false);
 
             // Top centre: the job.
             jobPanel = Ui.Panel(Root, "Job", Ui.Ink, Ui.Gold, false);
@@ -79,6 +89,13 @@ namespace NeonGateway
             nowPlaying.color = Ui.Magenta;
             nowPlayingRt = nowPlaying.rectTransform;
             speed = Label(Root, "Speed", new Vector2(1, 0), new Vector2(-330, 30), 48, TextAnchor.LowerRight, 400);
+            // Captions for important sounds (Settings › Subtitles), above the tutorial prompt.
+            caption = Label(Root, "Caption", new Vector2(0.5f, 0), new Vector2(0, 170), 26, TextAnchor.LowerCenter, 1000);
+            caption.color = Ui.Cream;
+            perf = Label(Root, "Perf", new Vector2(0, 1), new Vector2(34, -306), 20, TextAnchor.UpperLeft, 520);
+            perf.color = Ui.Good;
+            padPrompt = Label(Root, "PadPrompts", new Vector2(0.5f, 0), new Vector2(0, 8), 22, TextAnchor.LowerCenter, 1400);
+            padPrompt.color = Ui.Dim;
 
             // Tutorial prompt, bottom centre (between the stick and the buttons).
             var tut = Ui.Panel(Root, "Tutorial", Ui.Ink, Ui.Teal, false);
@@ -124,6 +141,21 @@ namespace NeonGateway
 
         public void SetVisible(bool on) { if (Root.gameObject.activeSelf != on) Root.gameObject.SetActive(on); }
 
+        /// <summary>A new game or a rebuilt city: the credit counter snaps instead of rolling a huge delta.</summary>
+        public void ResetCounters()
+        {
+            lastCredits = int.MinValue;
+            deltaTime = 0;
+            creditDelta.text = "";
+            lastStars = -1;
+            lastMinute = -1;
+            lastSpeed = int.MinValue;
+            lastTimer = int.MinValue;
+            lastObjective = null;
+            toast.text = "";
+            toastTime = 0;
+        }
+
         /// <summary>Per frame.</summary>
         public void Show(CityVehicle car, float hour, City city, int creditsNow, bool mph, MissionDirector job, float cameraYaw, float playerYaw, float dt)
         {
@@ -141,7 +173,7 @@ namespace NeonGateway
             }
             float hp = Mathf.Clamp01((float)(city.Health / City.MaxHealth));
             health.fillAmount = hp;
-            health.color = hp < 0.3f ? Ui.Danger : hp < 0.6f ? Ui.Sunset : Ui.Good;
+            health.color = hp < 0.3f ? Ui.HealthLow : hp < 0.6f ? Ui.HealthMid : Ui.HealthGood;
 
             // Credits roll toward the real number.
             if (lastCredits == int.MinValue) { lastCredits = creditsNow; shownCredits = creditsNow; credits.text = Ui.Credits(creditsNow); }
@@ -167,19 +199,21 @@ namespace NeonGateway
             }
 
             // Heat: stars flash when they rise, blink while chased.
-            int stars = Mathf.Clamp(city.Pursuit.Heat.Stars, 0, 5);
-            if (stars != lastStars)
+            int heat = Mathf.Clamp(city.Pursuit.Heat.Stars, 0, 5);
+            if (heat != lastStars)
             {
-                if (stars > lastStars) starFlash = 1f;
-                lastStars = stars;
-                wanted.text = stars > 0 ? new string('★', stars) + new string('☆', 5 - stars) : "";
+                if (heat > lastStars) starFlash = 1f;
+                lastStars = heat;
+                wantedRt.gameObject.SetActive(heat > 0);
+                for (int i = 0; i < 5; i++) stars[i].sprite = Icons.Get(i < heat ? Icons.Kind.Star : Icons.Kind.StarOutline);
             }
             bool chased = false;
             for (int i = 0; i < city.Pursuit.Patrols.Count; i++) if (city.Pursuit.Patrols[i].Mode == PatrolMode.Chase) { chased = true; break; }
             starFlash = Mathf.Max(0, starFlash - dt * 1.5f);
             wantedRt.localScale = Vector3.one * (1f + 0.35f * starFlash);
             bool blinkRed = (Time.realtimeSinceStartup % 0.5f) < 0.25f;
-            wanted.color = chased ? (blinkRed ? Ui.Danger : new Color(0.35f, 0.55f, 1f)) : Color.Lerp(Ui.Gold, Color.white, starFlash);
+            var starColour = chased ? (blinkRed ? Ui.MarkerDanger : Ui.MarkerDangerAlt) : Color.Lerp(Ui.Gold, Color.white, starFlash);
+            for (int i = 0; i < 5; i++) stars[i].color = starColour;
             // Wanted sits under the credit delta; shift down only while a delta shows.
             wantedRt.anchoredPosition = new Vector2(-28, deltaTime > 0 ? -206 : -168);
 
@@ -207,6 +241,13 @@ namespace NeonGateway
                 toast.color = new Color(toast.color.r, toast.color.g, toast.color.b, Mathf.Clamp01(toastTime));
                 if (toastTime <= 0) toast.text = "";
             }
+            UpdatePlates();
+            if (captionTime > 0)
+            {
+                captionTime -= dt;
+                caption.color = new Color(caption.color.r, caption.color.g, caption.color.b, Mathf.Clamp01(captionTime * 2f));
+                if (captionTime <= 0) caption.text = "";
+            }
             if (nowPlayingTime > 0)
             {
                 nowPlayingTime -= dt;
@@ -223,9 +264,88 @@ namespace NeonGateway
             toastTime = 2.6f;
         }
 
+        /// <summary>Subtitles for sounds and the radio (only when the setting is on).</summary>
+        public bool Subtitles;
+
+        /// <summary>A caption for an important sound, e.g. "[Siren]". Ignored unless subtitles are on.</summary>
+        public void Caption(string text)
+        {
+            if (!Subtitles || string.IsNullOrEmpty(text)) return;
+            caption.text = text;
+            caption.color = Ui.Cream;
+            captionTime = 2.4f;
+        }
+
+        public string LastCaption => caption.text;
+
+        /// <summary>The frame-time readout (Settings › Performance overlay); null hides it.</summary>
+        public void Perf(string line)
+        {
+            bool on = line != null;
+            if (perf.gameObject.activeSelf != on) perf.gameObject.SetActive(on);
+            if (on && !ReferenceEquals(line, perf.text)) perf.text = line;
+        }
+
+        /// <summary>Controller button hints along the bottom while a game controller is in use (null hides).</summary>
+        public void PadPrompts(string line)
+        {
+            bool on = line != null;
+            if (padPrompt.gameObject.activeSelf != on)
+            {
+                padPrompt.gameObject.SetActive(on);
+                // The tutorial card moves up so the hint line under it stays readable.
+                tutorialRt.anchoredPosition = new Vector2(0, on ? 52 : 26);
+            }
+            if (on && !ReferenceEquals(line, padPrompt.text)) padPrompt.text = line;
+        }
+
+        /// <summary>High-contrast HUD: dark plates behind the readouts and a heavy black outline on the text.</summary>
+        public void SetHighContrast(bool on)
+        {
+            var texts = plateTexts ??= new[] { clock, credits, speed, toast, nowPlaying, caption };
+            if (plates.Count == 0)
+                foreach (var t in texts)
+                {
+                    // A sibling drawn just before the label, on the same rectangle.
+                    var plate = Ui.Rect("Plate " + t.name, t.rectTransform.parent);
+                    var tr = t.rectTransform;
+                    plate.anchorMin = tr.anchorMin; plate.anchorMax = tr.anchorMax; plate.pivot = tr.pivot;
+                    plate.anchoredPosition = tr.anchoredPosition; plate.sizeDelta = tr.sizeDelta + new Vector2(20, 4);
+                    plate.SetSiblingIndex(tr.GetSiblingIndex());
+                    var img = plate.gameObject.AddComponent<Image>();
+                    img.sprite = Ui.Rounded; img.type = Image.Type.Sliced; img.color = new Color(0, 0, 0, 0.7f); img.raycastTarget = false;
+                    plates.Add(img);
+                    var outline = t.gameObject.AddComponent<Outline>();
+                    outline.effectColor = Color.black;
+                    outline.effectDistance = new Vector2(2, -2);
+                    outline.enabled = false;
+                }
+            foreach (var p in plates) p.enabled = on;
+            foreach (var t in texts)
+            {
+                var o = t.GetComponent<Outline>();
+                if (o != null) o.enabled = on;
+            }
+            HighContrast = on;
+        }
+
+        public bool HighContrast { get; private set; }
+        Text[] plateTexts;
+
+        /// <summary>Plates only behind labels that are showing something.</summary>
+        void UpdatePlates()
+        {
+            if (!HighContrast || plateTexts == null) return;
+            for (int i = 0; i < plates.Count; i++)
+            {
+                bool want = plateTexts[i].text.Length > 0 && plateTexts[i].gameObject.activeInHierarchy;
+                if (plates[i].enabled != want) plates[i].enabled = want;
+            }
+        }
+
         public void NowPlaying(string station, RadioTrack track)
         {
-            nowPlaying.text = track == null ? station : $"{station}  ·  {track.Title} — {track.Artist}";
+            nowPlaying.text = track == null ? station : $"{(Subtitles ? "Now playing: " : "")}{station}  ·  {track.Title} — {track.Artist}";
             nowPlayingTime = 3.5f;
             radioLabel.text = station == "Radio off" ? "OFF" : "FM";
         }

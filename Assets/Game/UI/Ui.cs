@@ -30,6 +30,34 @@ namespace NeonGateway
         /// <summary>Called on every button press (the audio director plugs its click in here).</summary>
         public static Action Clicked;
 
+        // MARK: Accessibility
+
+        /// <summary>Text size multiplier (Settings › Accessibility). New labels use it; `Rescale` updates existing ones.</summary>
+        public static float TextScale = 1f;
+        /// <summary>Colour-blind-safe marker palette (blue / orange / yellow instead of red / green / gold).</summary>
+        public static bool ColourBlind;
+        public static Color MarkerTarget => ColourBlind ? new Color(0.94f, 0.89f, 0.26f) : Gold;
+        public static Color MarkerDanger => ColourBlind ? new Color(0.84f, 0.37f, 0f) : Danger;
+        public static Color MarkerDangerAlt => ColourBlind ? new Color(0f, 0.45f, 0.7f) : new Color(0.3f, 0.5f, 1f);
+        public static Color MarkerHome => ColourBlind ? new Color(0.34f, 0.71f, 0.91f) : Teal;
+        public static Color HealthGood => ColourBlind ? new Color(0.34f, 0.71f, 0.91f) : Good;
+        public static Color HealthMid => ColourBlind ? new Color(0.94f, 0.89f, 0.26f) : Sunset;
+        public static Color HealthLow => ColourBlind ? new Color(0.84f, 0.37f, 0f) : Danger;
+
+        /// <summary>Re-sizes every label under `root` to the current TextScale (labels remember their design size).</summary>
+        public static void Rescale(Transform root)
+        {
+            if (root == null) return;
+            foreach (var t in root.GetComponentsInChildren<Text>(true))
+            {
+                var mark = t.GetComponent<ScaledText>();
+                if (mark == null) { mark = t.gameObject.AddComponent<ScaledText>(); mark.BaseSize = t.fontSize; mark.Applied = 1f; }
+                if (Mathf.Approximately(mark.Applied, TextScale)) continue;
+                t.fontSize = Mathf.RoundToInt(mark.BaseSize * TextScale);
+                mark.Applied = TextScale;
+            }
+        }
+
         // MARK: Sprites (made once, at runtime)
 
         static Sprite rounded, ring, glow, softCircle;
@@ -163,7 +191,10 @@ namespace NeonGateway
             var t = rt.gameObject.AddComponent<Text>();
             t.font = TouchControls.Font;
             t.text = text;
-            t.fontSize = size;
+            t.fontSize = Mathf.RoundToInt(size * TextScale);
+            var mark = rt.gameObject.AddComponent<ScaledText>();
+            mark.BaseSize = size;
+            mark.Applied = TextScale;
             t.color = colour;
             t.alignment = align;
             t.fontStyle = bold ? FontStyle.Bold : FontStyle.Normal;
@@ -277,9 +308,10 @@ namespace NeonGateway
             return v;
         }
 
-        public static NeonSlider Slider(Transform parent, string label, float value, Action<float> changed, float min = 0, float max = 1)
+        public static NeonSlider Slider(Transform parent, string label, float value, Action<float> changed, float min = 0, float max = 1, string unit = null)
         {
-            var s = new NeonSlider(parent, label, value, changed, min, max);
+            var s = new NeonSlider(parent, label, value, changed, min, max) { Unit = unit };
+            s.Set(value);
             Size(s.Rt, 92);
             return s;
         }
@@ -332,6 +364,34 @@ namespace NeonGateway
         public static string Signed(int n) => n > 0 ? "+" + n.ToString("N0") : n < 0 ? "−" + (-n).ToString("N0") : "0";
     }
 
+    /// <summary>A label's design size, so text-size changes scale from it rather than compounding.</summary>
+    public sealed class ScaledText : MonoBehaviour
+    {
+        public int BaseSize;
+        public float Applied = 1f;
+    }
+
+    /// <summary>The game-controller focus ring on a button: grows a little and brightens while selected.</summary>
+    public sealed class PadFocus : MonoBehaviour, ISelectHandler, IDeselectHandler
+    {
+        public Image Rim;
+        public bool Selected { get; private set; }
+        Color rimWas;
+        public void OnSelect(BaseEventData e)
+        {
+            Selected = true;
+            transform.localScale = Vector3.one * 1.06f;
+            if (Rim != null) { rimWas = Rim.color; Rim.color = Color.white; }
+        }
+        public void OnDeselect(BaseEventData e)
+        {
+            Selected = false;
+            transform.localScale = Vector3.one;
+            if (Rim != null) Rim.color = rimWas;
+        }
+        void OnDisable() { if (Selected) OnDeselect(null); }
+    }
+
     /// <summary>Shrinks a little under the finger, springs back (works at runtime; harmless in the Editor).</summary>
     public sealed class PressScale : MonoBehaviour, IPointerDownHandler, IPointerUpHandler, IPointerExitHandler
     {
@@ -368,6 +428,7 @@ namespace NeonGateway
                 onClick?.Invoke();
             });
             Rt.gameObject.AddComponent<PressScale>();
+            Rt.gameObject.AddComponent<PadFocus>().Rim = rim;
             Paint();
         }
 
@@ -432,7 +493,10 @@ namespace NeonGateway
             Slider.onValueChanged.AddListener(x => { Show(x); changed?.Invoke(x); });
         }
 
-        void Show(float v) => value.text = max <= 1.001f && min >= 0 ? Mathf.RoundToInt(v * 100) + "%" : v.ToString("0.0") + "×";
+        /// <summary>Shown after a whole-number value instead of the default % / × display (e.g. "°").</summary>
+        public string Unit;
+
+        void Show(float v) => value.text = Unit != null ? Mathf.RoundToInt(v) + Unit : max <= 1.001f && min >= 0 ? Mathf.RoundToInt(v * 100) + "%" : v.ToString("0.00") + "×";
         public void Set(float v) { Slider.SetValueWithoutNotify(v); Show(v); }
     }
 
@@ -618,12 +682,23 @@ namespace NeonGateway
             if (!shown && t <= 0) Rt.gameObject.SetActive(false);
         }
 
+        /// <summary>Reduced motion: screens fade only (no slide, no zoom).</summary>
+        public static bool ReducedMotion;
+
         void Apply()
         {
             float e = 1 - (1 - t) * (1 - t) * (1 - t);
             group.alpha = e;
-            Rt.anchoredPosition = Vector2.Lerp(from, Vector2.zero, e);
-            Rt.localScale = Vector3.one * Mathf.Lerp(0.97f, 1f, e);
+            Rt.anchoredPosition = ReducedMotion ? Vector2.zero : Vector2.Lerp(from, Vector2.zero, e);
+            Rt.localScale = ReducedMotion ? Vector3.one : Vector3.one * Mathf.Lerp(0.97f, 1f, e);
+        }
+
+        /// <summary>The first button inside, for the game controller to start on.</summary>
+        public Selectable FirstSelectable()
+        {
+            foreach (var sel in Rt.GetComponentsInChildren<Selectable>(false))
+                if (sel.interactable && sel.navigation.mode != Navigation.Mode.None && !(sel is Scrollbar)) return sel;
+            return null;
         }
     }
 }

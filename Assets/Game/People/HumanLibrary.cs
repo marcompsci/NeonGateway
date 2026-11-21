@@ -197,31 +197,8 @@ namespace NeonGateway
                     }
                 }
             }
-            if (file == Heads && (entry.StartsWith("head_") || entry.StartsWith("beard_"))) Sculpt(m.V);
             meshData[key] = m;
             return m;
-        }
-
-        static float Sm(float a, float b, float x) { float t = Mathf.Clamp01((x - a) / (b - a)); return t * t * (3f - 2f * t); }
-
-        /// <summary>
-        /// Runtime sculpt of the shared head (and the beards that sit on it): the shipped jaw is
-        /// about 14 cm wide (real adults ~10-12 cm), which made every face round and puffy. The front
-        /// of the lower face narrows towards the chin (oval face, defined jaw line) and the chin
-        /// comes forward a few millimetres. Above the cheekbones and below the jaw nothing moves, so
-        /// the eyes, ears, hair fit and the neck seam are unchanged; blend shapes still apply.
-        /// </summary>
-        static void Sculpt(Vector3[] v)
-        {
-            for (int i = 0; i < v.Length; i++)
-            {
-                var p = v[i];
-                float w = Sm(1.625f, 1.545f, p.y) * Sm(1.47f, 1.53f, p.y) * Sm(-0.03f, 0.02f, p.z);
-                p.x *= 1f - 0.12f * w;
-                float chin = Sm(1.565f, 1.54f, p.y) * Sm(1.50f, 1.525f, p.y) * Sm(0.035f, 0f, Mathf.Abs(p.x)) * Sm(0.05f, 0.08f, p.z);
-                p.z += 0.004f * chin;
-                v[i] = p;
-            }
         }
 
         static Mesh NewMesh(string name, MeshData d, Vector3 offset)
@@ -240,11 +217,16 @@ namespace NeonGateway
             return mesh;
         }
 
+        /// <summary>Identity shapes ("id_*") shape the person and are baked per person (see
+        /// Personal); every other shape is an expression blend shape.</summary>
+        public static bool IsIdentity(string shape) => shape.StartsWith("id_");
+
         static void AddShapes(Mesh mesh, MeshData d)
         {
             int nv = d.V.Length;
             foreach (var s in d.Shapes)
             {
+                if (IsIdentity(s.Name)) continue;
                 var dp = new Vector3[nv];
                 var dn = new Vector3[nv];
                 for (int i = 0; i < s.Index.Length; i++)
@@ -291,6 +273,123 @@ namespace NeonGateway
             return mesh;
         }
 
+        // ------------------------------------------------------------ per-person heads
+
+        sealed class PersonalEntry { public Mesh Mesh; public int Refs; }
+        static readonly Dictionary<string, PersonalEntry> personal = new Dictionary<string, PersonalEntry>();
+        static readonly Dictionary<Mesh, string> personalKey = new Dictionary<Mesh, string>();
+
+        /// <summary>
+        /// A skinned head-family mesh (head, beard, lashes) with this person's identity shapes
+        /// baked into its vertices and normals; expression shapes stay blend shapes. `id` holds
+        /// one weight per identity shape name (FaceShape.Names order); meshes are shared between
+        /// people whose (quantised) identity is the same and reference counted - give each one
+        /// back with ReleasePersonal.
+        /// </summary>
+        public static Mesh Personal(string file, string entry, Skeleton skel, float[] id, string idKey)
+        {
+            string key = file + "/" + entry + "@" + idKey;
+            if (personal.TryGetValue(key, out var pe) && pe.Mesh != null) { pe.Refs++; return pe.Mesh; }
+            var d = GetData(file, entry);
+            int nv = d.V.Length;
+            var v = (Vector3[])d.V.Clone();
+            var n = (Vector3[])d.N.Clone();
+            foreach (var sh in d.Shapes)
+            {
+                if (!IsIdentity(sh.Name)) continue;
+                int k = FaceShape.Index(sh.Name);
+                if (k < 0 || id == null || k >= id.Length) continue;
+                float w = id[k];
+                if (w == 0f) continue;
+                for (int i = 0; i < sh.Index.Length; i++)
+                {
+                    int j = sh.Index[i];
+                    v[j] += sh.DPos[i] * w;
+                    n[j] += sh.DNrm[i] * w;
+                }
+            }
+            for (int i = 0; i < nv; i++) n[i] = n[i].sqrMagnitude > 1e-12f ? n[i].normalized : Vector3.up;
+            var mesh = new Mesh { name = entry + "@" + idKey };
+            mesh.indexFormat = nv > 65000 ? IndexFormat.UInt32 : IndexFormat.UInt16;
+            mesh.vertices = v;
+            mesh.normals = n;
+            mesh.uv = d.UV;
+            // beards: closeness to the border in uv2 (strands thin out at the edge)
+            if (entry.StartsWith("beard_")) mesh.uv2 = BorderFade(d, 0.012f);
+            mesh.subMeshCount = d.Groups.Count;
+            for (int g = 0; g < d.Groups.Count; g++) mesh.SetTriangles(d.Groups[g], g, false);
+            if (d.Weights != null)
+            {
+                mesh.boneWeights = d.Weights;
+                mesh.bindposes = skel.BindPoses;
+            }
+            AddShapes(mesh, d);
+            mesh.RecalculateBounds();
+            if (HasUVs(d)) mesh.RecalculateTangents();
+            mesh.UploadMeshData(false);
+            personal[key] = new PersonalEntry { Mesh = mesh, Refs = 1 };
+            personalKey[mesh] = key;
+            return mesh;
+        }
+
+        public static void ReleasePersonal(Mesh m)
+        {
+            if (m == null || !personalKey.TryGetValue(m, out var key)) return;
+            if (!personal.TryGetValue(key, out var pe) || --pe.Refs > 0) return;
+            personal.Remove(key);
+            personalKey.Remove(m);
+            Kill(m);
+        }
+
+        /// <summary>Landmarks of a frame's head (character space, bind pose).</summary>
+        public sealed class HeadAnchors
+        {
+            public Vector3 EyeL, EyeR, Crown, LobeL, LobeR, EyeMid, Top, Mouth, NoseTip;
+            public float EyeRadius = 0.0118f, IrisDegrees = 30f;
+            /// <summary>Face-texture UVs of the eyes, brow ends (in/out per side), mouth centre and
+            /// corner, nostrils; and the distance between the eye centres in metres. HasUV is
+            /// false for old files (the painter then finds the landmarks in the masks).</summary>
+            public bool HasUV;
+            public Vector2[] EyeUV = new Vector2[2], BrowInUV = new Vector2[2], BrowOutUV = new Vector2[2];
+            public Vector2 MouthUV, MouthCornerUV, NoseUV;
+            public float EyeDistance = 0.063f;
+        }
+
+        static readonly HeadAnchors[] anchors = new HeadAnchors[2];
+
+        public static HeadAnchors Anchors(int frame)
+        {
+            frame = Mathf.Clamp(frame, 0, 1);
+            if (anchors[frame] != null) return anchors[frame];
+            var a = new HeadAnchors();
+            string e = "anchors_f" + frame;
+            if (Has(Heads, e))
+            {
+                var p = GetData(Heads, e).V;
+                a.EyeL = p[0]; a.EyeR = p[1]; a.Crown = p[2]; a.LobeL = p[3]; a.LobeR = p[4];
+                a.EyeRadius = p[5].x; a.IrisDegrees = p[5].y;
+                a.EyeMid = p[6]; a.Top = p[7]; a.Mouth = p[8]; a.NoseTip = p[9];
+                var d = GetData(Heads, e);
+                if (p.Length >= 18)
+                {
+                    var uv = d.UV;
+                    a.HasUV = true;
+                    a.EyeUV[0] = uv[0]; a.EyeUV[1] = uv[1];
+                    a.BrowInUV[0] = uv[10]; a.BrowOutUV[0] = uv[11]; a.BrowInUV[1] = uv[12]; a.BrowOutUV[1] = uv[13];
+                    a.MouthUV = uv[8]; a.MouthCornerUV = uv[14]; a.NoseUV = uv[15];
+                    a.EyeDistance = Vector3.Distance(p[0], p[1]);
+                }
+            }
+            else
+            {
+                a.EyeL = new Vector3(-0.0315f, 1.651f, 0.0708f); a.EyeR = new Vector3(0.0315f, 1.651f, 0.0708f);
+                a.Crown = new Vector3(0f, 1.77f, -0.035f); a.LobeL = new Vector3(-0.085f, 1.6f, 0f); a.LobeR = new Vector3(0.085f, 1.6f, 0f);
+                a.EyeMid = (a.EyeL + a.EyeR) * 0.5f; a.Top = new Vector3(0f, 1.774f, 0f); a.Mouth = new Vector3(0f, 1.57f, 0.09f); a.NoseTip = new Vector3(0f, 1.61f, 0.11f);
+            }
+            anchors[frame] = a;
+            return a;
+        }
+
         /// <summary>A rigid mesh (hair, hats, glasses), moved so it's relative to `origin` (the
         /// head joint), one submesh per group.</summary>
         public static Mesh Rigid(string file, string entry, Vector3 origin, float border = 0f)
@@ -300,6 +399,12 @@ namespace NeonGateway
             var d = GetData(file, entry);
             mesh = NewMesh(entry, d, origin);
             if (border > 0f) mesh.uv2 = BorderFade(d, border);
+            else if (entry.StartsWith("hair_"))
+            {
+                var flags = new Vector2[d.V.Length];
+                for (int i = 0; i < flags.Length; i++) flags[i] = new Vector2(0f, d.UV[i].x >= 7.5f ? 1f : 0f);
+                mesh.uv2 = flags;
+            }
             mesh.subMeshCount = d.Groups.Count;
             for (int g = 0; g < d.Groups.Count; g++) mesh.SetTriangles(d.Groups[g], g, false);
             mesh.RecalculateBounds();
@@ -397,7 +502,9 @@ namespace NeonGateway
             {
                 float dd = dist[weld[i]];
                 float t = dd == float.MaxValue ? 1f : Mathf.Clamp01(dd / width);
-                uv2[i] = new Vector2(1f - t * t * (3f - 2f * t), 0f);
+                // y: hanging hair (curtains, braids, tails: u >= 8 in Tools/people) never thins
+                // out at the silhouette
+                uv2[i] = new Vector2(1f - t * t * (3f - 2f * t), d.UV[i].x >= 7.5f ? 1f : 0f);
             }
             return uv2;
         }

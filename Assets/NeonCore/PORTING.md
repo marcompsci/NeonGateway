@@ -16,7 +16,7 @@ Source: `NeonGetaway/Packages/GameCore/Sources/GameCore` (Swift). Target: `Asset
 | Models/Mission (MissionID, MissionKind, Objective, MissionDef, MissionOutcome, MissionRunState) | `Models/Mission.cs` |
 | Systems/MissionRunner | `Systems/MissionRunner.cs` (`Step` is pure like Swift; `Advance` is the in-place, allocation-free form the game loop uses) |
 | Content/Missions (the eight story jobs) | `Content/Missions.cs` (`Missions.All`, `Missions.With`); start rows are Swift row + 16 (Hillside was added north) |
-| Content/StreetChallenge (ghosts, medals, weekly route, Nova) | `Content/StreetChallenge.cs` (the ghost isn't saved) |
+| Content/StreetChallenge (ghosts, medals, weekly route, Nova) | `Content/StreetChallenge.cs` (the week's best ghost is saved: `ChallengeState.Ghost`, `KeepGhost`) |
 | Economy/RewardCalculator, ProgressionRules | `Economy/Rewards.cs` (+ `StreetFees`: ticket = `Pursuit.TicketFine`, impound and clinic fees) |
 | Economy/Business ledger (LedgerCategory, Books), GarageRules | `Economy/Books.cs`, `Economy/PaintShop.cs` |
 | Economy/Properties (businesses), SkillBook | `Economy/Properties.cs` (tills fill on play time: 1 business hour = 60 s of play) |
@@ -24,6 +24,12 @@ Source: `NeonGetaway/Packages/GameCore/Sources/GameCore` (Swift). Target: `Asset
 | Persistence/SaveCodec | `Persistence/SaveCodec.cs` + `Persistence/Json.cs` (own reader/writer; Swift import is read-only) |
 | Content/Radio (RadioQueue) | `Content/Radio.cs` (Aurora FM tracks are original patterns, not Apple Music) |
 | — (Unity) | `Content/StreetWork.cs` (taxi fares, courier runs), `Systems/Tutorial.cs`, `Audio/BeatMachine.cs`, `Audio/StreetSynth.cs` |
+| Economy/Achievements | `Economy/Achievements.cs` (Swift ids kept; offline-impossible trophies left out, Unity trophies added; `TakeUnlocked` for the toasts) |
+| Economy/UpgradeShop (`nextTier`, `check`, `buy`) | `Support/Progress.cs` (`UpgradeShop.NextTier/Check/Buy`, `Tier`, `Refusal`; `OwnedSpec` = stock → upgrades → wear) |
+| Content/Mechanic (report, greeting, recommendations, fix, offline answers) | `Economy/Mechanic.cs` (`CarPartInfo` holds the part texts; the on-device-model prompt isn't ported) |
+| Content/CarLineup (`check`, `acquire`, `unclaimedLegends`), `RimShop` | `Economy/Dealership.cs` (`CarLineup` is now `partial`; `CarRefusal`) |
+| Economy/League `BankAccount`, `Bank`; Properties `CareerStats` | `Economy/Career.cs` (days passed in: `Bank.Day` = Swift `GameClock.day`) |
+| — (Unity) | `Economy/Homes.cs` (homes in other neighbourhoods, modelled on the Properties buying rules), `Economy/Damage.cs` (dents, lamps, hull; collision repair), `Records` in `Economy/Career.cs` |
 
 Determinism was checked against Swift 6.0.3: three seeded city runs (on foot with traffic; driving hot,
 wrecking, getting out and shooting; an officer standoff with punches) produce identical traces (positions,
@@ -91,19 +97,21 @@ heat, patrols, crowd, traffic, officers, events) to 6 decimal places.
 - **Progress / economy** (`Support/Progress.cs`): `UpgradeLevels`, `UpgradeTrack`, `UpgradeShop.Spec` /
   `Level` / costs; `SkillLevels`, `Skills` thresholds and multipliers, `RunStats`; `AimAssist`;
   `Armor.Full/Price`. `PlayerProgress`, `GameSettings`, books, businesses and paint are now ported (above).
-  Not ported: buying upgrades (`UpgradeShop.buy/check`), `Armor.buy`, the gun store, `Skills.award`,
-  `CareerStats`, the bank, the league, achievements, designs/market.
+  Not ported: `Armor.buy`, the gun store, `Skills.award`, the league, daily streaks, the design market and
+  studio (imported designs are kept on the save but not drawn on cars).
 - **Garage** (`Support/Garage.cs`): `PaintDesign` (grid, `Cell`, `Sample`, `IsValid`; no templates,
-  boldness, market), `CarPart` (raw values only), `CarWear` (`Add`, `Dirt`, `Fix`, `Apply`). Not ported:
-  `Mechanic` quotes and shop tips.
+  boldness, market), `CarPart` (raw values), `CarWear` (`Add`, `Dirt`, `Fix`, `Apply`). The mechanic is now
+  ported (above). `OwnedVehicle` carries the Swift `design`, `rims` and `wear` plus the Unity paint and damage.
 - **Live play** (`Support/LivePlay.cs`): `NetDrop`, `PvP` constants, `Health`, `Plausible`. Not ported:
   `NetMessage`, codecs, `RemoteTrack`, `PvP.isOnStreet`, `DropArbiter`.
 - **Missions**: ported (see the table). Not ported: Solara State jobs (`StateJobs`), the job ladder's daily
   "Job of the day" and league tallies (no league offline).
-- **CarLineup**: catalogue, brands, styles, tiers, rim styles/colours, `RimSetup`. Not ported:
-  `check`/`acquire`/`unclaimedLegends`, `RimShop` (need `PlayerProgress`).
+- **CarLineup**: everything, including buying and `RimShop` (Economy/Dealership.cs).
 - **Skateboarding**: `SkateSession` fully, except `record(_:progress:)`.
-- **Inventory** save decoding (Swift `init(from:)`) is not ported: the Swift import skips weapons.
+- **Inventory** save decoding (Swift `init(from:)`) is not ported: the Swift import skips weapons. The import
+  now also brings the bank, career totals, claimed trophies, paint designs, per-car design/rims/wear, ledger
+  dates and the challenge ghost (`SwiftImportGapTests`); league, daily streak, listings, market day and online
+  state are still skipped.
 - **SolaraState** (the big state map) is not ported; the large-map code paths (`District.IsLarge`,
   bucketed lookups, stray traffic/walkers) are ported but only exercised by the docks' small-map path.
 
@@ -120,11 +128,15 @@ the business/garage parts of BusinessTests and HustleTests (`BusinessTests`), Sa
 plus the Swift import from schema-1 and schema-4 fixtures), the queue parts of RadioTests; new: `PaintShopTests`,
 `JsonTests`, `SynthTests`, `TutorialTests`, `MissionContentTests.TestStreetWorkIsReachableAndBeatable`.
 
+Round 3 (new): `UpgradeShopTests` (Swift UpgradeShopTests), `DealershipTests` (the buying parts of
+CarLineupTests), `MechanicTests`, `AchievementTests` (HustleTests' trophy test + toasts), `BankTests`, `HomesTests`,
+`DamageTests`, `GhostSaveTests`, `SwiftImportGapTests`, `Round3SettingsTests`.
+
 Still skipped:
 - CityTests `testStreetFlyersStartsOnFootAndIsRunnable` — skipped.
 - `testNeighborhoodNames` inlines the mission start tiles.
 - PursuitTests `testAHotEscapeCantBeWonQuickly` inlines `tideLineRun.startingHeat = 35`.
-- DayClockTests' `GraphicsQualityTests` (settings/JSON) and the buying tests in CarLineupTests — skipped.
+- DayClockTests' `GraphicsQualityTests` (settings/JSON) — skipped.
 
 ## Known differences from Swift
 
@@ -136,6 +148,10 @@ Still skipped:
   lockstep.
 
 ## Deliberate changes from the Swift original
+- `City.Weather` is settable (Swift fixed it per trip): the Unity weather view turns wet-road grip on and off as
+  the street soaks and dries.
+- `CarLineup.Acquire`, `UpgradeShop.Buy` and `Mechanic.Fix` also bump the Unity career counters (cars bought,
+  upgrades bought, repairs) that the new trophies read.
 - Human speeds are real-world for the 3D game (12.8 points = 1 m): player jog 92 (7.2 m/s), sprint
   128 (10 m/s), crowd stroll 18 (1.4 m/s), flee 60, officers on foot 84, cruiser cap behind a
   runner 112. The top-down original used 235 / 340 / 48 / 130 / 150 / 300, which looks like

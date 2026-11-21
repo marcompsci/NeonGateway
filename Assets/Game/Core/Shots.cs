@@ -27,6 +27,8 @@ namespace NeonGateway
             list.Add(new Shot { Name = "street_day", Hour = 11f, Build = (root, sky) => Street(root) });
             list.Add(new Shot { Name = "street_dusk", Hour = 19.6f, Build = (root, sky) => Street(root) });
             list.Add(new Shot { Name = "street_night", Hour = 23f, Build = (root, sky) => Street(root) });
+            list.Add(new Shot { Name = "rain_night", Hour = 22.5f, Build = (root, sky) => RainNight(root, sky) });
+            list.Add(new Shot { Name = "damage", Hour = 15.5f, Build = (root, sky) => Damage(root) });
             list.Add(new Shot { Name = "aerial", Hour = 17f, Build = (root, sky) => (new Vector3(-60, 140, -40), new Vector3(200, 0, 240), 55f) });
             list.Add(new Shot { Name = "people", Hour = 14f, Build = (root, sky) => People(root) });
             list.Add(new Shot { Name = "people_faces", Hour = 15.5f, Build = (root, sky) => Faces(root, 0) });
@@ -229,6 +231,50 @@ namespace NeonGateway
             }
             PeopleShowcase.Line(root, 6, 11).ForEach(g => g.transform.position += new Vector3(38f, CityBuilder.Kerb, 106f));
             return (new Vector3(30f, 2.2f, 103.5f), new Vector3(70f, 3f, 124f), 55f);
+        }
+
+        /// <summary>The night street in the rain: soaked asphalt and puddles, overcast, streaks in front of the lens.</summary>
+        static (Vector3, Vector3, float) RainNight(Transform root, Atmosphere sky)
+        {
+            var shot = Street(root);
+            var weather = new WeatherView(root, CityBuilder.Last, sky);
+            weather.PlaceForShot(shot.Item1, shot.Item2);
+            sky.SetHour(22.5f);
+            return shot;
+        }
+
+        /// <summary>Three cars from clean to battered: dents at the corners, a door hit, cracked lamps.</summary>
+        static (Vector3, Vector3, float) Damage(Transform root)
+        {
+            var colours = new[] { new Color(0.55f, 0.04f, 0.08f), new Color(0.1f, 0.25f, 0.6f), new Color(0.85f, 0.86f, 0.88f) };
+            var names = new[] { "kestrel", "meridian", "razor" };
+            float x = 26f;
+            for (int i = 0; i < 3; i++)
+            {
+                var v = new VehicleView(names[i], colours[i], root);
+                var dmg = new DamageState();
+                var b = v.Model.Bounds;
+                float half = b.extents.z;
+                if (i >= 1)
+                {
+                    var front = v.SurfacePoint(new Vector3(-0.5f, 0, 1f));
+                    dmg.AddImpact(front.x, front.y, front.z, 0.8f, half);
+                    var side = v.SurfacePoint(new Vector3(1f, 0, 0.1f));
+                    dmg.AddImpact(side.x, side.y, side.z, 0.6f, half);
+                }
+                if (i == 2)
+                {
+                    var rear = v.SurfacePoint(new Vector3(0.6f, 0, -1f));
+                    dmg.AddImpact(rear.x, rear.y, rear.z, 1f, half);
+                    var nose = v.SurfacePoint(new Vector3(0.4f, 0, 1f));
+                    dmg.AddImpact(nose.x, nose.y, nose.z, 1f, half);
+                    dmg.Hull = 4;
+                }
+                v.ShowDamage(dmg);
+                v.Pose(new Vector3(x + b.size.x / 2f, 0, 121f), 25f, 0, 0, false, false, 0);
+                x += 5.2f;
+            }
+            return (new Vector3(32f, 2.4f, 113.5f), new Vector3(31.5f, 0.6f, 121f), 46f);
         }
 
         /// <summary>Renders one frame of an existing camera to PNG.</summary>

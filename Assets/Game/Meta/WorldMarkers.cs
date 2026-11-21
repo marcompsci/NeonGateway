@@ -117,5 +117,20 @@ namespace NeonGateway
         }
 
         public void Hide() => Update(null, null, 0);
+
+        // Starts as the normal-mode colour, so the first SetPalette (colour-blind mode off) changes nothing.
+        Color palette = Ui.Gold;
+
+        /// <summary>Recolours the job markers (the colour-blind-safe palette swaps gold for a clearer yellow).</summary>
+        public void SetPalette(Color c)
+        {
+            if (c == palette) return;
+            palette = c;
+            Mats.Find("marker.column")?.SetColor("_BaseColor", new Color(c.r, c.g, c.b, 0.22f));
+            var ring = Mats.Find("marker.ring");
+            if (ring != null) { ring.SetColor("_BaseColor", c); ring.SetColor("_EmissionColor", c * 4f); }
+            var arrow = Mats.Find("marker.arrow");
+            if (arrow != null) { arrow.SetColor("_BaseColor", c); arrow.SetColor("_EmissionColor", c * 6f); }
+        }
     }
 }
