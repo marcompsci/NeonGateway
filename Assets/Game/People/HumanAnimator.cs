@@ -394,6 +394,13 @@ namespace NeonGateway
             if (sw > 0.001f) { SurrenderPose(Mathf.Clamp01(surrenderW * 1.6f), Smooth((surrenderW - 0.35f) / 0.65f)); Blend(sw, sw, sw); Capture(); }
             float gw = GroundPoseWeight();
             if (gw > 0.001f) { GroundPose(dt); Blend(gw, gw, gw); }
+            else if (getUpT >= 0f)
+            {
+                // The last moments of getting up have faded the ground pose out completely, so
+                // GroundPose isn't run: finish the get-up clock here or it would never complete.
+                getUpT += dt;
+                if (getUpT >= KUpTimes[KUpTimes.Length - 1]) { getUpT = -1f; GetUpsCompleted++; }
+            }
 
             // Idles over whatever the body is doing (standing or on a bench), then reactions.
             float iw = Smooth(idleW) * (1f - Smooth(moving * 1.6f)) * (1f - sitBlend) * (1f - rideBlend) * (1f - gw) * (1f - cw) * (1f - sw) * (1f - Smooth(guardW));
