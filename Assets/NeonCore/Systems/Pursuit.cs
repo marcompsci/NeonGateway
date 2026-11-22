@@ -4,7 +4,14 @@ using System.Linq;
 
 namespace NeonCore
 {
-    public enum PursuitEventKind { StarsChanged, Spotted, PatrolContact, Busted, Ticketed }
+    public enum PursuitEventKind
+    {
+        StarsChanged, Spotted, PatrolContact, Busted, Ticketed,
+        /// <summary>Round 5: a cruiser's PIT-lite nudge spun the player (Impact: how hard).</summary>
+        Pit,
+        /// <summary>Round 5: a roadblock went up ahead (To: the first cruiser's id).</summary>
+        Roadblock,
+    }
 
     public readonly struct PursuitEvent : IEquatable<PursuitEvent>
     {
@@ -28,6 +35,8 @@ namespace NeonCore
         public static readonly PursuitEvent Busted = new PursuitEvent(PursuitEventKind.Busted);
         /// <summary>Caught with only a little heat: a ticket instead of an arrest. Heat clears.</summary>
         public static readonly PursuitEvent Ticketed = new PursuitEvent(PursuitEventKind.Ticketed);
+        public static PursuitEvent Pit(double impact) => new PursuitEvent(PursuitEventKind.Pit, impact: impact);
+        public static PursuitEvent Roadblock(int id) => new PursuitEvent(PursuitEventKind.Roadblock, to: id);
 
         public bool Equals(PursuitEvent o) => Kind == o.Kind && From == o.From && To == o.To && Impact == o.Impact;
         public override bool Equals(object obj) => obj is PursuitEvent o && Equals(o);
@@ -60,6 +69,30 @@ namespace NeonCore
         int nextID;
         double spawnCooldown;
         double contactCooldown;
+
+        // Round 5 tactics (off for the Swift-era city; `City.EnableStreetLife` turns them on).
+        /// <summary>Roadblocks at high heat, flanking and PIT-lite nudges, sweeping searches, faster cooling in hiding.</summary>
+        public bool Tactics;
+        /// <summary>Set by the city each step: the player is in a hiding spot (patrols only see them close up).</summary>
+        public bool PlayerHidden;
+        /// <summary>Set by the city each step: the player is in a parking garage (patrols barely see in).</summary>
+        public bool PlayerInGarage;
+        /// <summary>Patrol ids of the roadblock standing now (empty = none).</summary>
+        public List<int> RoadblockIds = new List<int>();
+        public double RoadblockAge { get; private set; }
+        public int RoadblocksSet { get; private set; }
+        public int Pits { get; private set; }
+        double roadblockCooldown, pitCooldown, switchCooldown;
+
+        public const int RoadblockStars = 3;
+        public const double RoadblockLife = 40, RoadblockCooldown = 30, RoadblockDistance = 700;
+        public const double HiddenVision = 180, GarageVision = 90;
+        public const double PitCooldown = 5, PitTurn = 0.5;
+        /// <summary>Hidden: heat starts cooling after this long out of sight, this many times faster.</summary>
+        public const double HiddenGrace = 1.5, HiddenCooling = 2.5, GarageCooling = 4.0;
+        /// <summary>Long unseen anywhere: cooling picks up a little after this long.</summary>
+        public const double LongUnseen = 12, LongUnseenCooling = 1.5;
+        public const double SwitchShare = 0.6, SwitchCooldown = 25;
 
         /// <summary>Cruisers on the streets even with no heat.</summary>
         public const int BasePatrols = 2;
@@ -115,7 +148,17 @@ namespace NeonCore
                 nextID = nextID,
                 spawnCooldown = spawnCooldown,
                 contactCooldown = contactCooldown,
+                Tactics = Tactics,
+                PlayerHidden = PlayerHidden,
+                PlayerInGarage = PlayerInGarage,
+                RoadblockIds = new List<int>(RoadblockIds),
+                roadblockCooldown = roadblockCooldown,
+                pitCooldown = pitCooldown,
+                switchCooldown = switchCooldown,
             };
+            c.RoadblockAge = RoadblockAge;
+            c.RoadblocksSet = RoadblocksSet;
+            c.Pits = Pits;
             c.BustProgress = BustProgress;
             c.IsSeen = IsSeen;
             c.IsBusted = IsBusted;
@@ -232,9 +275,11 @@ namespace NeonCore
 
             // Patrols think and drive.
             bool seen = false;
+            if (Tactics) AssignFlanks();
+            double vision = !Tactics ? PatrolBrain.VisionRange : PlayerInGarage ? GarageVision : PlayerHidden ? HiddenVision : PatrolBrain.VisionRange;
             foreach (var p in Patrols)
             {
-                if (PatrolBrain.Step(p, player, Heat.Stars, District, ref rng, dt, onFoot)) seen = true;
+                if (PatrolBrain.Step(p, player, Heat.Stars, District, ref rng, dt, onFoot, Tactics, vision)) seen = true;
             }
 
             // Bumps: player against patrols, then patrols against each other.
@@ -282,6 +327,7 @@ namespace NeonCore
             bool inSafehouse = District.Zones.Values.Any(z => z.Kind == ZoneKind.Safehouse && z.Rect.Contains(pos));
             Heat = HeatSystem.Step(Heat, dt, seen || dispatching, inRestricted, inSafehouse);
             if (inSafehouse) DispatchTime = 0;
+            if (Tactics) TacticsStep(ref player, dt, seen || dispatching, onFoot, events);
             if (seen && !IsSeen && Heat.Stars > 0) events.Add(PursuitEvent.Spotted);
             IsSeen = seen;
 
@@ -309,6 +355,203 @@ namespace NeonCore
             if (Heat.Stars > starsBefore) DispatchTime = Math.Max(DispatchTime, NewStarDispatch);
             if (Heat.Stars != starsBefore) events.Insert(0, PursuitEvent.StarsChanged(starsBefore, Heat.Stars));
             return events;
+        }
+
+        // MARK: Round 5 tactics
+
+        /// <summary>Heat is cooling right now (stars showing, nobody can see the player).</summary>
+        public bool Cooling => Heat.Stars > 0 && !IsSeen && DispatchTime <= 0 && Heat.TimeUnseen > (PlayerHidden || PlayerInGarage ? HiddenGrace : HeatRules.GraceSeconds);
+
+        /// <summary>How many times the normal rate heat is cooling at (0 when it isn't).</summary>
+        public double CoolingRate
+        {
+            get
+            {
+                if (!Cooling) return 0;
+                if (!Tactics) return 1;
+                if (PlayerInGarage) return GarageCooling;
+                if (PlayerHidden) return HiddenCooling;
+                return Heat.TimeUnseen > LongUnseen ? LongUnseenCooling : 1;
+            }
+        }
+
+        public bool RoadblockUp => RoadblockIds.Count > 0;
+
+        /// <summary>The second chaser runs wide on the right, the third on the left; the rest tail.</summary>
+        void AssignFlanks()
+        {
+            int n = 0;
+            for (int i = 0; i < Patrols.Count; i++)
+            {
+                var p = Patrols[i];
+                if (p.Mode != PatrolMode.Chase || p.Roadblock) { p.FlankSide = 0; continue; }
+                p.FlankSide = n == 1 ? 1 : n == 2 ? -1 : 0;
+                n++;
+            }
+        }
+
+        void TacticsStep(ref VehicleState player, double dt, bool seen, bool onFoot, List<PursuitEvent> events)
+        {
+            // Extra cooling while hiding, or after a long while out of sight.
+            if (!seen && Heat.Points > 0)
+            {
+                double extra = 0;
+                if (PlayerInGarage && Heat.TimeUnseen > HiddenGrace) extra = GarageCooling - (Heat.TimeUnseen > HeatRules.GraceSeconds ? 1 : 0);
+                else if (PlayerHidden && Heat.TimeUnseen > HiddenGrace) extra = HiddenCooling - (Heat.TimeUnseen > HeatRules.GraceSeconds ? 1 : 0);
+                else if (Heat.TimeUnseen > LongUnseen) extra = LongUnseenCooling - 1;
+                if (extra > 0) Heat.Points = Math.Max(0, Heat.Points - HeatRules.DecayPerSecond * extra * dt);
+            }
+
+            // PIT-lite: a chaser alongside the rear quarter at speed nudges the tail round.
+            pitCooldown -= dt;
+            switchCooldown -= dt;
+            if (!onFoot && pitCooldown <= 0 && player.Speed > 150)
+            {
+                double c = Math.Cos(player.Heading), s = Math.Sin(player.Heading);
+                for (int i = 0; i < Patrols.Count; i++)
+                {
+                    var p = Patrols[i];
+                    if (p.Mode != PatrolMode.Chase || p.Parked || p.Car.Speed < 140) continue;
+                    var rel = p.Car.Position - player.Position;
+                    double along = rel.X * c + rel.Y * s;
+                    double side = rel.X * s - rel.Y * c;   // + = on the player's right
+                    if (!(along < -4 && along > -46 && Math.Abs(side) > 8 && Math.Abs(side) < 42)) continue;
+                    double turn = side > 0 ? -PitTurn : PitTurn;
+                    player.Heading = Math.IEEERemainder(player.Heading + turn, 2 * Math.PI);
+                    player.Velocity = player.Velocity * 0.8;
+                    pitCooldown = PitCooldown;
+                    Pits++;
+                    events.Add(PursuitEvent.Pit(Math.Min(1, p.Car.Speed / 400)));
+                    break;
+                }
+            }
+
+            // Roadblocks.
+            roadblockCooldown -= dt;
+            if (RoadblockIds.Count > 0)
+            {
+                RoadblockAge += dt;
+                double nearest = double.MaxValue;
+                for (int i = RoadblockIds.Count - 1; i >= 0; i--)
+                {
+                    int k = IndexOfPatrol(RoadblockIds[i]);
+                    if (k < 0) { RoadblockIds.RemoveAt(i); continue; }
+                    nearest = Math.Min(nearest, (Patrols[k].Car.Position - player.Position).Length);
+                }
+                bool stale = RoadblockAge > RoadblockLife || (RoadblockAge > 8 && nearest > 1600) || (Heat.Stars == 0 && nearest > 500);
+                if (stale || RoadblockIds.Count == 0) ClearRoadblock();
+            }
+            else if (Heat.Stars >= RoadblockStars && !onFoot && roadblockCooldown <= 0 && player.Speed > 120)
+            {
+                roadblockCooldown = 3;   // try again soon if there's nowhere to put one
+                if (SetRoadblock(player) is int first)
+                {
+                    roadblockCooldown = RoadblockCooldown;
+                    events.Add(PursuitEvent.Roadblock(first));
+                }
+            }
+        }
+
+        int IndexOfPatrol(int id)
+        {
+            for (int i = 0; i < Patrols.Count; i++) if (Patrols[i].Id == id) return i;
+            return -1;
+        }
+
+        /// <summary>Two cruisers parked across a street ahead of the player. Returns the first one's id, or null.</summary>
+        public int? SetRoadblock(VehicleState player)
+        {
+            var v = player.Velocity;
+            double speed = v.Length;
+            var dir = speed > 1 ? v * (1 / speed) : Vec2.Unit(player.Heading);
+            var aim = player.Position + dir * RoadblockDistance;
+            var c = District.Coord(aim);
+            TileCoord? best = null;
+            bool horizontal = false;
+            double bestD = double.MaxValue;
+            for (int dr = -3; dr <= 3; dr++)
+                for (int dc = -3; dc <= 3; dc++)
+                {
+                    var t = new TileCoord(c.Col + dc, c.Row + dr);
+                    if (District.Tile(t) != TileKind.Road) continue;
+                    var p = District.Center(t);
+                    var to = p - player.Position;
+                    double d = to.Length;
+                    if (d < 450 || d > 1000 || to.Dot(dir) < d * 0.8) continue;
+                    // Block a street running the way the player is going.
+                    bool h = Math.Abs(dir.X) >= Math.Abs(dir.Y);
+                    if (StreetLanes.WidthAt(District, t, h) != 2) continue;
+                    double score = (p - aim).Length;
+                    if (score < bestD) { bestD = score; best = t; horizontal = h; }
+                }
+            if (!(best is TileCoord tile)) return null;
+            double centre = StreetLanes.CentreAt(District, tile, horizontal);
+            var mid = District.Center(tile);
+            var at = horizontal ? new Vec2(mid.X, centre) : new Vec2(centre, mid.Y);
+            var across = horizontal ? new Vec2(0, 1) : new Vec2(1, 0);
+            double heading = horizontal ? Math.PI / 2 : 0;
+            int firstId = nextID;
+            foreach (int side in new[] { -1, 1 })
+            {
+                var patrol = new Patrol(nextID, new VehicleState(at + across * (54.0 * side), heading + (side > 0 ? Math.PI : 0)))
+                {
+                    Mode = PatrolMode.Chase, Parked = true, Roadblock = true, LastSeen = player.Position, ModeTime = 0,
+                };
+                Patrols.Add(patrol);
+                RoadblockIds.Add(nextID);
+                nextID++;
+            }
+            RoadblockAge = 0;
+            RoadblocksSet++;
+            return firstId;
+        }
+
+        /// <summary>The roadblock is packed up (its cruisers leave).</summary>
+        public void ClearRoadblock()
+        {
+            foreach (var id in RoadblockIds)
+            {
+                int i = IndexOfPatrol(id);
+                if (i >= 0 && Patrols[i].Roadblock) Patrols.RemoveAt(i);
+            }
+            RoadblockIds.Clear();
+            RoadblockAge = 0;
+        }
+
+        /// <summary>Round 5: the player swapped cars where no unit could see. Heat drops, chasers fall back to searching
+        /// the last sighting. False when it doesn't count (seen, no heat, or too soon after the last swap).</summary>
+        public bool SwitchRide(Vec2 at)
+        {
+            if (!Tactics || switchCooldown > 0 || Heat.Stars == 0 || IsSeen || DispatchTime > 0) return false;
+            foreach (var p in Patrols)
+                if (!p.Roadblock && PatrolBrain.CanSee(p.Car, at, District)) return false;
+            Heat.Points *= SwitchShare;
+            foreach (var p in Patrols)
+            {
+                if (p.Roadblock || p.Mode != PatrolMode.Chase) continue;
+                p.Mode = PatrolMode.Search;
+                p.ModeTime = 0;
+                p.Pilot = null;
+                p.LastSeen ??= at;
+            }
+            switchCooldown = SwitchCooldown;
+            return true;
+        }
+
+        /// <summary>Round 5: a respray at the body shop — the description on the radio is wrong now. Heat clears.</summary>
+        public void ClearHeat()
+        {
+            Heat = new HeatState(0);
+            BustProgress = 0;
+            DispatchTime = 0;
+            foreach (var p in Patrols)
+            {
+                if (p.Roadblock) continue;
+                p.Mode = PatrolMode.Cruise;
+                p.ModeTime = 0;
+                p.LastSeen = null;
+                p.Pilot = null;
+            }
         }
 
         /// <summary>The player gave up (or was boxed in): a ticket with little heat, otherwise an arrest.</summary>

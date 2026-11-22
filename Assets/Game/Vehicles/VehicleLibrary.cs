@@ -12,11 +12,24 @@ namespace NeonGateway
     /// </summary>
     public static class VehicleLibrary
     {
-        public enum Slot { Paint, Glass, Trim, Chrome, Head, Tail, Well, Tyre, Rim, Disc, Caliper, Carbon, Seat, Plate, Indicator }
+        /// <summary>Material slots (Tools/vehicles/mesh.py). Round 5 added interior trim, gauge faces, stitching, fleet
+        /// liveries, LED daytime strips, reverse lamps, the right indicator (Indicator is the left), lit signs and mirror glass.</summary>
+        public enum Slot { Paint, Glass, Trim, Chrome, Head, Tail, Well, Tyre, Rim, Disc, Caliper, Carbon, Seat, Plate, Indicator,
+                           Dash, Gauge, Stitch, Livery, Drl, Reverse, IndicatorR, Sign, Livery2, Mirror }
+
+        /// <summary>Parts only seen from inside or through the glass (left out of the parked-scenery copies).</summary>
+        public static bool IsInterior(Slot s) => s == Slot.Dash || s == Slot.Gauge || s == Slot.Stitch || s == Slot.Seat;
+
+        /// <summary>What the lamps are doing (one car, this frame).</summary>
+        public struct Lamps
+        {
+            public bool On, Brake, Reverse, IndLeft, IndRight, Night;
+            public bool Same(Lamps o) => On == o.On && Brake == o.Brake && Reverse == o.Reverse && IndLeft == o.IndLeft && IndRight == o.IndRight && Night == o.Night;
+        }
 
         public struct RigPoint
         {
-            public int Kind;          // 0 wheel, 1 steering wheel, 2 seat, 3 handlebar
+            public int Kind;          // 0 wheel, 1 steering wheel, 2 seat, 3 handlebar, 4 eye (cockpit camera), 5 speedometer, 6 rev counter
             public Vector3 Position;
             public float Radius, Width;
             public bool Front, Left;
@@ -31,15 +44,35 @@ namespace NeonGateway
             public List<RigPoint> Rig = new List<RigPoint>();
             public Mesh[] Wheels;
             public Slot[][] WheelSlots;
+            /// <summary>Round 5 distance versions (traffic beyond ~24 m): the body without its interior and plates,
+            /// wheels with only the tyre and the rim - about 20 fewer draw calls a car.</summary>
+            public Mesh FarMesh;
+            public Slot[] FarSlots;
+            public Mesh[] FarWheels;
+            public Slot[][] FarWheelSlots;
             public Bounds Bounds => Mesh.bounds;
             /// <summary>Lamp centres (model space; from the Head and Tail parts), left = -x.</summary>
             public Vector3 HeadLeft, HeadRight, TailLeft, TailRight;
             public bool HasHeads, HasTails;
+            /// <summary>Fleet colours for the Livery / Livery2 slots (taxi, bus, tow truck, delivery box).</summary>
+            public Color Livery = new Color(0.95f, 0.68f, 0.08f), Livery2 = new Color(0.04f, 0.42f, 0.45f);
         }
 
         static readonly Dictionary<string, Model> cache = new Dictionary<string, Model>();
 
+        /// <summary>The round 1-4 models (Bootstrap.ModelFor's fallback picks from the first four).</summary>
         public static readonly string[] Names = { "kestrel", "razor", "meridian", "haulmark", "atlas", "vexa" };
+        /// <summary>Round 5: hatchback, SUV, taxi, city bus, tow truck, delivery scooter, classic convertible, electric saloon.</summary>
+        public static readonly string[] Round5 = { "pipit", "bastion", "metrocab", "tidebus", "hookline", "zipp", "seabreeze", "aerin" };
+        public static readonly string[] All = { "kestrel", "razor", "meridian", "haulmark", "atlas", "vexa", "pipit", "bastion", "metrocab", "tidebus", "hookline", "zipp", "seabreeze", "aerin" };
+
+        static readonly Dictionary<string, (Color a, Color b)> liveries = new Dictionary<string, (Color, Color)>
+        {
+            ["metrocab"] = (new Color(0.95f, 0.68f, 0.08f), new Color(0.04f, 0.42f, 0.45f)),
+            ["tidebus"] = (new Color(0.93f, 0.94f, 0.95f), new Color(0.05f, 0.36f, 0.55f)),
+            ["hookline"] = (new Color(0.98f, 0.55f, 0.05f), new Color(0.15f, 0.15f, 0.16f)),
+            ["zipp"] = (new Color(0.85f, 0.15f, 0.12f), new Color(0.97f, 0.97f, 0.95f)),
+        };
 
         public static Model Load(string name)
         {
@@ -60,7 +93,13 @@ namespace NeonGateway
             }
             m.Wheels = wheels.ToArray();
             m.WheelSlots = wslots.ToArray();
+            m.FarMesh = Reduce(m.Mesh, m.Slots, s => !IsInterior(s) && s != Slot.Plate && s != Slot.Mirror, out m.FarSlots);
+            m.FarWheels = new Mesh[m.Wheels.Length];
+            m.FarWheelSlots = new Slot[m.Wheels.Length][];
+            for (int i = 0; i < m.Wheels.Length; i++)
+                m.FarWheels[i] = Reduce(m.Wheels[i], m.WheelSlots[i], s => s == Slot.Tyre || s == Slot.Rim, out m.FarWheelSlots[i]);
             FindLamps(m);
+            if (liveries.TryGetValue(name, out var lv)) { m.Livery = lv.a; m.Livery2 = lv.b; }
             cache[name] = m;
             return m;
         }
@@ -124,6 +163,23 @@ namespace NeonGateway
             }
         }
 
+        /// <summary>A copy of the mesh keeping only the sub-meshes whose slot passes (same vertices).</summary>
+        static Mesh Reduce(Mesh src, Slot[] slots, System.Func<Slot, bool> keep, out Slot[] kept)
+        {
+            var subs = new List<int>();
+            for (int s = 0; s < slots.Length; s++) if (keep(slots[s])) subs.Add(s);
+            kept = new Slot[subs.Count];
+            var mesh = new Mesh { name = src.name + " (far)", indexFormat = src.indexFormat };
+            mesh.vertices = src.vertices;
+            mesh.normals = src.normals;
+            mesh.uv = src.uv;
+            mesh.subMeshCount = subs.Count;
+            for (int k = 0; k < subs.Count; k++) { kept[k] = slots[subs[k]]; mesh.SetTriangles(src.GetTriangles(subs[k]), k); }
+            mesh.RecalculateBounds();
+            mesh.UploadMeshData(true);
+            return mesh;
+        }
+
         /// <summary>Averages the Head and Tail parts' vertices on each side: where the glow sprites and beams go.</summary>
         static void FindLamps(Model m)
         {
@@ -155,15 +211,28 @@ namespace NeonGateway
         public static Material[] Materials(Slot[] slots, Material paint, bool lightsOn = false, bool braking = false, bool brokenHead = false, bool brokenTail = false, Material rim = null)
         {
             var mats = new Material[slots.Length];
-            for (int i = 0; i < slots.Length; i++)
+            Fill(mats, slots, paint, new Lamps { On = lightsOn, Brake = braking }, brokenHead, brokenTail, rim, null, false);
+            return mats;
+        }
+
+        /// <summary>Fills `mats` in place (no allocation): lamps per their state, liveries per the model, and with
+        /// `scenery` opaque glass (parked copies baked into the city).</summary>
+        public static void Fill(Material[] mats, Slot[] slots, Material paint, Lamps l, bool brokenHead, bool brokenTail, Material rim, Model model, bool scenery)
+        {
+            for (int i = 0; i < slots.Length && i < mats.Length; i++)
             {
                 var s = slots[i];
-                if (s == Slot.Head && brokenHead) mats[i] = lightsOn ? Mats.Glow("v.head.cracked.on", new Color(0.35f, 0.34f, 0.3f), new Color(0.7f, 0.6f, 0.45f), 0.3f) : Mats.Lit("v.head.cracked", new Color(0.22f, 0.22f, 0.22f), 0.25f);
+                if (s == Slot.Head && brokenHead) mats[i] = l.On ? Mats.Glow("v.head.cracked.on", new Color(0.35f, 0.34f, 0.3f), new Color(0.7f, 0.6f, 0.45f), 0.3f) : Mats.Lit("v.head.cracked", new Color(0.22f, 0.22f, 0.22f), 0.25f);
                 else if (s == Slot.Tail && brokenTail) mats[i] = Mats.Lit("v.tail.cracked", new Color(0.18f, 0.02f, 0.02f), 0.25f);
                 else if (s == Slot.Rim && rim != null) mats[i] = rim;
-                else mats[i] = SlotMaterial(s, paint, lightsOn, braking);
+                else if (s == Slot.Glass && scenery) mats[i] = Mats.Lit("v.glass.opaque", new Color(0.04f, 0.05f, 0.07f), 0.96f, 0.1f);
+                else if ((s == Slot.Livery || s == Slot.Livery2) && model != null)
+                {
+                    var c = s == Slot.Livery ? model.Livery : model.Livery2;
+                    mats[i] = Mats.Lit($"v.livery.{model.Name}.{(int)s}", c, 0.8f, 0.05f);
+                }
+                else mats[i] = SlotMaterial(s, paint, l);
             }
-            return mats;
         }
 
         /// <summary>Aftermarket rims: the colour, and a finish per style (the spoke shape stays the model's own).</summary>
@@ -184,21 +253,26 @@ namespace NeonGateway
             return Mats.Lit($"v.rim.{setup.Style}.{setup.Color}", c, smooth, metal);
         }
 
-        public static Material SlotMaterial(Slot s, Material paint, bool lightsOn, bool braking)
+        public static Material SlotMaterial(Slot s, Material paint, bool lightsOn, bool braking) => SlotMaterial(s, paint, new Lamps { On = lightsOn, Brake = braking });
+
+        /// <summary>Round 5 lamps: projector heads, LED daytime strips (always on, brighter at night), tail lamps with a
+        /// brake level well above them, reverse lamps, amber indicators per side, gauges lit at night.</summary>
+        public static Material SlotMaterial(Slot s, Material paint, Lamps l)
         {
+            bool lightsOn = l.On, braking = l.Brake;
             switch (s)
             {
                 case Slot.Paint: return paint;
-                case Slot.Glass: return Mats.Lit("v.glass", new Color(0.04f, 0.05f, 0.07f), 0.96f, 0.1f);
+                case Slot.Glass: return Mats.Clear("v.glass", new Color(0.05f, 0.065f, 0.08f, 0.42f), 0.97f, 0.1f);
                 case Slot.Trim: return Mats.Lit("v.trim", new Color(0.03f, 0.03f, 0.035f), 0.35f);
                 case Slot.Chrome: return Mats.Lit("v.chrome", new Color(0.85f, 0.86f, 0.88f), 0.92f, 1f);
                 case Slot.Head:
                     return lightsOn ? Mats.Glow("v.head.on", new Color(0.95f, 0.95f, 0.9f), new Color(4f, 3.9f, 3.4f), 0.9f)
                                     : Mats.Glow("v.head.off", new Color(0.8f, 0.82f, 0.85f), new Color(0.15f, 0.15f, 0.15f), 0.95f);
                 case Slot.Tail:
-                    return braking ? Mats.Glow("v.tail.brake", new Color(0.6f, 0.02f, 0.02f), new Color(5f, 0.15f, 0.1f), 0.9f)
-                         : lightsOn ? Mats.Glow("v.tail.on", new Color(0.5f, 0.02f, 0.02f), new Color(1.6f, 0.05f, 0.03f), 0.9f)
-                                    : Mats.Glow("v.tail.off", new Color(0.45f, 0.02f, 0.03f), new Color(0.12f, 0.0f, 0.0f), 0.9f);
+                    return braking ? Mats.Glow("v.tail.brake", new Color(0.6f, 0.02f, 0.02f), new Color(7f, 0.2f, 0.12f), 0.9f)
+                         : lightsOn ? Mats.Glow("v.tail.on", new Color(0.5f, 0.02f, 0.02f), new Color(1.5f, 0.05f, 0.03f), 0.9f)
+                                    : Mats.Glow("v.tail.off", new Color(0.45f, 0.02f, 0.03f), new Color(0.1f, 0.0f, 0.0f), 0.9f);
                 case Slot.Well: return Mats.Lit("v.well", new Color(0.015f, 0.015f, 0.015f), 0.1f);
                 case Slot.Tyre: return Mats.Lit("v.tyre", new Color(0.035f, 0.035f, 0.038f), 0.22f);
                 case Slot.Rim: return Mats.Lit("v.rim", new Color(0.62f, 0.63f, 0.66f), 0.8f, 0.9f);
@@ -207,8 +281,30 @@ namespace NeonGateway
                 case Slot.Carbon: return Mats.Lit("v.carbon", new Color(0.05f, 0.05f, 0.055f), 0.75f, 0.2f);
                 case Slot.Seat: return Mats.Lit("v.seat", new Color(0.09f, 0.07f, 0.06f), 0.35f);
                 case Slot.Plate: return Mats.Lit("v.plate", new Color(0.88f, 0.88f, 0.84f), 0.5f);
-                default: return Mats.Glow("v.ind", new Color(0.9f, 0.5f, 0.05f), new Color(0.2f, 0.1f, 0f), 0.9f);
+                case Slot.Dash: return Mats.Lit("v.dash", new Color(0.06f, 0.06f, 0.065f), 0.25f);
+                case Slot.Gauge:
+                    return lightsOn || l.Night ? Mats.Glow("v.gauge.on", new Color(0.03f, 0.05f, 0.06f), new Color(0.12f, 0.4f, 0.65f), 0.9f)
+                                               : Mats.Glow("v.gauge.day", new Color(0.03f, 0.04f, 0.05f), new Color(0.015f, 0.045f, 0.07f), 0.9f);
+                case Slot.Stitch: return Mats.Lit("v.stitch", new Color(0.72f, 0.58f, 0.4f), 0.3f);
+                case Slot.Livery: return Mats.Lit("v.livery", new Color(0.95f, 0.68f, 0.08f), 0.8f, 0.05f);
+                case Slot.Livery2: return Mats.Lit("v.livery2", new Color(0.04f, 0.42f, 0.45f), 0.8f, 0.05f);
+                case Slot.Drl:
+                    return lightsOn ? Mats.Glow("v.drl.night", new Color(0.9f, 0.95f, 1f), new Color(3.2f, 3.5f, 4f), 0.9f)
+                                    : Mats.Glow("v.drl.day", new Color(0.9f, 0.95f, 1f), new Color(2.2f, 2.4f, 2.8f), 0.9f);
+                case Slot.Reverse:
+                    return l.Reverse ? Mats.Glow("v.rev.on", new Color(0.95f, 0.95f, 0.95f), new Color(4f, 4f, 3.8f), 0.9f)
+                                     : Mats.Glow("v.rev.off", new Color(0.8f, 0.8f, 0.82f), new Color(0.04f, 0.04f, 0.04f), 0.95f);
+                case Slot.Indicator: return Amber(l.IndLeft);
+                case Slot.IndicatorR: return Amber(l.IndRight);
+                case Slot.Sign:
+                    return lightsOn || l.Night ? Mats.Glow("v.sign.on", new Color(1f, 0.85f, 0.45f), new Color(2.6f, 1.9f, 0.7f), 0.8f)
+                                               : Mats.Glow("v.sign.day", new Color(1f, 0.85f, 0.45f), new Color(0.6f, 0.42f, 0.15f), 0.8f);
+                case Slot.Mirror: return Mats.Lit("v.mirror", new Color(0.55f, 0.58f, 0.62f), 0.98f, 1f);
+                default: return Amber(false);
             }
         }
+
+        static Material Amber(bool on) => on ? Mats.Glow("v.ind.on", new Color(1f, 0.55f, 0.05f), new Color(6f, 2.6f, 0.2f), 0.9f)
+                                             : Mats.Glow("v.ind.off", new Color(0.9f, 0.5f, 0.05f), new Color(0.15f, 0.07f, 0f), 0.9f);
     }
 }

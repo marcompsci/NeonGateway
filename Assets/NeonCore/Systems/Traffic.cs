@@ -19,13 +19,24 @@ namespace NeonCore
         internal double Nudge;
         /// <summary>Stopped or slowing for something ahead right now (brake lights).</summary>
         public bool Yielding { get; internal set; }
+        /// <summary>Round 5: holding at a red or yellow light.</summary>
+        public bool HeldBySignal { get; internal set; }
+        /// <summary>Round 5: waiting in a queue behind a car that's held at a light (no edging past).</summary>
+        public bool Queued { get; internal set; }
+        /// <summary>Round 5: this car is a city bus on a line (null for everyday drivers).</summary>
+        public BusRun Bus { get; internal set; }
+        /// <summary>Round 5: seconds rolling without reaching the next lane point (a car circling one gives up on it).</summary>
+        internal double Stall;
 
         internal TrafficCar(int vehicle) { Vehicle = vehicle; }
+
+        /// <summary>The lane points it's following (read-only view for tests and debug drawing).</summary>
+        public IReadOnlyList<Vec2> Route => Path;
 
         public TrafficCar Clone() => new TrafficCar(Vehicle)
         {
             Path = new List<Vec2>(Path), Index = Index, Driver = Driver, Blocked = Blocked, Nudge = Nudge,
-            Yielding = Yielding,
+            Yielding = Yielding, HeldBySignal = HeldBySignal, Queued = Queued, Bus = Bus?.Clone(), Stall = Stall,
         };
     }
 
@@ -76,6 +87,18 @@ namespace NeonCore
             return output;
         }
 
+        /// <summary>Round 5: whether `point` is ahead of `car` in its own lane (a narrow corridor, so cars parked at the
+        /// kerb or passing the other way don't stop it).</summary>
+        public static bool InLane(Vec2 point, VehicleState car, double range = LookAhead, double halfWidth = 30)
+        {
+            var delta = point - car.Position;
+            double c = Math.Cos(car.Heading), s = Math.Sin(car.Heading);
+            double along = delta.X * c + delta.Y * s;
+            if (!(along > 1 && along < range)) return false;
+            double side = delta.X * s - delta.Y * c;
+            return Math.Abs(side) < halfWidth;
+        }
+
         /// <summary>Whether `point` sits in front of `car`, inside the look-ahead cone.</summary>
         public static bool IsAhead(Vec2 point, VehicleState car, double range = LookAhead)
         {
@@ -114,6 +137,7 @@ namespace NeonCore
         internal void StepTraffic(double dt)
         {
             if (Traffic.Count == 0) return;
+            if (Life != null) { StepStreetTraffic(dt); return; }
             int? current = CurrentVehicleIndex;
             Traffic.RemoveAll(t => Vehicles[t.Vehicle].IsWrecked || Vehicles[t.Vehicle].Retired || t.Vehicle == current);
             var me = Player;
@@ -186,6 +210,129 @@ namespace NeonCore
             }
         }
 
+        /// <summary>Round 5 traffic: the same drivers, plus signals (stop on red and yellow, queue behind), lane-aware
+        /// look-ahead (kerbside cars don't stop anyone), street-centred lanes and buses that pull in at their stops.
+        /// No LINQ: this runs every step.</summary>
+        void StepStreetTraffic(double dt)
+        {
+            int? current = CurrentVehicleIndex;
+            for (int t = Traffic.Count - 1; t >= 0; t--)
+            {
+                var tv = Vehicles[Traffic[t].Vehicle];
+                if (tv.IsWrecked || tv.Retired || Traffic[t].Vehicle == current) Traffic.RemoveAt(t);
+            }
+            var life = Life;
+            if (life.TrafficOf.Length < Vehicles.Count) life.TrafficOf = new int[Vehicles.Count + 32];
+            for (int i = 0; i < Vehicles.Count; i++) life.TrafficOf[i] = -1;
+            for (int t = 0; t < Traffic.Count; t++) life.TrafficOf[Traffic[t].Vehicle] = t;
+            var me = Player;
+            var signals = life.Signals;
+            busEvents.Clear();
+            for (int t = 0; t < Traffic.Count; t++)
+            {
+                var car = Traffic[t];
+                var v = Vehicles[car.Vehicle];
+                bool bus = car.Bus != null;
+
+                if (!bus && District.IsLarge && (v.State.Position - me.Position).Length > TrafficRules.StrayDistance
+                    && PatrolBrain.RandomRoadPoint(District, me.Position, TrafficRules.SpawnDistance + 300, ref Rng) is Vec2 spot)
+                {
+                    v.State = new VehicleState(spot, v.State.Heading);
+                    car.Path = new List<Vec2>();
+                }
+
+                if (bus)
+                {
+                    if (car.Bus.AtStop) car.Bus.Dwell = Math.Max(0, car.Bus.Dwell - dt);
+                    bool arrived = !car.Bus.AtStop && car.Path.Count > 0 && car.Index >= car.Path.Count - 1
+                                   && (car.Path[car.Path.Count - 1] - v.State.Position).Length < 46 && v.State.Speed < 90;
+                    if (arrived) BusArrived(car);
+                    if (car.Path.Count == 0 || (car.Bus.AtStop && car.Bus.Dwell <= 0)) PlanBus(car, v);
+                }
+                else if (car.Index >= car.Path.Count - 1) Plan(car, v.State.Position);
+                int was = car.Index;
+                while (car.Index < car.Path.Count - 1 && (car.Path[car.Index] - v.State.Position).Length < 70)
+                    car.Index++;
+                car.Stall = car.Index != was || v.State.Speed < 40 ? 0 : car.Stall + dt;
+                if (car.Stall > 6 && car.Index < car.Path.Count - 1) { car.Index++; car.Stall = 0; }
+
+                var state = v.State;
+                int aheadVehicle = -1;
+                bool ahead = TrafficRules.InLane(me.Position, state);
+                if (!ahead)
+                    for (int j = 0; j < Vehicles.Count; j++)
+                    {
+                        if (j == car.Vehicle || Vehicles[j].Retired) continue;
+                        if (TrafficRules.InLane(Vehicles[j].State.Position, state)) { ahead = true; aheadVehicle = j; break; }
+                    }
+                if (!ahead)
+                    for (int j = 0; j < Pursuit.Patrols.Count; j++)
+                        if (TrafficRules.InLane(Pursuit.Patrols[j].Car.Position, state)) { ahead = true; break; }
+                if (!ahead)
+                    for (int j = 0; j < Crowd.People.Count; j++)
+                    {
+                        var p = Crowd.People[j];
+                        if (p.IsOut && TrafficRules.IsAhead(p.Position, state, 90)) { ahead = true; break; }
+                    }
+                bool held = signals != null && signals.MustStop(state.Position, state.Heading, state.ForwardSpeed, v.Spec.BrakeForce, out _);
+                bool queued = false;
+                if (aheadVehicle >= 0 && life.TrafficOf[aheadVehicle] is int at && at >= 0)
+                {
+                    var front = Traffic[at];
+                    queued = front.HeldBySignal || front.Queued;
+                }
+                if (held && !car.HeldBySignal) life.HeldAtRed++;
+                car.HeldBySignal = held;
+                car.Queued = queued && !held;
+
+                VehicleInput input;
+                bool dwelling = bus && car.Bus.AtStop;
+                if (car.Path.Count == 0 || dwelling)
+                    input = state.ForwardSpeed > 10 ? new VehicleInput(brake: 1) : VehicleInput.Idle;
+                else
+                {
+                    input = car.Driver.Steer(car.Path[car.Index], state, dt);
+                    if (bus && car.Index >= car.Path.Count - 1)
+                    {
+                        // Ease in to the stop.
+                        double left = (car.Path[car.Index] - state.Position).Length;
+                        if (state.ForwardSpeed > Math.Max(35, left * 1.1)) input = new VehicleInput(brake: 1, steer: input.Steer);
+                    }
+                }
+                car.Nudge = Math.Max(0, car.Nudge - dt);
+                if (held || (ahead && car.Nudge <= 0))
+                {
+                    car.Yielding = true;
+                    car.Blocked = held || queued ? 0 : car.Blocked + dt;
+                    if (!held && !queued && car.Blocked >= TrafficRules.Patience)
+                    {
+                        car.Blocked = 0;
+                        car.Nudge = TrafficRules.NudgeSeconds;
+                    }
+                    else input = state.ForwardSpeed > 10 ? new VehicleInput(brake: 1, steer: input.Steer) : VehicleInput.Idle;
+                }
+                else
+                {
+                    car.Yielding = dwelling;
+                    if (!ahead) car.Blocked = 0;
+                    if (car.Nudge > 0) input = new VehicleInput(throttle: 0.5, steer: input.Steer);
+                }
+
+                v.State = VehicleDynamics.Step(state, input, v.Spec, dt);
+                v.State = Collision.Resolve(v.State, v.Spec.Radius, District.Solids(v.State.Position, v.Spec.Radius)).State;
+                for (int j = 0; j < Vehicles.Count; j++)
+                {
+                    if (j == car.Vehicle || j == CurrentVehicleIndex || Vehicles[j].Retired) continue;
+                    if (!((Vehicles[j].State.Position - v.State.Position).Length < v.Spec.Radius + Vehicles[j].Spec.Radius))
+                        continue;
+                    var other = Vehicles[j].State;
+                    Collision.Separate(ref v.State, ref other, (v.Spec.Radius + Vehicles[j].Spec.Radius) / 2);
+                    Vehicles[j].State = other;
+                }
+                Vehicles[car.Vehicle] = v;
+            }
+        }
+
         /// <summary>A new trip somewhere across town, in the right-hand lane.</summary>
         void Plan(TrafficCar car, Vec2 position)
         {
@@ -196,7 +343,13 @@ namespace NeonCore
                 if (!(PatrolBrain.RandomRoadPoint(District, position, 600, ref Rng) is Vec2 target)) continue;
                 var route = District.DrivingRoute(District.Coord(position), District.Coord(target));
                 if (route == null || route.Count <= 1) continue;
-                car.Path = TrafficRules.Lane(route.Select(District.Center).ToList());
+                if (Life != null)
+                {
+                    car.Path = StreetLanes.Lane(District, route);
+                    var at = Vehicles[car.Vehicle].State;
+                    TrimBehind(car.Path, at);
+                }
+                else car.Path = TrafficRules.Lane(route.Select(District.Center).ToList());
                 return;
             }
         }

@@ -224,5 +224,44 @@ namespace NeonGateway
             streak.Apply(false, true);
             return streak;
         }
+
+        static Texture2D waterNormal;
+
+        /// <summary>Round 5: a tileable ripple normal map (256², linear) for the water: 24 sine waves on whole-number
+        /// wave vectors (so it tiles), normals from their exact slopes.</summary>
+        public static Texture2D WaterNormal()
+        {
+            if (waterNormal != null) return waterNormal;
+            const int N = 256, Waves = 24;
+            var rng = new System.Random(911);
+            var kx = new int[Waves]; var ky = new int[Waves]; var amp = new float[Waves]; var ph = new float[Waves];
+            for (int k = 0; k < Waves; k++)
+            {
+                int f = 2 + rng.Next(14);
+                double a = rng.NextDouble() * System.Math.PI * 2;
+                kx[k] = (int)System.Math.Round(System.Math.Cos(a) * f); ky[k] = (int)System.Math.Round(System.Math.Sin(a) * f);
+                if (kx[k] == 0 && ky[k] == 0) kx[k] = 1;
+                amp[k] = 0.6f / (f * f) * (0.6f + (float)rng.NextDouble());
+                ph[k] = (float)(rng.NextDouble() * System.Math.PI * 2);
+            }
+            waterNormal = new Texture2D(N, N, TextureFormat.RGBA32, true, true) { name = "fx.waternormal", wrapMode = TextureWrapMode.Repeat, filterMode = FilterMode.Trilinear };
+            var px = new Color32[N * N];
+            for (int y = 0; y < N; y++)
+                for (int x = 0; x < N; x++)
+                {
+                    float u = x / (float)N, v = y / (float)N, dx = 0f, dy = 0f;
+                    for (int k = 0; k < Waves; k++)
+                    {
+                        float c = Mathf.Cos(2f * Mathf.PI * (kx[k] * u + ky[k] * v) + ph[k]) * amp[k] * 2f * Mathf.PI;
+                        dx += c * kx[k]; dy += c * ky[k];
+                    }
+                    var n = new Vector3(-dx * 0.6f, 1f, -dy * 0.6f).normalized;
+                    px[y * N + x] = new Color32((byte)((n.x * 0.5f + 0.5f) * 255), (byte)((n.z * 0.5f + 0.5f) * 255), (byte)((n.y * 0.5f + 0.5f) * 255), 255);
+                }
+            waterNormal.SetPixels32(px);
+            waterNormal.Apply(true, true);
+            return waterNormal;
+        }
     }
+
 }

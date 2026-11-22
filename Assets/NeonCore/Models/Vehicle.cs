@@ -23,6 +23,13 @@ namespace NeonCore
         RazorNoir, KestrelMidnight,
         // Legendary classics.
         Stormhawk, Seabreeze, Ombra,
+        // Round 5: city service vehicles (not for sale; the vehicles agent draws them, see Bootstrap.ModelFor).
+        /// <summary>A Port Aurora city bus on the Harbor Loop.</summary>
+        Bus,
+        /// <summary>A flatbed tow truck for tow jobs.</summary>
+        TowTruck,
+        /// <summary>A small delivery scooter for food runs.</summary>
+        Scooter,
     }
 
     public static class VehicleIDExtensions
@@ -58,11 +65,17 @@ namespace NeonCore
                 case VehicleID.KestrelMidnight: return VehicleSpec.KestrelMidnight;
                 case VehicleID.Stormhawk: return VehicleSpec.Stormhawk;
                 case VehicleID.Seabreeze: return VehicleSpec.Seabreeze;
+                case VehicleID.Bus: return VehicleSpec.Bus;
+                case VehicleID.TowTruck: return VehicleSpec.TowTruck;
+                case VehicleID.Scooter: return VehicleSpec.Scooter;
                 default: return VehicleSpec.Ombra;
             }
         }
 
-        public static bool IsMotorcycle(this VehicleID id) => id == VehicleID.Flicker || id == VehicleID.Vandal;
+        public static bool IsMotorcycle(this VehicleID id) => id == VehicleID.Flicker || id == VehicleID.Vandal || id == VehicleID.Scooter;
+
+        /// <summary>Round 5 service vehicles: lent for jobs or driven by the city, never kept or sold.</summary>
+        public static bool IsService(this VehicleID id) => id == VehicleID.Bus || id == VehicleID.TowTruck || id == VehicleID.Scooter;
 
         /// <summary>Big freight rigs: slow to start, can't drift, can't be kept.</summary>
         public static bool IsTruck(this VehicleID id) => id == VehicleID.Hauler;
@@ -77,7 +90,10 @@ namespace NeonCore
                 case VehicleID.Ridgeback: return 2200;
                 case VehicleID.Flicker: return 1500;
                 case VehicleID.HarborPatrol:
-                case VehicleID.Hauler: return 0;
+                case VehicleID.Hauler:
+                case VehicleID.Bus:
+                case VehicleID.TowTruck:
+                case VehicleID.Scooter: return 0;
                 default: return CarLineup.Entry(id)?.Price ?? 0;
             }
         }
@@ -153,6 +169,10 @@ namespace NeonCore
         public static readonly VehicleSpec KestrelMidnight = new VehicleSpec(VehicleID.KestrelMidnight, "Kaze Kestrel Midnight R", 600, 420, 1000, 170, 140, 3.5, 0.57, 0.95, 1.5, 15, 6);
         public static readonly VehicleSpec Stormhawk = new VehicleSpec(VehicleID.Stormhawk, "'69 Ironside Stormhawk", 600, 440, 760, 150, 140, 2.6, 0.64, 0.93, 1.4, 17, 8);
         public static readonly VehicleSpec Seabreeze = new VehicleSpec(VehicleID.Seabreeze, "'57 Halcyon Seabreeze", 520, 300, 700, 140, 140, 2.5, 0.6, 0.9, 1.3, 17, 9);
+        // Round 5 service vehicles.
+        public static readonly VehicleSpec Bus = new VehicleSpec(VehicleID.Bus, "Harbor Loop city bus", 330, 150, 650, 90, 90, 1.7, 0.4, 0.5, 1.0, 22, 14);
+        public static readonly VehicleSpec TowTruck = new VehicleSpec(VehicleID.TowTruck, "Hookline flatbed tow truck", 420, 230, 780, 130, 130, 2.3, 0.48, 0.7, 1.1, 18, 12);
+        public static readonly VehicleSpec Scooter = new VehicleSpec(VehicleID.Scooter, "Zippa 50 delivery scooter", 330, 300, 900, 60, 170, 3.6, 0.45, 0.8, 1.2, 9, 3);
         public static readonly VehicleSpec Ombra = new VehicleSpec(VehicleID.Ombra, "'72 Corvane Ombra", 650, 420, 950, 160, 130, 3.2, 0.56, 0.9, 1.35, 16, 6);
     }
 

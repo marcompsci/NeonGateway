@@ -1,4 +1,4 @@
-# People pipeline (round 3)
+# People pipeline (round 3, extended in round 5)
 
 Builds every person mesh the game uses - bodies, heads, faces, clothes, shoes, hair, beards,
 lashes, eyes, hats and glasses - from the **CC0** data of the MakeHuman project, and writes them
@@ -36,9 +36,11 @@ is our own.
 | `face.py` | the shared head: decimated face/scalp/ears + CC0 teeth/tongue/eye helpers, cylindrical face UVs with a strip for the mouth/eyes, expression blend shapes (CC0 expression units) and identity shapes (`id_*`: ancestry, age, build, 20 feature axes) |
 | `masks.py` | face feature masks (lips, brows, lash line, lids, nostrils, scalp, beard area, AO, flush, teeth/tongue/gums, eyes) evaluated per texel from the rasterised 3D surface |
 | `garments.py`, `clothes.py` | clothes cut from the body along smooth hem/neck/cuff lines, pushed off into fabric shells that bridge hollows, hanging sleeve/trouser tubes, level hems, turned-back hems with inner facings, collars/hood/stand collar, layering (tops over waistbands, jackets over tops) |
-| `shoes.py` | parametric lasts fitted to the measured foot (sneaker, boot, dress shoe, pump with kitten heel) |
+| `shoes.py` | parametric lasts fitted to the measured foot (sneaker, boot, dress shoe, pump with block heel); round 5: real sole geometry (sneaker outsole + flared midsole, boot/dress outsole + welt + heel block, pump sole), laces with a bow and a tongue on sneakers/boots (close-ups only) |
 | `hair.py` | 12 hair styles (scalp shells + curtains/braids/locs/tails/bun), 4 beards (shells over the face that carry the face's shapes), lashes, eyeball, beanie, cap, glasses |
-| `build.py` | runs everything, writes the `.bytes` and `THIRD_PARTY.md` |
+| `strands.py` | round 5: grown strand cards for all 12 hair styles (blue-noise roots on the scalp, per-style flow fields, gravity, head/body collision at per-layer offsets, clumping, 2-3 layers), twisted/lobed real geometry for braids, locs and cornrows, beard cards and card brows rooted on face vertices |
+| `cardview.py` | round 5: offline preview of heads with cards (z-buffered head + painter-sorted cards) |
+| `build.py` | runs everything, writes the `.bytes` and `THIRD_PARTY.md` (`--heads` rebuilds only the head file) |
 | `ngp.py` | NGP1 writer (format documented in the file) |
 | `cost.py`, `sheet.py`, `preview.py`, `render.py`, `raster.py` | reports, contact sheet, software previews |
 
@@ -56,6 +58,14 @@ to `lo` (and back, with hysteresis) by distance to the camera - shared meshes on
 * body files `people_b{build}_f{frame}`: `skel`, `body_{lod}` (one group per body part, see
   `body.PARTS` / `HumanView.PartNames`), `skin_shade`, `cloth_{kind}_{lod}` + `cloth_{kind}_shade`,
   `shoe_{kind}_{lod}`.
+* round 5 body files also carry `cloth_{boardshorts,vest,puffer}_*`; every `cloth_*_shade` PNG
+  is R occlusion, G looseness (gap to the body, for fold depth), B concavity (hollows).
+  Shoe groups: 0 upper (+ tongue), 1 pump heel, 2 sole parts, 3 laces.
+* round 5 head entries: `hairc_{style}_f{frame}_hi` (strand cards, u >= 16 + layer),
+  `beardc_{style}_f{frame}_hi` and `brows_{0,1,2}_f{frame}_hi` (cards; `<name>_src` holds each
+  card vertex's root index in `head_f{frame}_hi`, the runtime copies weights and shapes from it),
+  `hat_{bucket,sunhat}_f{frame}_{lod}`. The close-up shells of braids/locs/cornrows contain the
+  twisted strand geometry.
 * `people_heads`: `head_f{frame}_{lod}` (expression + `id_*` shapes), `face_f{frame}_{A..D}` masks,
   `anchors_f{frame}` (eye centres, lobes, crown, eye radius, iris angle, face-texture landmarks),
   `lashes_f{frame}_hi`, `hair_{style}_f{frame}_{lod}`, `beard_{style}_f{frame}_{lod}`,

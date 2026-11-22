@@ -7,6 +7,10 @@ namespace NeonCore
     /// <summary>Swift `Pedestrian.Mode`. `Entering`: heading in through a shop door; `Inside`: in there.</summary>
     public enum PedestrianMode { Walk, Flee, Down, Entering, Inside }
 
+    /// <summary>Round 5 street life: what a walker is doing besides strolling (only with `Crowd.Signals` set).
+    /// `ToKerb`/`Waiting`/`Crossing`: using a signalled crosswalk; `Boarding`/`Riding`: taking the bus.</summary>
+    public enum PedestrianErrand : byte { None, ToKerb, Waiting, Crossing, Boarding, Riding }
+
     /// <summary>A bystander on the sidewalks. Cartoon rules: a hit knocks them flat; a few seconds
     /// later they're gone and someone else walks in elsewhere.</summary>
     public struct Pedestrian : IEquatable<Pedestrian>
@@ -23,6 +27,13 @@ namespace NeonCore
         public int Look;
         /// <summary>The door (index into `Crowd.Doors`) they're going in or are behind.</summary>
         public int? Door;
+        /// <summary>Round 5: their own walking pace (points/s; 0 = the standard stroll). Joggers are about 3 m/s.</summary>
+        public double Pace;
+        /// <summary>Round 5: a crosswalk or a bus ride in progress.</summary>
+        public PedestrianErrand Errand;
+        /// <summary>The crosswalk (index into `TrafficSignals.Crosswalks`) they're using, and from which end.</summary>
+        public int Crosswalk;
+        public bool FromA;
 
         public Pedestrian(int id, Vec2 position, double heading, Vec2 target, int look)
         {
@@ -34,7 +45,20 @@ namespace NeonCore
             Target = target;
             Look = look;
             Door = null;
+            Pace = 0;
+            Errand = PedestrianErrand.None;
+            Crosswalk = -1;
+            FromA = false;
         }
+
+        /// <summary>Points per second they walk at right now (0 while waiting at a kerb).</summary>
+        public double Speed => Mode == PedestrianMode.Flee ? Crowd.FleeSpeed
+            : Mode != PedestrianMode.Walk && Mode != PedestrianMode.Entering ? 0
+            : Errand == PedestrianErrand.Waiting ? 0
+            : (Pace > 0 ? Pace : Crowd.WalkSpeed) * (Errand == PedestrianErrand.Crossing ? Crowd.CrossingHurry : 1);
+
+        /// <summary>A jogger (Round 5 pace variety).</summary>
+        public bool Jogging => Pace >= Crowd.JogPace - 4 && Mode == PedestrianMode.Walk && Errand != PedestrianErrand.Waiting;
 
         public bool IsDown => Mode == PedestrianMode.Down;
         /// <summary>Out on the street and standing: can be seen, hit, scared, and is a witness.</summary>
@@ -42,7 +66,8 @@ namespace NeonCore
 
         public bool Equals(Pedestrian o) =>
             Id == o.Id && Position == o.Position && Heading == o.Heading && Mode == o.Mode && Timer == o.Timer
-            && Target == o.Target && Look == o.Look && Door == o.Door;
+            && Target == o.Target && Look == o.Look && Door == o.Door && Pace == o.Pace && Errand == o.Errand
+            && Crosswalk == o.Crosswalk && FromA == o.FromA;
         public override bool Equals(object obj) => obj is Pedestrian o && Equals(o);
         public override int GetHashCode() => HashCode.Combine(Id, Position, Mode);
     }
@@ -67,6 +92,22 @@ namespace NeonCore
         public const double InsideSecondsMax = 20;
         /// <summary>Big maps: anyone left far behind reappears nearby.</summary>
         public const double StrayDistance = 2600.0;
+        // Round 5 street life (only with `Signals` set).
+        /// <summary>A jog: about 3 m/s.</summary>
+        public const double JogPace = 38.4;
+        /// <summary>Share of people who jog.</summary>
+        public const double JoggerShare = 0.18;
+        /// <summary>Chance of using a crosswalk when a walker reaches its corner.</summary>
+        public const double CrossChance = 0.4;
+        /// <summary>People step a little quicker over the road.</summary>
+        public const double CrossingHurry = 1.15;
+        /// <summary>Seconds of a bus ride before the rider gets off somewhere else.</summary>
+        public const double RideSecondsMin = 25, RideSecondsMax = 70;
+
+        /// <summary>Round 5: the city's signals. When set, walkers use the crosswalks and wait for the walk phase.</summary>
+        public TrafficSignals Signals;
+        /// <summary>Round 5 counters (the smoke test reads them).</summary>
+        public int Crossings, Waits;
 
         /// <summary>A shop door: where people wait on the sidewalk, and the door itself.</summary>
         public readonly struct Door : IEquatable<Door>
@@ -130,7 +171,26 @@ namespace NeonCore
         }
 
         /// <summary>Deep copy (Swift value semantics). The district and footpath index are shared (immutable).</summary>
-        public Crowd Clone() => new Crowd(District, Doors, Footpaths, FootpathBuckets, rng) { People = new List<Pedestrian>(People) };
+        public Crowd Clone() => new Crowd(District, Doors, Footpaths, FootpathBuckets, rng)
+        {
+            People = new List<Pedestrian>(People), Signals = Signals?.Clone(), Crossings = Crossings, Waits = Waits,
+        };
+
+        /// <summary>Round 5: everyone gets their own pace (strollers 1.2–1.55 m/s, about one in six jogs at ~3 m/s).
+        /// The signals are shared with the city (`City.EnableStreetLife`).</summary>
+        public void EnableStreetLife(TrafficSignals signals, ulong seed)
+        {
+            Signals = signals;
+            var r = new SplitMix64(seed ^ 0x5EED_CA11UL);
+            for (int i = 0; i < People.Count; i++)
+            {
+                var p = People[i];
+                double u = (double)(r.Next() % 1000) / 1000;
+                p.Pace = u < JoggerShare ? JogPace + (double)(r.Next() % 100) / 100 * 3 - 1.5
+                                         : 15.4 + (double)(r.Next() % 1000) / 1000 * 4.4;
+                People[i] = p;
+            }
+        }
 
         static bool IsFootpathKind(TileKind k) =>
             k == TileKind.Sidewalk || k == TileKind.Plaza || k == TileKind.Alley || k == TileKind.Dock;
@@ -206,16 +266,23 @@ namespace NeonCore
                     p.Position = stray;
                     p.Mode = PedestrianMode.Walk;
                     p.Door = null;
+                    p.Errand = PedestrianErrand.None;
                     p.Target = NextTarget(stray);
                 }
                 switch (p.Mode)
                 {
                     case PedestrianMode.Walk:
                     {
+                        if (p.Errand != PedestrianErrand.None && Signals != null)
+                        {
+                            StepErrand(ref p, dt);
+                            break;
+                        }
                         var delta = p.Target - p.Position;
                         if (delta.Length < 6)
                         {
-                            if (NearbyDoor(p.Position) is int d && (double)(rng.Next() % 1000) / 1000 < DoorChance)
+                            if (Signals != null && TryCrosswalk(ref p)) { }
+                            else if (NearbyDoor(p.Position) is int d && (double)(rng.Next() % 1000) / 1000 < DoorChance)
                             {
                                 p.Mode = PedestrianMode.Entering;
                                 p.Door = d;
@@ -230,7 +297,7 @@ namespace NeonCore
                         {
                             var dir = delta * (1 / delta.Length);
                             p.Heading = Math.Atan2(dir.Y, dir.X);
-                            p.Position += dir * Math.Min(WalkSpeed * dt, delta.Length);
+                            p.Position += dir * Math.Min((p.Pace > 0 ? p.Pace : WalkSpeed) * dt, delta.Length);
                         }
                         break;
                     }
@@ -283,7 +350,19 @@ namespace NeonCore
                     case PedestrianMode.Inside:
                     {
                         p.Timer -= dt;
-                        if (p.Timer <= 0 && p.Door is int d && d >= 0 && d < Doors.Count)
+                        if (p.Errand == PedestrianErrand.Riding)
+                        {
+                            // A bus rider gets off somewhere else (unless a stop lets them off first).
+                            if (p.Timer <= 0)
+                            {
+                                var spot = RandomFootpath(player, RespawnDistance) ?? p.Position;
+                                p.Position = spot;
+                                p.Mode = PedestrianMode.Walk;
+                                p.Errand = PedestrianErrand.None;
+                                p.Target = NextTarget(spot);
+                            }
+                        }
+                        else if (p.Timer <= 0 && p.Door is int d && d >= 0 && d < Doors.Count)
                         {
                             // Back out through the same door, onto the sidewalk.
                             p.Mode = PedestrianMode.Walk;
@@ -329,6 +408,172 @@ namespace NeonCore
             return best;
         }
 
+        // MARK: Round 5: crosswalks and buses
+
+        /// <summary>At a crosswalk corner, maybe head for the kerb to cross. True when they do.</summary>
+        bool TryCrosswalk(ref Pedestrian p)
+        {
+            var here = District.Coord(p.Position);
+            Signals.CrosswalksAt(here, out int a, out int b);
+            if (a < 0) return false;
+            if ((double)(rng.Next() % 1000) / 1000 >= CrossChance) return false;
+            int k = b >= 0 && (rng.Next() & 1) == 1 ? b : a;
+            var cw = Signals.Crosswalks[k];
+            p.Crosswalk = k;
+            p.FromA = cw.A == here;
+            p.Errand = PedestrianErrand.ToKerb;
+            p.Target = WaitSpot(cw, p.FromA, p.Id);
+            return true;
+        }
+
+        /// <summary>Sends walker `index` to a crosswalk's kerb (end A or B) to wait for the walk phase (tests, smoke).</summary>
+        public bool StartCrossing(int index, int crosswalk, bool fromA)
+        {
+            if (Signals == null || index < 0 || index >= People.Count || crosswalk < 0 || crosswalk >= Signals.Crosswalks.Count) return false;
+            var p = People[index];
+            var cw = Signals.Crosswalks[crosswalk];
+            p.Mode = PedestrianMode.Walk;
+            p.Door = null;
+            p.Position = District.Center(fromA ? cw.A : cw.B);
+            p.Crosswalk = crosswalk;
+            p.FromA = fromA;
+            p.Errand = PedestrianErrand.ToKerb;
+            p.Target = WaitSpot(cw, fromA, p.Id);
+            People[index] = p;
+            return true;
+        }
+
+        /// <summary>Where someone waits at a kerb: spread along the kerb and back from the edge so a group stands together.</summary>
+        static Vec2 WaitSpot(in Crosswalk cw, bool fromA, int id)
+        {
+            var along = cw.Along;
+            var side = new Vec2(-along.Y, along.X);
+            var kerb = fromA ? cw.KerbA : cw.KerbB;
+            var back = fromA ? along * -1 : along;
+            return kerb + side * (((id % 5) - 2) * 7.0) + back * ((id % 3) * 7.0);
+        }
+
+        void StepErrand(ref Pedestrian p, double dt)
+        {
+            switch (p.Errand)
+            {
+                case PedestrianErrand.ToKerb:
+                case PedestrianErrand.Crossing:
+                case PedestrianErrand.Boarding:
+                {
+                    var delta = p.Target - p.Position;
+                    double step = p.Speed * dt;
+                    if (delta.Length <= Math.Max(2, step))
+                    {
+                        p.Position = p.Target;
+                        if (p.Errand == PedestrianErrand.ToKerb)
+                        {
+                            p.Errand = PedestrianErrand.Waiting;
+                            Waits++;
+                            var cw = Signals.Crosswalks[p.Crosswalk];
+                            var to = (p.FromA ? cw.KerbB : cw.KerbA) - p.Position;
+                            p.Heading = Math.Atan2(to.Y, to.X);
+                        }
+                        else if (p.Errand == PedestrianErrand.Crossing)
+                        {
+                            p.Errand = PedestrianErrand.None;
+                            p.Crosswalk = -1;
+                            Crossings++;
+                            p.Target = NextTarget(p.Position);
+                        }
+                        else
+                        {
+                            // Through the bus door.
+                            p.Errand = PedestrianErrand.Riding;
+                            p.Mode = PedestrianMode.Inside;
+                            p.Door = null;
+                            p.Timer = RideSecondsMin + (double)(rng.Next() % 1000) / 1000 * (RideSecondsMax - RideSecondsMin);
+                        }
+                    }
+                    else
+                    {
+                        var dir = delta * (1 / delta.Length);
+                        p.Heading = Math.Atan2(dir.Y, dir.X);
+                        p.Position += dir * step;
+                    }
+                    break;
+                }
+                case PedestrianErrand.Waiting:
+                {
+                    if (p.Crosswalk < 0 || p.Crosswalk >= Signals.Crosswalks.Count) { p.Errand = PedestrianErrand.None; break; }
+                    var cw = Signals.Crosswalks[p.Crosswalk];
+                    if (Signals.WalkOn(cw))
+                    {
+                        p.Errand = PedestrianErrand.Crossing;
+                        // Straight over to the matching spot on the far kerb.
+                        var near = p.FromA ? cw.KerbA : cw.KerbB;
+                        var far = p.FromA ? cw.KerbB : cw.KerbA;
+                        var offset = p.Position - near;
+                        var along = cw.Along;
+                        double sideways = offset.Dot(new Vec2(-along.Y, along.X));
+                        p.Target = far + new Vec2(-along.Y, along.X) * sideways;
+                    }
+                    break;
+                }
+                default:
+                    p.Errand = PedestrianErrand.None;
+                    break;
+            }
+        }
+
+        /// <summary>Round 5: up to `count` walkers near a bus door walk to it and get on (they ride, then get off
+        /// elsewhere). Returns how many set off.</summary>
+        public int Board(Vec2 door, double radius, int count)
+        {
+            int n = 0;
+            for (int i = 0; i < People.Count && n < count; i++)
+            {
+                var p = People[i];
+                if (p.Mode != PedestrianMode.Walk || p.Errand != PedestrianErrand.None) continue;
+                if (!((p.Position - door).Length < radius)) continue;
+                p.Errand = PedestrianErrand.Boarding;
+                p.Target = door;
+                People[i] = p;
+                n++;
+            }
+            return n;
+        }
+
+        /// <summary>Round 5: up to `count` people step off a bus at `door`: riders first, otherwise walkers far from the
+        /// player (out of sight) are brought here. Returns how many got off.</summary>
+        public int Alight(Vec2 door, Vec2 player, int count)
+        {
+            int n = 0;
+            for (int i = 0; i < People.Count && n < count; i++)
+            {
+                var p = People[i];
+                if (p.Errand != PedestrianErrand.Riding) continue;
+                Off(ref p, door);
+                People[i] = p;
+                n++;
+            }
+            for (int i = 0; i < People.Count && n < count; i++)
+            {
+                var p = People[i];
+                if (p.Mode != PedestrianMode.Walk || p.Errand != PedestrianErrand.None || (p.Position - player).Length < RespawnDistance + 300) continue;
+                if ((door - player).Length < 60) break;
+                Off(ref p, door);
+                People[i] = p;
+                n++;
+            }
+            return n;
+        }
+
+        void Off(ref Pedestrian p, Vec2 door)
+        {
+            p.Mode = PedestrianMode.Walk;
+            p.Errand = PedestrianErrand.None;
+            p.Door = null;
+            p.Position = door;
+            var here = District.Coord(door);
+            p.Target = IsFootpath(here) ? NextTarget(door) : door;
+        }
+
         /// <summary>Knocks someone flat. False if they were already down (or inside).</summary>
         public bool KnockDown(int index)
         {
@@ -336,6 +581,7 @@ namespace NeonCore
             var p = People[index];
             p.Mode = PedestrianMode.Down;
             p.Door = null;
+            p.Errand = PedestrianErrand.None;
             p.Timer = DownSeconds;
             People[index] = p;
             return true;
@@ -350,6 +596,7 @@ namespace NeonCore
                 if (!(p.IsOut && (p.Position - point).Length < radius)) continue;
                 p.Mode = PedestrianMode.Flee;
                 p.Door = null;
+                if (p.Errand != PedestrianErrand.Riding) p.Errand = PedestrianErrand.None;
                 p.Timer = FleeSeconds;
                 p.Target = point;
                 People[i] = p;

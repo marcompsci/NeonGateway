@@ -11,13 +11,22 @@ import struct
 import numpy as np
 
 # Material slots (the game maps each to a material; paint takes the car's colour).
-PAINT, GLASS, TRIM, CHROME, HEAD, TAIL, WELL, TYRE, RIM, DISC, CALIPER, CARBON, SEAT, PLATE, INDICATOR = range(15)
+# Round 5 added slots 15-24: interior trim (dash, door cards, headliner), emissive gauge faces, seat stitching,
+# fixed livery colours (taxi / bus / tow / delivery), LED daytime-running strips, reverse lamps, the right-hand
+# indicator (INDICATOR is the left one: generator +x is the car's left once the loader mirrors x), lit signs
+# (taxi roof sign, bus destination board), whitewall rubber and mirror glass.
+(PAINT, GLASS, TRIM, CHROME, HEAD, TAIL, WELL, TYRE, RIM, DISC, CALIPER, CARBON, SEAT, PLATE, INDICATOR,
+ DASH, GAUGE, STITCH, LIVERY, DRL, REVERSE, IND_R, SIGN, LIVERY2, MIRROR) = range(25)
 NAMES = ["paint", "glass", "trim", "chrome", "head", "tail", "well", "tyre", "rim", "disc", "caliper", "carbon",
-         "seat", "plate", "indicator"]
+         "seat", "plate", "indicator", "dash", "gauge", "stitch", "livery", "drl", "reverse", "indicator_r", "sign",
+         "livery2", "mirror"]
 PREVIEW = {PAINT: (0.75, 0.08, 0.12), GLASS: (0.10, 0.13, 0.17), TRIM: (0.08, 0.08, 0.09), CHROME: (0.8, 0.8, 0.82),
            HEAD: (0.95, 0.95, 0.9), TAIL: (0.7, 0.02, 0.03), WELL: (0.03, 0.03, 0.03), TYRE: (0.07, 0.07, 0.07),
            RIM: (0.62, 0.63, 0.66), DISC: (0.45, 0.45, 0.45), CALIPER: (0.85, 0.15, 0.1), CARBON: (0.12, 0.12, 0.13),
-           SEAT: (0.15, 0.12, 0.1), PLATE: (0.9, 0.9, 0.85), INDICATOR: (0.95, 0.55, 0.1)}
+           SEAT: (0.15, 0.12, 0.1), PLATE: (0.9, 0.9, 0.85), INDICATOR: (0.95, 0.55, 0.1),
+           DASH: (0.12, 0.12, 0.13), GAUGE: (0.2, 0.6, 0.9), STITCH: (0.8, 0.65, 0.45), LIVERY: (0.95, 0.72, 0.1),
+           DRL: (0.9, 0.95, 1.0), REVERSE: (0.92, 0.92, 0.92), IND_R: (0.95, 0.55, 0.1), SIGN: (1.0, 0.85, 0.4),
+           LIVERY2: (0.05, 0.45, 0.5), MIRROR: (0.7, 0.75, 0.8)}
 
 
 class Mesh:
@@ -142,6 +151,41 @@ def box(mesh, mat, center, size, bevel=0.0):
         mesh.quad(mat, *reversed(ids))
 
 
+def obox(mesh, mat, center, size, rx=0.0, ry=0.0, rz=0.0):
+    """A box rotated by rx, then ry, then rz degrees about its own centre (rotation keeps the winding)."""
+    tmp = Mesh()
+    box(tmp, mat, (0, 0, 0), size)
+    R = rot(rx, ry, rz)
+    c = np.asarray(center, float)
+    mesh.merge(tmp, transform=lambda p: R @ p + c)
+
+
+def rot(rx=0.0, ry=0.0, rz=0.0):
+    ax, ay, az = np.radians([rx, ry, rz])
+    Rx = np.array([[1, 0, 0], [0, np.cos(ax), -np.sin(ax)], [0, np.sin(ax), np.cos(ax)]])
+    Ry = np.array([[np.cos(ay), 0, np.sin(ay)], [0, 1, 0], [-np.sin(ay), 0, np.cos(ay)]])
+    Rz = np.array([[np.cos(az), -np.sin(az), 0], [np.sin(az), np.cos(az), 0], [0, 0, 1]])
+    return Rz @ Ry @ Rx
+
+
+def polyline(mesh, mat, pts, r, segments=6):
+    """Tubes joining a list of points (light strips, rails, piping)."""
+    for a, b in zip(pts[:-1], pts[1:]):
+        tube(mesh, mat, a, b, r, segments)
+
+
+def signed_volume(mesh, mat=None):
+    """Sum of signed tetra volumes (negative = the generator's outward convention)."""
+    P = mesh.arrays()
+    vol = 0.0
+    for m, ts in mesh.tris.items():
+        if mat is not None and m != mat or not ts:
+            continue
+        T = np.array(ts)
+        vol += float(np.einsum("ij,ij->i", P[T[:, 0]], np.cross(P[T[:, 1]], P[T[:, 2]])).sum()) / 6.0
+    return vol
+
+
 def tube(mesh, mat, a, b, r, segments=10, r2=None):
     """A cylinder from a to b (radius r, or tapering to r2)."""
     a, b = np.asarray(a, float), np.asarray(b, float)
@@ -223,7 +267,9 @@ def write_ngv(path, mesh, rig):
 # Preview: a small z-buffered rasteriser (Lambert + a sky term), good enough to judge shapes.
 # ---------------------------------------------------------------------------------------------
 
-def render(mesh, path, eye=(4.5, 1.6, 5.0), target=(0, 0.6, 0), size=(640, 400), fov=34, paint=None):
+def render(mesh, path, eye=(4.5, 1.6, 5.0), target=(0, 0.6, 0), size=(640, 400), fov=34, paint=None, cull=False, hide=(), near=0.05, colors=None):
+    """`cull` drops back faces like the game does (the generator's outward side is -(b-a)x(c-a));
+    `hide` lists materials not drawn (e.g. GLASS for a look at the interior)."""
     from PIL import Image
     W, H = size
     P = mesh.arrays()
@@ -244,12 +290,20 @@ def render(mesh, path, eye=(4.5, 1.6, 5.0), target=(0, 0.6, 0), size=(640, 400),
     cols = dict(PREVIEW)
     if paint is not None:
         cols[PAINT] = paint
+    if colors:
+        cols.update(colors)
     for m, ts in mesh.tris.items():
+        if m in hide:
+            continue
         base = np.array(cols.get(m, (0.5, 0.5, 0.5)))
         for a, b, c in ts:
             za, zb_, zc = cam[a, 2], cam[b, 2], cam[c, 2]
-            if min(za, zb_, zc) < 0.05:
+            if min(za, zb_, zc) < near:
                 continue
+            if cull:
+                gn = -np.cross(P[b] - P[a], P[c] - P[a])
+                if np.dot(gn, eye - P[a]) <= 0:
+                    continue
             xs = np.array([sx[a], sx[b], sx[c]]); ys = np.array([sy[a], sy[b], sy[c]])
             area = (xs[1] - xs[0]) * (ys[2] - ys[0]) - (xs[2] - xs[0]) * (ys[1] - ys[0])
             if abs(area) < 1e-9:
@@ -260,7 +314,8 @@ def render(mesh, path, eye=(4.5, 1.6, 5.0), target=(0, 0.6, 0), size=(640, 400),
                 n = -n
             diff = max(0.0, float(n @ light))
             spec = max(0.0, float(n @ ((light + view) / np.linalg.norm(light + view)))) ** 40
-            shade = base * (0.32 + 0.68 * diff) + (0.35 if m in (PAINT, GLASS, CHROME) else 0.08) * spec
+            glow = m in (GAUGE, DRL, SIGN)
+            shade = base if glow else base * (0.32 + 0.68 * diff) + (0.35 if m in (PAINT, GLASS, CHROME, LIVERY, MIRROR) else 0.08) * spec
             x0, x1 = int(max(0, np.floor(xs.min()))), int(min(W - 1, np.ceil(xs.max())))
             y0, y1 = int(max(0, np.floor(ys.min()))), int(min(H - 1, np.ceil(ys.max())))
             if x0 > x1 or y0 > y1:

@@ -304,6 +304,16 @@ namespace NeonGateway
             return Mathf.Lerp(Mathf.Lerp(a, b, fx), Mathf.Lerp(c, d, fx), fy) / 255f;
         }
 
+        public static float SampleB(Color32[] img, int w, int h, float u, float v)
+        {
+            float x = u * w - 0.5f, y = v * h - 0.5f;
+            int x0 = Mathf.Clamp((int)Mathf.Floor(x), 0, w - 1), y0 = Mathf.Clamp((int)Mathf.Floor(y), 0, h - 1);
+            int x1 = Mathf.Min(x0 + 1, w - 1), y1 = Mathf.Min(y0 + 1, h - 1);
+            float fx = Mathf.Clamp01(x - x0), fy = Mathf.Clamp01(y - y0);
+            float a = Mathf.Lerp(img[y0 * w + x0].b, img[y0 * w + x1].b, fx), b = Mathf.Lerp(img[y1 * w + x0].b, img[y1 * w + x1].b, fx);
+            return Mathf.Lerp(a, b, fy) / 255f;
+        }
+
         public static float SampleG(Color32[] img, int w, int h, float u, float v)
         {
             float x = Mathf.Clamp(u * w - 0.5f, 0f, w - 1.001f), y = Mathf.Clamp(v * h - 0.5f, 0f, h - 1.001f);
@@ -406,9 +416,9 @@ namespace NeonGateway
             var elbows = new[] { (J("forearmL"), (J("handL") - J("upperArmL")).normalized), (J("forearmR"), (J("handR") - J("upperArmR")).normalized) };
             var knees = new[] { (J("shinL"), (J("footL") - J("thighL")).normalized), (J("shinR"), (J("footR") - J("thighR")).normalized) };
             var shoulders = new[] { J("upperArmL"), J("upperArmR") };
-            bool legs = kind == "trousers" || kind == "shorts";
-            bool arms = kind == "longsleeve" || kind == "shirt" || kind == "hoodie" || kind == "jacket";
-            bool top = kind == "tee" || kind == "tank" || arms || kind == "dress";
+            bool legs = kind == "trousers" || kind == "shorts" || kind == "boardshorts";
+            bool arms = kind == "longsleeve" || kind == "shirt" || kind == "hoodie" || kind == "jacket" || kind == "puffer";
+            bool top = kind == "tee" || kind == "tank" || arms || kind == "dress" || kind == "vest";
             float mpp = HumanTextures.AtlasW / w;
             for (int y = 0; y < h; y++)
                 for (int x = 0; x < w; x++)
@@ -418,6 +428,13 @@ namespace NeonGateway
                     if (!r.In[i]) { hf[i] = v; continue; }
                     var p = r.P[i];
                     float n1 = Noise(x, y, 5f, 21), n2 = Noise(x, y, 11f, 22);
+                    // Round 5: the garment's own shape (baked by Tools/people/build.py): how loose
+                    // it hangs off the body and where it is hollow. Loose cloth folds deeper.
+                    float loose = SampleG(shade, SW, SH, (x + 0.5f) / w, (y + 0.5f) / h);
+                    float hollow = SampleB(shade, SW, SH, (x + 0.5f) / w, (y + 0.5f) / h) - 0.5f;
+                    if (hollow < -0.45f) hollow = 0f;           // old single-channel files: no data
+                    float foldK = 1.15f + 1.3f * loose;
+                    v -= hollow * 0.35f;
                     if (arms)
                         foreach (var (jp, ax) in elbows)
                         {
@@ -427,7 +444,7 @@ namespace NeonGateway
                             var rad = (dp - ax * s).normalized;
                             float inner = 0.35f + 0.65f * Mathf.Clamp01(Vector3.Dot(rad, Vector3.forward) + 0.3f);
                             float wgt = Mathf.Exp(-s * s / (2f * 0.035f * 0.035f)) * inner;
-                            v += Mathf.Sin(s / 0.05f * Mathf.PI * 2f + n1 * 3f + Vector3.Dot(rad, Vector3.right) * 2f) * wgt * 0.35f * (0.4f + n2);
+                            v += Mathf.Sin(s / 0.05f * Mathf.PI * 2f + n1 * 3f + Vector3.Dot(rad, Vector3.right) * 2f) * wgt * 0.35f * (0.4f + n2) * foldK;
                         }
                     if (legs && kind == "trousers")
                         foreach (var (jp, ax) in knees)
@@ -438,7 +455,7 @@ namespace NeonGateway
                             var rad = (dp - ax * s).normalized;
                             float back = 0.4f + 0.6f * Mathf.Clamp01(-Vector3.Dot(rad, Vector3.forward) + 0.3f);
                             float wgt = Mathf.Exp(-s * s / (2f * 0.04f * 0.04f)) * back;
-                            v += Mathf.Sin(s / 0.06f * Mathf.PI * 2f + n2 * 3f) * wgt * 0.3f * (0.4f + n1);
+                            v += Mathf.Sin(s / 0.06f * Mathf.PI * 2f + n2 * 3f) * wgt * 0.3f * (0.4f + n1) * foldK;
                         }
                     if (legs || kind == "skirt")
                     {
@@ -470,6 +487,31 @@ namespace NeonGateway
                             }
                         }
                         v += Mathf.Sin(p.y / 0.05f * Mathf.PI * 2f + n2 * 3f) * Smooth(1.04f, 0.96f, p.y) * Smooth(0.88f, 0.93f, p.y) * 0.1f;
+                    }
+                    // Round 5: drape - loose cloth hanging below the waist (dresses, skirts, long tops)
+                    // falls in soft vertical folds round the body; sleeves and legs of loose
+                    // garments ripple along their length; puffers are quilted in baffles.
+                    if (loose > 0.25f && p.y < 1.05f && (kind == "dress" || kind == "skirt" || kind == "hoodie" || kind == "jacket" || kind == "puffer" || kind == "boardshorts" || kind == "shorts"))
+                    {
+                        float ang = Mathf.Atan2(p.x, p.z);
+                        v += Mathf.Sin(ang * 9f + n1 * 2.5f + p.y * 6f) * Smooth(0.25f, 0.8f, loose) * 0.45f;
+                    }
+                    if (kind == "puffer")
+                    {
+                        float f = Mathf.Repeat(p.y / 0.07f, 1f);
+                        v += Mathf.Sin(f * Mathf.PI) * 1.1f;
+                    }
+                    if (kind == "vest" || kind == "jacket" || kind == "shirt")
+                    {
+                        // side seams (where the front and back panels meet) and shoulder seams
+                        float side = Mathf.Abs(Mathf.Abs(Mathf.Atan2(p.x, p.z)) - Mathf.PI * 0.5f);
+                        v -= Smooth(0.05f, 0.0f, side) * 0.35f * Smooth(1.45f, 1.35f, p.y);
+                    }
+                    if (kind == "trousers" || kind == "boardshorts")
+                    {
+                        // outseam down each leg side, a fly seam in front
+                        float sideAng = Mathf.Abs(Mathf.Atan2(Mathf.Abs(p.x) - 0.09f, p.z));
+                        v -= Smooth(0.08f, 0.0f, Mathf.Abs(sideAng - Mathf.PI * 0.5f)) * 0.3f * Smooth(1.0f, 0.9f, p.y);
                     }
                     // Hems and seams: a raised rolled edge with a stitch groove next to it.
                     float e = edge[i] * mpp;                                    // metres to the island edge
@@ -608,7 +650,7 @@ namespace NeonGateway
             var h = new float[S * S];
             bool knit = kind == ShoeKind.Sneaker && variant % 3 == 1;
             bool canvas = kind == ShoeKind.Sneaker && variant % 3 == 2;
-            float soleH = kind == ShoeKind.Sneaker ? 0.03f : kind == ShoeKind.Boot ? 0.026f : kind == ShoeKind.Dress ? 0.016f : 0.012f;
+            float soleH = HumanMeshes.SoleBand(kind);
             var laceCol = upper.grayscale > 0.6f ? new Color(0.92f, 0.92f, 0.9f) : Color.Lerp(upper, new Color(0.9f, 0.9f, 0.88f), 0.15f);
             for (int y = 0; y < S; y++)
                 for (int x = 0; x < S; x++)
@@ -732,10 +774,17 @@ namespace NeonGateway
                         }
                         else { c = Color.Lerp(sole, new Color(0.35f, 0.22f, 0.12f), 0.4f); sm = 0.3f; ht = (fine) * 0.2f; }
                     }
-                    else
+                    else if (u < 0.875f)
                     {
                         // Accent panels (suede-like).
                         c = accent * (0.9f + 0.2f * grain + 0.08f * fine); sm = 0.12f; ht = fine * 0.4f;
+                    }
+                    else
+                    {
+                        // Lace cord (round 5: real lace geometry): a braided cord, its twist running along.
+                        float tw = Mathf.Repeat((x * 0.7f + y * 1.4f) / 3f, 1f);
+                        c = (kind == ShoeKind.Boot ? new Color(0.35f, 0.25f, 0.15f) : laceCol) * (0.86f + 0.18f * Mathf.Sin(tw * Mathf.PI));
+                        sm = 0.15f; ht = Mathf.Sin(tw * Mathf.PI) * 0.6f;
                     }
                     px[y * S + x] = new Color32(B(c.r), B(c.g), B(c.b), B(sm));
                     h[y * S + x] = ht;
@@ -773,7 +822,7 @@ namespace NeonGateway
         /// tapered, gappy version for strand cards (four clumps across u), else an opaque tiling one
         /// for the hair shells (strands run along v).
         /// </summary>
-        public static Texture2D Strands(int kind, bool cards) => Shared($"strands:{kind}:{(cards ? 1 : 0)}", () =>
+        public static Texture2D Strands(int kind, bool cards) => cards ? CardStrands(kind) : Shared($"strands:{kind}:0", () =>
         {
             int W = cards ? 128 : 128, H = cards ? 256 : 128;
             var px = new Color32[W * H];
@@ -839,6 +888,80 @@ namespace NeonGateway
             return Finish(tex, px);
         });
 
+        /// <summary>
+        /// Strand-card texture (round 5): four clump variants across u (dense, medium, sparse,
+        /// flyaway), each drawn hair by hair - antialiased strands with their own width, taper,
+        /// wave or coil, tone and length, so alpha runs from a solid root to separate tips.
+        /// R strand tone, G root (0) -> tip (1), B highlight shift, A coverage. kind 0 straight,
+        /// 1 coily, 2 twisted (flyaways), 3 beard, 4 brow.
+        /// </summary>
+        public static Texture2D CardStrands(int kind) => Shared($"cardstrands:{kind}", () =>
+        {
+            const int W = 256, H = 256, Col = W / 4;
+            var tone = new float[W * H]; var cov = new float[W * H]; var shift = new float[W * H];
+            uint s = (uint)(kind * 7919 + 17);
+            float R() { s ^= s << 13; s ^= s >> 17; s ^= s << 5; return (s & 0xFFFFFF) / 16777216f; }
+            // (dense enough that a clump still covers once mip-mapped: thin, sparse strands
+            // averaged away to nothing in the first round-5 build)
+            int[] perCol = kind == 4 ? new[] { 24, 18, 12, 8 } : kind == 3 ? new[] { 30, 24, 16, 10 } : kind == 1 || kind == 2 ? new[] { 50, 40, 28, 14 } : new[] { 80, 60, 40, 18 };
+            for (int c = 0; c < 4; c++)
+            {
+                for (int k = 0; k < perCol[c]; k++)
+                {
+                    // Position across the clump: gathered towards the middle for dense clumps.
+                    float g = (R() + R() + R()) / 3f;
+                    float x0 = c * Col + Col * (0.08f + 0.84f * Mathf.Lerp(R(), g, c < 2 ? 0.7f : 0.2f));
+                    float len = Mathf.Lerp(c == 3 ? 0.45f : 0.6f, 1f, R()) * (1f - 0.35f * Mathf.Abs(x0 - (c + 0.5f) * Col) / (Col * 0.5f));
+                    float width = (kind == 3 ? 2.6f : kind == 4 ? 2.4f : kind == 1 ? 2.6f : 2.1f) * (0.75f + 0.5f * R());
+                    float t0 = R() * 0.08f;                             // some hairs start a little higher
+                    float amp = kind == 1 ? 3.5f + 3f * R() : kind == 2 ? 2f + 2f * R() : kind == 3 ? 2f * R() : 0.8f + 1.6f * R();
+                    float freq = kind == 1 ? 18f + 10f * R() : kind == 2 ? 9f + 6f * R() : kind == 3 ? 5f : 2.5f + 2f * R();
+                    float ph = R() * 6.28f, lean = (R() - 0.5f) * (c == 3 ? 22f : 9f);
+                    float tn = 0.4f + 0.6f * R(), sh = R();
+                    for (int y = 0; y < H; y++)
+                    {
+                        float v = (y + 0.5f) / H;
+                        if (v < t0 || v > len) continue;
+                        float tt = (v - t0) / Mathf.Max(len - t0, 1e-3f);
+                        float xc = x0 + lean * tt * tt + Mathf.Sin(v * freq + ph) * amp * (kind == 1 ? 1f : tt);
+                        float wv = width * Mathf.Lerp(1f, 0.35f, tt * tt);
+                        float end = Smooth(1f, 0.85f, tt) * Smooth(0f, 0.04f, v);
+                        int xa = Mathf.FloorToInt(xc - wv - 1), xb = Mathf.CeilToInt(xc + wv + 1);
+                        for (int x = xa; x <= xb; x++)
+                        {
+                            int xx = ((x % W) + W) % W;
+                            // stay inside this clump's column (no bleeding into the neighbour)
+                            if (xx / Col != c) continue;
+                            float a = Mathf.Clamp01(wv * 0.5f + 0.5f - Mathf.Abs(x + 0.5f - xc)) * end;
+                            int i = y * W + xx;
+                            if (a > cov[i]) { tone[i] = tn; shift[i] = sh; }
+                            cov[i] = 1f - (1f - cov[i]) * (1f - a);
+                        }
+                    }
+                }
+            }
+            var px = new Color32[W * H];
+            // (facial hair: almost no core - brows and beards read as separate hairs, not blobs)
+            float[] bodyK = kind == 4 ? new[] { 0.45f, 0.3f, 0.12f, 0f } : kind == 3 ? new[] { 0.22f, 0.12f, 0.05f, 0f } : new[] { 0.8f, 0.6f, 0.35f, 0f };
+            for (int y = 0; y < H; y++)
+                for (int x = 0; x < W; x++)
+                {
+                    int i = y * W + x;
+                    float v = (y + 0.5f) / H;
+                    // the lock's body: a soft core under the strands towards the root
+                    float u = ((x % Col) + 0.5f) / Col;
+                    float prof = Mathf.Pow(Mathf.Clamp01(1f - Mathf.Abs(u - 0.5f) / 0.42f), 0.7f);
+                    float body = Mathf.Clamp01(1f - (v - 0.35f) / 0.5f) * Mathf.Clamp01(v / 0.04f) * prof * bodyK[x / Col];
+                    float c = 1f - (1f - cov[i]) * (1f - body);
+                    if (body > cov[i] && tone[i] == 0f) { tone[i] = 0.45f; shift[i] = 0.5f; }
+                    px[i] = new Color32(B(tone[i]), B(v), B(shift[i]), B(Mathf.Clamp01(c * 1.1f)));
+                }
+            var tex = NewTex(W, H, true, true);
+            tex.wrapModeU = TextureWrapMode.Repeat;
+            tex.wrapModeV = TextureWrapMode.Clamp;
+            return Finish(tex, px);
+        });
+
         /// <summary>Eyelash strip texture: dark tapered lashes, root at v 0.</summary>
         public static Texture2D LashTex() => Shared("lashes", () =>
         {
@@ -871,9 +994,9 @@ namespace NeonGateway
         /// </summary>
         public static Texture2D Eye(Color eye, int seed)
         {
-            const int S = 128;
+            const int S = 256;
             var px = new Color32[S * S];
-            var sclera = new Color(0.8f, 0.76f, 0.71f);
+            var sclera = new Color(0.885f, 0.87f, 0.845f);          // round 5: whiter (the socket AO is in the shader)
             for (int y = 0; y < S; y++)
                 for (int x = 0; x < S; x++)
                 {
@@ -882,10 +1005,13 @@ namespace NeonGateway
                     float a = Mathf.Atan2(v, u);
                     var c = sclera;
                     // Corners pinker and veins towards the edge.
-                    float edge = Smooth(34f, 55f, ang);
-                    c = Color.Lerp(c, new Color(0.88f, 0.68f, 0.64f), edge * 0.55f);
-                    float vein = Mathf.Pow(Mathf.Abs(Mathf.Sin(a * 11f + Noise(ang, a * 20f, 4f, seed) * 4f)), 40f) * edge;
-                    c = Color.Lerp(c, new Color(0.75f, 0.3f, 0.3f), vein * 0.5f);
+                    float edge = Smooth(38f, 58f, ang);
+                    c = Color.Lerp(c, new Color(0.92f, 0.8f, 0.78f), edge * 0.45f);
+                    // Fine, branching vessels: thin and faint, only towards the corners.
+                    float horiz = Mathf.Abs(Mathf.Cos(a));
+                    float vein = Mathf.Pow(Mathf.Abs(Mathf.Sin(a * 13f + Noise(ang * 0.6f, a * 24f, 3f, seed) * 5f)), 90f) * Smooth(36f, 52f, ang) * horiz;
+                    vein += Mathf.Pow(Mathf.Abs(Mathf.Sin(a * 29f + ang * 0.21f + Noise(ang, a * 40f, 2f, seed + 9) * 4f)), 140f) * Smooth(42f, 56f, ang) * horiz * 0.7f;
+                    c = Color.Lerp(c, new Color(0.78f, 0.36f, 0.36f), Mathf.Clamp01(vein) * 0.32f);
                     c = Color.Lerp(c, new Color(0.42f, 0.26f, 0.26f), Smooth(48f, 60f, ang));
                     // Iris.
                     float rIris = 30.5f;

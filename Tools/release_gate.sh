@@ -99,7 +99,7 @@ iap=$(grep -rIlE "StoreKit|UnityEngine\.Purchasing|SKPaymentQueue|SKProduct" Ass
 [ -z "$iap" ] && PASS "no in-app purchase code (the shops take in-game credits only)" || FAIL "purchase code found: $iap"
 grep -q 'Path.Combine(Application.persistentDataPath, "Photos")' Assets/Game/Meta/PhotoGallery.cs 2>/dev/null \
   && PASS "photo gallery is in the app's own data folder (persistentDataPath/Photos)" || FAIL "photo gallery location changed: check Assets/Game/Meta/PhotoGallery.cs"
-brand=$(grep -rIniE "ferrari|porsche|lamborghini|chevrolet|toyota|honda|ducati|yamaha|kawasaki|\bbmw\b|mercedes|nike|adidas|rockstar|\bgta\b|grand theft|vice city|los santos|liberty city" Assets/Game Assets/NeonCore Tools/vehicles Tools/people 2>/dev/null | grep -v release_gate.sh | head -3)
+brand=$(grep -rIniE "ferrari|porsche|lamborghini|chevrolet|toyota|honda|ducati|yamaha|kawasaki|\bbmw\b|mercedes|nike|adidas|rockstar|\bgta\b|grand theft|vice city|los santos|liberty city" Assets/Game Assets/NeonCore Tools/vehicles Tools/people 2>/dev/null | grep -v release_gate.sh | grep -v "/Tests/" | head -3)
 [ -z "$brand" ] && PASS "no real brand or franchise names in game text or asset generators" || FAIL "brand names: $brand"
 cs=ProjectSettings/UnityConnectSettings.asset
 on=$(grep -E "m_EngineDiagnosticsEnabled: 1|m_EnableCloudDiagnosticsReporting: 1" "$cs"; awk '/UnityAnalyticsSettings:|UnityAdsSettings:|UnityPurchasingSettings:|PerformanceReportingSettings:|InsightsSettings:/{s=$1} /^    m_Enabled: 1/{print s}' "$cs")

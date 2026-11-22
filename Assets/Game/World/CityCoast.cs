@@ -14,6 +14,21 @@ namespace NeonGateway
     {
         Material planks, pile, wheelSteel, wheelNeonA, wheelNeonB, lifeguard, hullMat, deckMat, craneMat, craneWhite, sailMat;
         Transform wheelRoot;
+        /// <summary>Round 5: lantern posts along the pier's railings (for the notes and the smoke test).</summary>
+        public int PierLamps { get; private set; }
+        // The wheel turns (one turn in four minutes); its gondolas hang level (one mesh, moved per frame) and the
+        // bulbs on its rims chase (vertex colours, one draw call).
+        Mesh gondolaMesh, bulbMesh;
+        Vector3[] gondolaBase, gondolaWork;
+        int[] gondolaOf;
+        Color32[] bulbCols;
+        Material bulbMat;
+        Vector3 wheelHub;
+        const float WheelR = 15f, WheelDegPerSec = 1.5f;
+        const int Gondolas = 16, BulbsPerRim = 64;
+        /// <summary>The wheel's angle now (degrees) and its hub (world).</summary>
+        public float WheelAngle { get; private set; }
+        public Vector3 WheelHub => wheelHub;
         const float WaterY = -0.8f;
 
         void MakeCoastMaterials()
@@ -77,6 +92,21 @@ namespace NeonGateway
                     var q = a + along * i;
                     p.Box(planks, planks, q + new Vector3(-0.06f, top, -0.06f), q + new Vector3(0.06f, 1.1f, 0.06f));
                 }
+                // Round 5: a middle rail, a lantern post on every other tile's water edge, benches facing the sea.
+                p.Box(planks, planks, Vector3.Min(a, e) + new Vector3(-0.04f, 0.55f, -0.04f), Vector3.Max(a, e) + new Vector3(0.04f, 0.62f, 0.04f));
+                var mid = (a + e) * 0.5f;
+                var inward = (new Vector3((x0 + x1) * 0.5f, 0, (z0 + z1) * 0.5f) - mid).normalized;
+                if ((c + r) % 2 == 0)
+                {
+                    var post = mid + inward * 0.35f;
+                    p.Cylinder(lampPole, lampPole, new Vector3(post.x, top, post.z), 0.07f, 3.4f, 6);
+                    p.Box(lampPole, lampPole, new Vector3(post.x - 0.16f, top + 3.4f, post.z - 0.16f), new Vector3(post.x + 0.16f, top + 3.48f, post.z + 0.16f));
+                    p.Box(lampHead, lampHead, new Vector3(post.x - 0.13f, top + 3.48f, post.z - 0.13f), new Vector3(post.x + 0.13f, top + 3.85f, post.z + 0.13f));
+                    p.Box(lampPole, lampPole, new Vector3(post.x - 0.17f, top + 3.85f, post.z - 0.17f), new Vector3(post.x + 0.17f, top + 3.93f, post.z + 0.17f));
+                    LampPositions.Add(new Vector3(post.x, top + 3.6f, post.z));
+                    PierLamps++;
+                }
+                else Bench(p, new Vector3(mid.x, top, mid.z) + inward * 1.1f, -inward);
             }
             Edge(c, r + 1, new Vector3(x0, 0, z0), new Vector3(x1, 0, z0));
             Edge(c, r - 1, new Vector3(x0, 0, z1), new Vector3(x1, 0, z1));
@@ -249,19 +279,116 @@ namespace NeonGateway
                     wheel.Beam(wheelSteel, new Vector3(x * 1.8f, 0, 0), new Vector3(x, Mathf.Sin(a) * R, Mathf.Cos(a) * R), 0.12f);
                 }
             }
-            var gondolaCols = new[] { awnings[0], awnings[1], awnings[2], awnings[3], awnings[4] };
-            for (int k = 0; k < 16; k++)
-            {
-                float a = k * Mathf.PI * 2 / 16;
-                var at = new Vector3(0, Mathf.Sin(a) * R, Mathf.Cos(a) * R);
-                wheel.Beam(wheelSteel, at + Vector3.left * 1.0f, at + Vector3.right * 1.0f, 0.1f);
-                wheel.Box(gondolaCols[k % gondolaCols.Length], trim, at + new Vector3(-0.9f, -2.4f, -0.9f), at + new Vector3(0.9f, -0.6f, 0.9f));
-            }
             var go = wheel.Bake("SundialWheel", root, shadows: true, keepReadable: false);
             go.transform.position = hub;
             wheelRoot = go.transform;
+            wheelHub = hub;
+            // Bulbs: small crosses round both rims (children of the wheel, so they turn with it).
+            var bulbs = new List<Vector3>(); var bc = new List<Color32>(); var buv = new List<Vector2>(); var bt = new List<int>();
+            for (int ring = -1; ring <= 1; ring += 2)
+                for (int k = 0; k < BulbsPerRim; k++)
+                {
+                    float ang = k * Mathf.PI * 2 / BulbsPerRim;
+                    var c = new Vector3(ring * 1.25f, Mathf.Sin(ang) * R * 1.03f, Mathf.Cos(ang) * R * 1.03f);
+                    var radial = new Vector3(0, Mathf.Sin(ang), Mathf.Cos(ang));
+                    var tang = new Vector3(0, Mathf.Cos(ang), -Mathf.Sin(ang));
+                    const float hs = 0.24f;
+                    foreach (var (u, w) in new[] { (radial, Vector3.right), (tang, Vector3.right), (radial, tang) })
+                    {
+                        int i0 = bulbs.Count;
+                        bulbs.Add(c - u * hs - w * hs); bulbs.Add(c - u * hs + w * hs); bulbs.Add(c + u * hs + w * hs); bulbs.Add(c + u * hs - w * hs);
+                        buv.Add(new Vector2(0, 0)); buv.Add(new Vector2(0, 1)); buv.Add(new Vector2(1, 1)); buv.Add(new Vector2(1, 0));
+                        for (int q = 0; q < 4; q++) bc.Add(new Color32(255, 255, 255, 255));
+                        bt.AddRange(new[] { i0, i0 + 1, i0 + 2, i0, i0 + 2, i0 + 3, i0, i0 + 2, i0 + 1, i0, i0 + 3, i0 + 2 });
+                    }
+                }
+            bulbMesh = new Mesh { name = "WheelBulbs" };
+            bulbMesh.SetVertices(bulbs); bulbMesh.SetUVs(0, buv); bulbMesh.SetColors(bc); bulbMesh.SetTriangles(bt, 0);
+            bulbMesh.RecalculateBounds();
+            bulbMesh.MarkDynamic();
+            bulbCols = bc.ToArray();
+            bulbMat = Mats.Fx("w.wheelbulbs", new Color(1f, 1f, 1f, 0.2f), Textures.SoftDot(), 2);
+            var bgo = new GameObject("WheelBulbs");
+            bgo.transform.SetParent(wheelRoot, false);
+            bgo.AddComponent<MeshFilter>().sharedMesh = bulbMesh;
+            var br = bgo.AddComponent<MeshRenderer>();
+            br.sharedMaterial = bulbMat;
+            br.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
+            br.receiveShadows = false;
+            // Gondolas: built once in place (angle 0), then re-hung level about their pivots each frame.
+            var gondolaCols = new[] { awnings[0], awnings[1], awnings[2], awnings[3], awnings[4] };
+            var gb = new MeshBuilder();
+            var ranges = new int[Gondolas + 1];
+            for (int k = 0; k < Gondolas; k++)
+            {
+                ranges[k] = gb.VertexCount;
+                float a = k * Mathf.PI * 2 / Gondolas;
+                var at = new Vector3(0, Mathf.Sin(a) * R, Mathf.Cos(a) * R);
+                gb.Beam(wheelSteel, at + Vector3.left * 1.0f, at + Vector3.right * 1.0f, 0.1f);
+                gb.Beam(wheelSteel, at + Vector3.left * 0.85f, at + new Vector3(-0.85f, -0.6f, 0f), 0.06f);
+                gb.Beam(wheelSteel, at + Vector3.right * 0.85f, at + new Vector3(0.85f, -0.6f, 0f), 0.06f);
+                gb.Box(gondolaCols[k % gondolaCols.Length], trim, at + new Vector3(-0.9f, -2.4f, -0.9f), at + new Vector3(0.9f, -0.6f, 0.9f));
+                gb.Box(trim, gondolaCols[k % gondolaCols.Length], at + new Vector3(-1.0f, -0.62f, -1.0f), at + new Vector3(1.0f, -0.45f, 1.0f));
+            }
+            ranges[Gondolas] = gb.VertexCount;
+            var ggo = gb.Bake("WheelGondolas", root, shadows: true, keepReadable: true);
+            ggo.transform.position = hub;
+            gondolaMesh = ggo.GetComponent<MeshFilter>().sharedMesh;
+            gondolaMesh.MarkDynamic();
+            gondolaBase = gondolaMesh.vertices;
+            gondolaWork = new Vector3[gondolaBase.Length];
+            gondolaOf = new int[gondolaBase.Length];
+            for (int k = 0; k < Gondolas; k++)
+            {
+                float a = k * Mathf.PI * 2 / Gondolas;
+                var pivot = new Vector3(0, Mathf.Sin(a) * R, Mathf.Cos(a) * R);
+                for (int i = ranges[k]; i < ranges[k + 1]; i++) { gondolaOf[i] = k; gondolaBase[i] -= pivot; }
+            }
+            // Wide bounds: the gondolas sweep the whole wheel.
+            gondolaMesh.bounds = new Bounds(Vector3.zero, new Vector3(4f, 2f * R + 6f, 2f * R + 6f));
+            PoseWheel(0f, 0f);
             solids.Box(new Vector3(hub.x - 3f, 0, hub.z - R), new Vector3(hub.x + 3f, hub.y + R, hub.z + R));
             far.At(hub).Beam(wheelSteel, hub + new Vector3(0, -R, 0), hub + new Vector3(0, R, 0), 2f);
+        }
+
+        /// <summary>Turns the wheel to the time (seconds), hangs the gondolas level and runs the bulbs' chase.
+        /// `night` 0..1 brightens the bulbs (by day they read as white globes).</summary>
+        public void PoseWheel(float time, float night)
+        {
+            if (wheelRoot == null) return;
+            WheelAngle = time * WheelDegPerSec % 360f;
+            wheelRoot.localRotation = Quaternion.Euler(WheelAngle, 0f, 0f);
+            float rad = WheelAngle * Mathf.Deg2Rad;
+            float cs = Mathf.Cos(rad), sn = Mathf.Sin(rad);
+            for (int i = 0; i < gondolaBase.Length; i++)
+            {
+                int k = gondolaOf[i];
+                float a = k * Mathf.PI * 2 / Gondolas;
+                // The pivot turns with the wheel (rotation about x); the cab stays upright.
+                float y0 = Mathf.Sin(a) * WheelR, z0 = Mathf.Cos(a) * WheelR;
+                var pivot = new Vector3(0f, y0 * cs - z0 * sn, y0 * sn + z0 * cs);
+                gondolaWork[i] = pivot + gondolaBase[i];
+            }
+            gondolaMesh.SetVertices(gondolaWork);
+            // Chase: a band of four lit bulbs in eight runs round each rim, pink and cyan alternating per lap.
+            float run = time * 14f;
+            int lap = Mathf.FloorToInt(time / 6f);
+            for (int ring = 0; ring < 2; ring++)
+                for (int k = 0; k < BulbsPerRim; k++)
+                {
+                    float ph = ((k + (ring == 0 ? run : -run)) % 8f + 8f) % 8f;
+                    bool lit = ph < 4f;
+                    bool pink = ((k / 8) + lap + ring) % 2 == 0;
+                    var on = pink ? new Color32(255, 90, 190, 255) : new Color32(90, 230, 255, 255);
+                    var off = new Color32(110, 100, 120, 70);
+                    var c = lit ? on : off;
+                    int b0 = (ring * BulbsPerRim + k) * 12;
+                    for (int q = 0; q < 12; q++) bulbCols[b0 + q] = c;
+                }
+            bulbMesh.colors32 = bulbCols;
+            // HDR tint so the lit bulbs bloom at night; a pale glow by day.
+            float n = Mathf.Clamp01(night);
+            bulbMat.SetColor("_Color", new Color(1f + 1.1f * n, 1f + 1.1f * n, 1f + 1.1f * n, 0.35f + 0.65f * n));
         }
 
         /// <summary>Ship-to-shore cranes on the quay: legs straddling the apron, a boom out over the water.</summary>
@@ -296,6 +423,7 @@ namespace NeonGateway
                     b.Beam(m, apex, at + new Vector3(0, legH + 2.6f, span + 16f), 0.25f);
                     b.Box(craneWhite, craneWhite, at + new Vector3(-3f, legH + 2.6f, span - 6f), at + new Vector3(3f, legH + 6f, span + 2f));
                     b.Box(beacon, beacon, apex + new Vector3(-0.4f, 0, -0.4f), apex + new Vector3(0.4f, 0.6f, 0.4f));
+                    beaconPoints.Add(apex + Vector3.up * 1f);
                     // The trolley and its spreader hanging over the ship.
                     b.Box(sigHousing, sigHousing, at + new Vector3(-1.5f, legH - 1.5f, -26f), at + new Vector3(1.5f, legH, -21f));
                     b.Beam(wire, at + new Vector3(0, legH - 1.5f, -23.5f), at + new Vector3(0, 14f, -23.5f), 0.08f);
@@ -384,6 +512,25 @@ namespace NeonGateway
                         if (i + di >= 0 && i + di <= nx && j + dj >= 0 && j + dj <= nz) best = Mathf.Min(best, dist[i + di, j + dj] + 1.41f);
                         dist[i, j] = best;
                     }
+            // Distance to the pier and wharf decks too (piers are open water underneath, but their piles and edges lap).
+            var pierDist = new float[nx + 1, nz + 1];
+            for (int i = 0; i <= nx; i++)
+                for (int j = 0; j <= nz; j++)
+                {
+                    float x = Mathf.Min(i * cell, W - 0.1f), z = Mathf.Min(j * cell, Hh - 0.1f);
+                    int tc = Mathf.FloorToInt(x / Tile), tr = d.Rows - 1 - Mathf.FloorToInt(z / Tile);
+                    pierDist[i, j] = KAt(x, z) == TileKind.Dock && LU(tc, tr) == 'R' ? 0 : 999;
+                }
+            for (int pass = 0; pass < 2; pass++)
+                for (int i = pass == 0 ? 0 : nx; pass == 0 ? i <= nx : i >= 0; i += pass == 0 ? 1 : -1)
+                    for (int j = pass == 0 ? 0 : nz; pass == 0 ? j <= nz : j >= 0; j += pass == 0 ? 1 : -1)
+                    {
+                        int di = pass == 0 ? -1 : 1, dj = pass == 0 ? -1 : 1;
+                        float best = pierDist[i, j];
+                        if (i + di >= 0 && i + di <= nx) best = Mathf.Min(best, pierDist[i + di, j] + 1);
+                        if (j + dj >= 0 && j + dj <= nz) best = Mathf.Min(best, pierDist[i, j + dj] + 1);
+                        pierDist[i, j] = best;
+                    }
             Color32 Col(int i, int j)
             {
                 float dm = dist[Mathf.Clamp(i, 0, nx), Mathf.Clamp(j, 0, nz)] * cell;
@@ -391,7 +538,10 @@ namespace NeonGateway
                 bool surf = x > 1000f;      // the ocean side gets surf; the bay only laps
                 float shore = Mathf.Clamp01(1f - dm / (surf ? 45f : 12f));
                 float shallow = Mathf.Clamp01(1f - dm / (surf ? 90f : 25f));
-                return C(surf ? shore : shore * 0.4f, shallow, 0f);
+                float pd = pierDist[Mathf.Clamp(i, 0, nx), Mathf.Clamp(j, 0, nz)] * cell;
+                // Under a deck (0) the lap ring peaks just outside its edge and fades over ~8 m.
+                float pier = pd <= 0f ? 0.55f : Mathf.Clamp01(1f - (pd - cell) / 8f);
+                return C(surf ? shore : shore * 0.4f, shallow, pier);
             }
             var b = new MeshBuilder();
             var verts = new List<Vector3>();

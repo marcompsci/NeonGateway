@@ -83,6 +83,7 @@ namespace NeonCore
                 ["jobBoardSeed"] = p.JobBoardSeed,
                 ["importedFromSwift"] = p.ImportedFromSwift,
                 ["settings"] = p.Settings == null ? null : EncodeSettingsObject(p.Settings),
+                ["cityLog"] = EncodeLog(p.Log),
             };
             return Json.Write(root);
         }
@@ -143,8 +144,12 @@ namespace NeonCore
             p.NotifiedAchievements = Strings(d.Arr("notifiedAchievements"));
             foreach (var raw in Strings(d.Arr("homes")))
                 if (Homes.FromRaw(raw) is HomeID h && h != HomeID.SafehouseRow && !p.Homes.Contains(raw)) p.Homes.Add(raw);
+            // Round 5 (schema 3): the city log. Older saves start one, seeded from what they've evidently seen.
+            p.Log = DecodeLog(d.Obj("cityLog")) ?? new CityLog();
+            if (schema < 3) MigrateLog(p);
+            p.SchemaVersion = PlayerProgress.CurrentSchema;
             // A save from before trophies were announced: don't toast everything at once.
-            if (d.Arr("notifiedAchievements") == null) Achievements.MarkAllAnnounced(p);
+            if (d.Arr("notifiedAchievements") == null || schema < 3) Achievements.MarkAllAnnounced(p);
             return p;
         }
 
@@ -206,8 +211,85 @@ namespace NeonCore
             DecodeShared(d, p);
             // A Swift player who made a character already knows the controls.
             if (p.Profile != null) { p.TutorialDone = true; p.TutorialStep = Tutorial.StepCount; }
+            MigrateLog(p);
             Achievements.MarkAllAnnounced(p);
             return p;
+        }
+
+        // MARK: Round 5 city log
+
+        static Dictionary<string, object> EncodeLog(CityLog l)
+        {
+            var best = new Dictionary<string, object>();
+            foreach (var kv in l.RaceBest) best[kv.Key] = Round(kv.Value);
+            var o = new Dictionary<string, object>
+            {
+                ["areas"] = new List<string>(l.Areas), ["landmarks"] = new List<string>(l.Landmarks),
+                ["deliveries"] = l.Deliveries, ["tows"] = l.Tows, ["taxiRides"] = l.TaxiRides, ["resprays"] = l.Resprays,
+                ["carSwitches"] = l.CarSwitches, ["redLights"] = l.RedLights, ["roadblocks"] = l.Roadblocks,
+                ["skateBest"] = l.SkateBest, ["skateSessions"] = l.SkateSessions, ["raceBest"] = best,
+                ["raceWins"] = new List<string>(l.RaceWins), ["unlocks"] = new List<string>(l.Unlocks),
+                ["completionPaid"] = l.CompletionPaid,
+            };
+            if (l.HasWaypoint) o["waypoint"] = new Dictionary<string, object> { ["x"] = Round(l.WaypointX), ["y"] = Round(l.WaypointY) };
+            return o;
+        }
+
+        static CityLog DecodeLog(Dictionary<string, object> d)
+        {
+            if (d == null) return null;
+            var l = new CityLog
+            {
+                Deliveries = Math.Max(0, d.Int("deliveries")), Tows = Math.Max(0, d.Int("tows")), TaxiRides = Math.Max(0, d.Int("taxiRides")),
+                Resprays = Math.Max(0, d.Int("resprays")), CarSwitches = Math.Max(0, d.Int("carSwitches")),
+                RedLights = Math.Max(0, d.Int("redLights")), Roadblocks = Math.Max(0, d.Int("roadblocks")),
+                SkateBest = Math.Max(0, d.Int("skateBest")), SkateSessions = Math.Max(0, d.Int("skateSessions")),
+                CompletionPaid = d.Bool("completionPaid"),
+            };
+            var areas = new HashSet<string>(Discovery.Areas(District.PortAurora));
+            foreach (var a in Strings(d.Arr("areas"))) if (areas.Contains(a) && !l.Areas.Contains(a)) l.Areas.Add(a);
+            foreach (var id in Strings(d.Arr("landmarks")))
+                if (!l.Landmarks.Contains(id) && KnownLandmark(id)) l.Landmarks.Add(id);
+            if (d.Obj("raceBest") is Dictionary<string, object> best)
+                foreach (var kv in best)
+                    if (Array.IndexOf(RaceSeries.Ids, kv.Key) >= 0 && best.Double(kv.Key) is double t && t > 0) l.RaceBest[kv.Key] = t;
+            foreach (var id in Strings(d.Arr("raceWins"))) if (Array.IndexOf(RaceSeries.Ids, id) >= 0 && !l.RaceWins.Contains(id)) l.RaceWins.Add(id);
+            foreach (var tag in Strings(d.Arr("unlocks"))) l.Unlock(tag);
+            if (d.Obj("waypoint") is Dictionary<string, object> w) l.Waypoint = new Vec2(w.Double("x"), w.Double("y"));
+            return l;
+        }
+
+        static bool KnownLandmark(string id)
+        {
+            foreach (var m in Discovery.Landmarks) if (m.Id == id) return true;
+            return false;
+        }
+
+        /// <summary>
+        /// Schema 2 → 3 (and the Swift import): the city log starts with the neighbourhoods the player has evidently
+        /// been to — the old docks map (where every earlier job ran), and wherever they own a home or finished a job —
+        /// so the taxi has somewhere to go and nobody is paid again for streets they know. Chapter-2 unlocks earned by
+        /// jobs already done are given too.
+        /// </summary>
+        public static void MigrateLog(PlayerProgress p)
+        {
+            var region = District.PortAurora;
+            var log = p.Log ??= new CityLog();
+            void Add(string area)
+            {
+                if (!string.IsNullOrEmpty(area) && area != region.Name && !log.Areas.Contains(area)) log.Areas.Add(area);
+            }
+            foreach (var n in District.PortAuroraDocks.Neighborhoods) Add(n.Name);
+            foreach (var h in Homes.Owned(p)) Add(region.NeighborhoodName(Homes.Spawn(h, region).Position));
+            foreach (var def in Missions.All)
+            {
+                if (!p.MissionBests.ContainsKey(def.Id.RawValue())) continue;
+                foreach (var o in def.Objectives)
+                    foreach (var z in o.Zones)
+                        if (region.Zones.TryGetValue(z, out var zone)) Add(region.NeighborhoodName(zone.Rect.Center));
+            }
+            foreach (var def in ChapterTwo.All)
+                if (p.MissionBests.ContainsKey(def.Id.RawValue()) && ChapterTwo.UnlockFor(def.Id) is (string tag, string _)) log.Unlock(tag);
         }
 
         /// <summary>Swift skin 0 is the deepest of 5 tones; Unity tone 0 is the lightest of 10.</summary>

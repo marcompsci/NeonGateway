@@ -144,10 +144,13 @@ namespace NeonGateway
             return m;
         }
 
-        /// <summary>A per-instance paint (cars have their own colours, so not cached by colour alone).</summary>
+        static Material basePaint;
+
+        /// <summary>A per-instance paint (cars have their own colours, so not cached by colour alone). Round 5: the
+        /// NeonGetaway/Paint shader (clear coat, flake, pearl, dirt, rain beads); URP Lit if it's missing.</summary>
         public static Material Paint(Color color, float smooth = 0.72f, float metal = 0.06f)
         {
-            var m = new Material(Base(ref baseLit, "NGLit")) { name = "paint" };
+            var m = new Material(Custom(ref basePaint, "NGPaint", "NeonGetaway/Paint", "Universal Render Pipeline/Lit")) { name = "paint" };
             m.SetColor("_BaseColor", color);
             m.SetFloat("_Smoothness", smooth);
             m.SetFloat("_Metallic", metal);

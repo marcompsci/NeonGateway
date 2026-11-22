@@ -16,6 +16,10 @@ namespace NeonGateway
     public sealed class Hud
     {
         readonly Text clock, speed, toast, credits, creditDelta, objective, timer, tutorial, tutorialStep, radioLabel, nowPlaying, caption, perf, padPrompt;
+        // Round 5.
+        readonly Text activity, hostLine, heatStatus;
+        float hostTime;
+        string shownActivity, shownHeat;
         readonly Image[] stars = new Image[5];
         readonly List<Image> plates = new List<Image>();
         float captionTime;
@@ -23,6 +27,7 @@ namespace NeonGateway
         readonly RectTransform wantedRt, creditDeltaRt, tutorialRt, nowPlayingRt;
         public readonly MapView Minimap;
         public event Action PauseTapped, PhoneTapped, RadioTapped, SkipTutorial;
+        readonly Text viewLabel;
         public readonly RectTransform Root;
         float toastTime, shownCredits, deltaTime, starFlash, nowPlayingTime;
         int lastCredits = int.MinValue, lastStars, lastMinute = -1, lastSpeed = int.MinValue, lastTimer = int.MinValue;
@@ -58,6 +63,14 @@ namespace NeonGateway
             ii.sprite = Ui.Ring; ii.type = Image.Type.Sliced; ii.color = Ui.Teal; ii.raycastTarget = false;
             var radio = RoundButton("Radio", new Vector2(-220, -20), "FM", Ui.Magenta, () => RadioTapped?.Invoke());
             radioLabel = radio.GetComponentInChildren<Text>();
+            // Camera view: chase -> cockpit -> bonnet while driving.
+            var view = RoundButton("View", new Vector2(-318, -20), "CAM", Ui.Cream, () =>
+            {
+                ChaseCamera.CycleView();
+                viewLabel.text = ChaseCamera.ViewLabel.Substring(0, 3);
+                Toast(ChaseCamera.ViewLabel + " VIEW");
+            });
+            viewLabel = view.GetComponentInChildren<Text>();
             credits = Label(Root, "Credits", new Vector2(1, 1), new Vector2(-28, -118), 42, TextAnchor.UpperRight, 420);
             credits.color = Ui.Gold;
             creditDelta = Label(Root, "CreditDelta", new Vector2(1, 1), new Vector2(-28, -166), 30, TextAnchor.UpperRight, 420);
@@ -96,6 +109,14 @@ namespace NeonGateway
             perf.color = Ui.Good;
             padPrompt = Label(Root, "PadPrompts", new Vector2(0.5f, 0), new Vector2(0, 8), 22, TextAnchor.LowerCenter, 1400);
             padPrompt.color = Ui.Dim;
+
+            // Round 5: the activity line (skate plaza, races), the radio host's caption, the heat status, a cue line.
+            activity = Label(Root, "Activity", new Vector2(0.5f, 1), new Vector2(0, -232), 30, TextAnchor.UpperCenter, 1100);
+            activity.color = Ui.Gold;
+            hostLine = Label(Root, "RadioHost", new Vector2(0.5f, 0), new Vector2(0, 214), 22, TextAnchor.LowerCenter, 1100);
+            hostLine.color = new Color(1f, 0.6f, 0.85f);
+            heatStatus = Label(Root, "HeatStatus", new Vector2(1, 1), new Vector2(-28, -214), 22, TextAnchor.UpperRight, 420);
+            heatStatus.color = Ui.Teal;
 
             // Tutorial prompt, bottom centre (between the stick and the buttons).
             var tut = Ui.Panel(Root, "Tutorial", Ui.Ink, Ui.Teal, false);
@@ -248,11 +269,54 @@ namespace NeonGateway
                 caption.color = new Color(caption.color.r, caption.color.g, caption.color.b, Mathf.Clamp01(captionTime * 2f));
                 if (captionTime <= 0) caption.text = "";
             }
+            TickRound5(dt);
             if (nowPlayingTime > 0)
             {
                 nowPlayingTime -= dt;
                 nowPlaying.color = new Color(Ui.Magenta.r, Ui.Magenta.g, Ui.Magenta.b, Mathf.Clamp01(nowPlayingTime));
                 if (nowPlayingTime <= 0) nowPlaying.text = "";
+            }
+        }
+
+        // MARK: Round 5
+
+        /// <summary>A line for what the player's doing (a skate line, a race), shown under the toasts; null hides it.
+        /// Pass the same string instance to avoid re-layout.</summary>
+        public void Activity(string line)
+        {
+            if (ReferenceEquals(line, shownActivity)) return;
+            shownActivity = line;
+            activity.text = line ?? "";
+        }
+
+        public string ActivityShown => shownActivity;
+
+        /// <summary>The radio host's words (there's no voice: this is how they talk), for a few seconds.</summary>
+        public void HostLine(string line)
+        {
+            if (string.IsNullOrEmpty(line)) return;
+            LastHostLine = line;
+            hostLine.text = line;
+            hostTime = 6f;
+        }
+
+        public string LastHostLine { get; private set; }
+
+        /// <summary>"COOLING", "HIDDEN" or "ROADBLOCK AHEAD" under the stars (null hides).</summary>
+        public void HeatStatus(string line, Color colour)
+        {
+            if (!ReferenceEquals(line, shownHeat)) { shownHeat = line; heatStatus.text = line ?? ""; }
+            if (line != null) heatStatus.color = colour;
+        }
+
+        void TickRound5(float dt)
+        {
+            if (hostTime > 0)
+            {
+                hostTime -= dt;
+                var c = hostLine.color;
+                hostLine.color = new Color(c.r, c.g, c.b, Mathf.Clamp01(hostTime));
+                if (hostTime <= 0) hostLine.text = "";
             }
         }
 
@@ -302,7 +366,7 @@ namespace NeonGateway
         /// <summary>High-contrast HUD: dark plates behind the readouts and a heavy black outline on the text.</summary>
         public void SetHighContrast(bool on)
         {
-            var texts = plateTexts ??= new[] { clock, credits, speed, toast, nowPlaying, caption };
+            var texts = plateTexts ??= new[] { clock, credits, speed, toast, nowPlaying, caption, activity, hostLine };
             if (plates.Count == 0)
                 foreach (var t in texts)
                 {

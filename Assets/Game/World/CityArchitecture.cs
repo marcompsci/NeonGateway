@@ -987,6 +987,12 @@ namespace NeonGateway
             for (float u = 2f; u < len - 1f; u += 6f) b.Cylinder(metal, metal, fa + t * u + n * 9f, 0.1f, 2.2f, 6);
             FarBox(Mathf.Min(a.x, eb.x), Mathf.Min(a.z, eb.z), Mathf.Max(a.x, eb.x), Mathf.Max(a.z, eb.z), 4.6f, CityAtlas.Corrugated, paint, CityAtlas.RoofMembrane);
             solids.Box(Vector3.Min(Vector3.Min(a, e), Vector3.Min(ab, eb)), Vector3.Max(Vector3.Max(a, e), Vector3.Max(ab, eb)) + Vector3.up * 4.6f);
+            // Round 5: where a car gets washed - the tunnel and its apron (a car waiting at the entrance counts too).
+            var wash = new Bounds((a + eb) * 0.5f + Vector3.up * 2f, Vector3.zero);
+            wash.Encapsulate(Vector3.Min(Vector3.Min(a, e), Vector3.Min(ab, eb)));
+            wash.Encapsulate(Vector3.Max(Vector3.Max(a, e), Vector3.Max(ab, eb)) + Vector3.up * 4.6f);
+            wash.Expand(new Vector3(14f, 0f, 14f));
+            CarWashes.Add(wash);
             _ = yaw;
         }
 

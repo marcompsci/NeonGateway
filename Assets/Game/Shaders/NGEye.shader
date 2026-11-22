@@ -142,9 +142,12 @@ Shader "NeonGetaway/Eye"
                 // Socket occlusion: the upper lid and brow ridge shade the top of the ball, the
                 // corners sink into the socket.
                 float3 p = i.positionOS / max(_Radius, 1e-4);
-                half lid = smoothstep(-0.1h, 0.75h, (half)p.y);
-                half side = smoothstep(0.35h, 0.95h, (half)abs(p.x));
-                half ao = 1.0h - _Socket * saturate(lid * 0.85h + side * 0.6h);
+                // (round 5: tighter - a soft band under the upper lid, a little at the lower
+                // lid and the corners - so the visible white stays white instead of grey)
+                half lid = smoothstep(0.22h, 0.78h, (half)p.y);
+                half lower = smoothstep(-0.5h, -0.85h, (half)p.y);
+                half side = smoothstep(0.55h, 0.95h, (half)abs(p.x));
+                half ao = 1.0h - _Socket * saturate(lid * 0.8h + side * 0.45h + lower * 0.3h);
                 half ndl = dot(N, mainLight.direction);
                 half diff = saturate((ndl + 0.6h) / 1.6h);
                 half3 col = albedo * (diff * mainLight.color * shadow * ao + sh * ao * 0.8h);
@@ -156,6 +159,9 @@ Shader "NeonGetaway/Eye"
                 LIGHT_LOOP_END
                 #endif
                 col += CorneaSpec(N, mainLight.direction, V, 0.35h) * mainLight.color * shadow * 0.3h;
+                // Wet film over the sclera: a tight sheen and a soft environment reflection.
+                col += CorneaSpec(N, mainLight.direction, V, 0.12h) * mainLight.color * shadow * 0.18h * ao;
+                col += GlossyEnvironmentReflection(reflect(-V, N), 0.2h, 1.0h) * NG_Schlick(0.04h, saturate(dot(N, V))) * 0.25h * ao * (0.35h + 0.65h * shadow);
                 col = MixFog(col, i.fogFactor);
                 return half4(col, 1);
             }

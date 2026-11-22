@@ -28,6 +28,16 @@ namespace NeonGateway
         readonly ulong seed;
         static ulong counter;
 
+        /// <summary>
+        /// Metres the whole body is lifted off its posed position this frame (round 5: the rider
+        /// leaves the ground with the board in the skate plaza - set it to
+        /// Bootstrap.SkateAirHeight each frame, 0 otherwise). The contact shadows stay on the ground.
+        /// </summary>
+        public float AirLift { get; set; }
+
+        /// <summary>Preview aid (round 5 shots): close-ups draw their hair cards without the shell under them.</summary>
+        public static bool CardsOnlyPreview;
+
         // Body parts (group ids in the body mesh, Tools/people/body.py PARTS) each garment
         // covers, so hidden skin is never drawn. Garment cuts and these parts share their bounds
         // (Tools/people/garments.py), so a garment always covers what it hides.
@@ -52,6 +62,9 @@ namespace NeonGateway
                 case "dress": return Bit("belly") | hips | Bit("thighL") | Bit("thighR");
                 case "trousers": return hips | Bit("thighL") | Bit("thighR") | Bit("kneeL") | Bit("kneeR") | Bit("shinL") | Bit("shinR");
                 case "shorts": return hips;
+                case "boardshorts": return hips | Bit("thighL") | Bit("thighR");
+                case "puffer": return Bit("chest") | Bit("belly") | arms;
+                case "vest": return Bit("chest") | Bit("belly");
                 case "skirt": return hips | Bit("thighL") | Bit("thighR");
                 case "shoes": return Bit("feet");
                 default: return 0;
@@ -71,7 +84,21 @@ namespace NeonGateway
             }
         }
 
-        static string BottomName(BottomKind b) => b == BottomKind.Shorts ? "shorts" : b == BottomKind.Skirt ? "skirt" : "trousers";
+        static string BottomName(BottomKind b) => b == BottomKind.Shorts ? "shorts" : b == BottomKind.Skirt ? "skirt" : b == BottomKind.BoardShorts ? "boardshorts" : "trousers";
+
+        /// <summary>The garment mesh of a jacket style (older body files fall back to the classic cut).</summary>
+        static string JacketName(JacketKind k, string file)
+        {
+            string n = k == JacketKind.Puffer ? "puffer" : k == JacketKind.WorkVest ? "vest" : "jacket";
+            return n == "jacket" || HumanLibrary.Has(file, $"cloth_{n}_hi") ? n : "jacket";
+        }
+
+        /// <summary>A bottom's garment mesh, with the same fallback.</summary>
+        static string BottomMesh(BottomKind b, string file)
+        {
+            string n = BottomName(b);
+            return n != "boardshorts" || HumanLibrary.Has(file, "cloth_boardshorts_hi") ? n : "shorts";
+        }
         static string ShoeName(ShoeKind s) => s == ShoeKind.Boot ? "boot" : s == ShoeKind.Dress ? "dress" : s == ShoeKind.Heel ? "heel" : "sneaker";
 
         public HumanView(HumanLook look, Transform parent, bool hiDetail)
@@ -124,16 +151,20 @@ namespace NeonGateway
             Skinned("Top", file, $"cloth_{top}_", null, new[] { HumanTextures.Cloth(l.Build, l.Frame, top, l.TopColour, l.TopAccent, l.TopPattern, l.TopPrint, HiDetail) }, "",
                     hemSpring ? (System.Func<Vector3, float>)(p => Smooth01(0.98f, 0.6f, p.y) * 0.4f) : null);
             worn.Add($"cloth_{top}_hi");
-            if (l.Jacket && l.Top != TopKind.Dress && l.Top != TopKind.Hoodie)
+            if (l.Jacket && l.Top != TopKind.Dress && (l.Top != TopKind.Hoodie || l.JacketStyle == JacketKind.WorkVest))
             {
-                hidden |= Hides("jacket");
-                Skinned("Jacket", file, "cloth_jacket_", null, new[] { HumanTextures.Cloth(l.Build, l.Frame, "jacket", l.JacketColour, l.JacketColour, ClothPattern.Solid, 0, HiDetail) }, "",
+                string jk = JacketName(l.JacketStyle, file);
+                hidden |= Hides(jk);
+                var jp = l.JacketStyle == JacketKind.Denim ? ClothPattern.Denim
+                       : l.JacketStyle == JacketKind.WorkVest ? (l.JacketColour.g > 0.4f && l.JacketColour.b < 0.3f && l.JacketColour.r > 0.7f ? ClothPattern.HiVis : ClothPattern.Canvas)
+                       : l.JacketStyle == JacketKind.Bomber ? ClothPattern.Knit : ClothPattern.Solid;
+                Skinned("Jacket", file, $"cloth_{jk}_", null, new[] { HumanTextures.Cloth(l.Build, l.Frame, jk, l.JacketColour, l.JacketColour, jp, 0, HiDetail) }, "",
                         p => Smooth01(1.0f, 0.88f, p.y) * Smooth01(0.02f, 0.07f, Mathf.Abs(p.x) + Mathf.Max(0f, p.z)) * 0.4f);
-                worn.Add("cloth_jacket_hi");
+                worn.Add($"cloth_{jk}_hi");
             }
             if (l.Top != TopKind.Dress)
             {
-                string bottom = BottomName(l.Bottom);
+                string bottom = BottomMesh(l.Bottom, file);
                 hidden |= Hides(bottom);
                 Skinned("Bottom", file, $"cloth_{bottom}_", null, new[] { HumanTextures.Cloth(l.Build, l.Frame, bottom, l.BottomColour, l.TopAccent, l.BottomPattern, 0, HiDetail) }, "",
                         bottom == "skirt" ? (System.Func<Vector3, float>)(p => Smooth01(0.9f, 0.6f, p.y) * 0.35f) : null);
@@ -166,28 +197,53 @@ namespace NeonGateway
                 Color.RGBToHSV(l.HairColour, out _, out float sat, out float val);
                 var natural = sat > 0.55f && val > 0.35f ? new Color(0.09f, 0.065f, 0.05f) : l.HairColour;
                 var beardCol = Color.Lerp(natural, new Color(0.7f, 0.7f, 0.68f), Mathf.Clamp01((l.Age - 45f) / 30f) * 0.5f);
-                var beardMat = HumanTextures.Hair(beardCol, 3, false, false);
-                var beard = SkinnedMesh("Beard", PersonalBeard($"beard_{b}_f{l.Frame}_{lod}", idw, idKey), beardMat);
-                if (!HiDetail) AddSwap(beard, null, beard.sharedMesh, PersonalBeard($"beard_{b}_f{l.Frame}_lo", idw, idKey));
-                faceRenderers.Add(beard);
+                string cardEntry = $"beardc_{b}_f{l.Frame}_hi";
+                if (HiDetail && HumanLibrary.Has(HumanLibrary.Heads, cardEntry))
+                {
+                    // Close-ups: strand cards rooted on the face (they follow the jaw and the face
+                    // shape) over the stubble-shaded skin - no shell.
+                    var cardsR = SkinnedMesh("Beard", Personal(cardEntry, idw, idKey), HumanTextures.Hair(beardCol, 3, true, false));
+                    faceRenderers.Add(cardsR);
+                }
+                else
+                {
+                    var beardMat = HumanTextures.Hair(beardCol, 3, false, false);
+                    var beard = SkinnedMesh("Beard", PersonalBeard($"beard_{b}_f{l.Frame}_{lod}", idw, idKey), beardMat);
+                    if (!HiDetail) AddSwap(beard, null, beard.sharedMesh, PersonalBeard($"beard_{b}_f{l.Frame}_lo", idw, idKey));
+                    faceRenderers.Add(beard);
+                }
+            }
+            // Card brows (close-ups): thin / medium / thick per person, in the brow colour.
+            int browK = BrowThickness(l);
+            if (HiDetail && HumanLibrary.Has(HumanLibrary.Heads, $"brows_{browK}_f{l.Frame}_hi"))
+            {
+                var bm = SkinnedMesh("Brows", Personal($"brows_{browK}_f{l.Frame}_hi", idw, idKey), HumanTextures.Hair(HumanTextures.Scale(HumanTextures.BrowColour(l), 1.18f), 4, true, false));
+                bm.shadowCastingMode = ShadowCastingMode.Off;
+                faceRenderers.Add(bm);
             }
 
             // Hair on the head bone (skinned to a spring bone too when it hangs).
             var headBone = bones[skel["head"]];
             Vector3 headJoint = skel.Bind[skel["head"]];
             HumanMeshes.SetHead(l.Frame, headJoint);
-            bool hairOn = l.Hair != HairStyle.Bald && !(l.Hat == HatKind.Beanie && (l.Hair == HairStyle.Buzz || l.Hair == HairStyle.Fade || l.Hair == HairStyle.Crop));
+            bool snugHat = l.Hat == HatKind.Beanie || l.Hat == HatKind.Bucket || l.Hat == HatKind.SunHat;
+            bool hairOn = l.Hair != HairStyle.Bald && !(snugHat && (l.Hair == HairStyle.Buzz || l.Hair == HairStyle.Fade || l.Hair == HairStyle.Crop));
             if (hairOn)
             {
                 string entry = $"hair_{l.Hair.ToString().ToLowerInvariant()}_f{l.Frame}_";
                 int kind = HumanTextures.HairTexKind(l.Hair);
-                var shellMat = HumanTextures.Hair(l.HairColour, kind);
+                bool cards = HiDetail && l.Hat == HatKind.None && HumanMeshes.HasCards(l.Frame, l.Hair);
+                bool shell = !cards || ((HumanMeshes.ShellUnderCards(l.Hair) || HumanMeshes.BakedCards(entry + lod) == null) && !CardsOnlyPreview);
+                // Under cards the shell is the dense under-layer: a shade darker (self-shadowed).
+                var shellMat = HumanTextures.Hair(cards ? HumanTextures.Scale(l.HairColour, 0.7f) : l.HairColour, kind, false, true, cards);
                 bool swings = HumanMeshes.HairSpring(l.Hair) != null;
-                bool cards = HiDetail && l.Hat == HatKind.None && HumanMeshes.CardsFor(l.Hair) != HumanMeshes.CardStyle.None;
                 if (swings)
                 {
-                    var hr = SkinnedMesh("Hair", HumanMeshes.SkinnedHair(entry + lod, skel, l.Hair, null, headJoint), shellMat);
-                    if (!HiDetail) AddSwap(hr, null, hr.sharedMesh, HumanMeshes.SkinnedHair(entry + "lo", skel, l.Hair, null, headJoint));
+                    if (shell)
+                    {
+                        var hr = SkinnedMesh("Hair", HumanMeshes.SkinnedHair(entry + lod, skel, l.Hair, null, headJoint), shellMat);
+                        if (!HiDetail) AddSwap(hr, null, hr.sharedMesh, HumanMeshes.SkinnedHair(entry + "lo", skel, l.Hair, null, headJoint));
+                    }
                     if (cards)
                         SkinnedMesh("HairCards", HumanMeshes.SkinnedHair(entry + lod, skel, l.Hair, HumanMeshes.HairCards(entry + lod, headJoint, l.Hair), headJoint), HumanTextures.Hair(l.HairColour, kind, true));
                     var hs = bones[skel["hairSpring"]];
@@ -195,8 +251,11 @@ namespace NeonGateway
                 }
                 else
                 {
-                    var go = RigidMesh("Hair", headBone, HumanLibrary.Rigid(HumanLibrary.Heads, entry + lod, headJoint, HiDetail ? 0.014f : 0f), shellMat);
-                    if (!HiDetail) AddSwap(null, go.GetComponent<MeshFilter>(), go.GetComponent<MeshFilter>().sharedMesh, HumanLibrary.Rigid(HumanLibrary.Heads, entry + "lo", headJoint));
+                    if (shell)
+                    {
+                        var go = RigidMesh("Hair", headBone, HumanLibrary.Rigid(HumanLibrary.Heads, entry + lod, headJoint, HiDetail ? 0.014f : 0f), shellMat);
+                        if (!HiDetail) AddSwap(null, go.GetComponent<MeshFilter>(), go.GetComponent<MeshFilter>().sharedMesh, HumanLibrary.Rigid(HumanLibrary.Heads, entry + "lo", headJoint));
+                    }
                     if (cards) RigidMesh("HairCards", headBone, HumanMeshes.HairCards(entry + lod, headJoint, l.Hair), HumanTextures.Hair(l.HairColour, kind, true));
                 }
             }
@@ -204,6 +263,9 @@ namespace NeonGateway
                 Rigid("Hat", headBone, $"hat_beanie_f{l.Frame}_{lod}", headJoint, HumanTextures.Knit(l.HatColour));
             else if (l.Hat == HatKind.Cap)
                 Rigid("Hat", headBone, $"hat_cap_f{l.Frame}_{lod}", headJoint, HumanTextures.Plain(l.HatColour, 0.2f));
+            else if ((l.Hat == HatKind.Bucket || l.Hat == HatKind.SunHat) && HumanLibrary.Has(HumanLibrary.Heads, $"hat_{(l.Hat == HatKind.Bucket ? "bucket" : "sunhat")}_f{l.Frame}_{lod}"))
+                Rigid("Hat", headBone, $"hat_{(l.Hat == HatKind.Bucket ? "bucket" : "sunhat")}_f{l.Frame}_{lod}", headJoint,
+                      l.Hat == HatKind.SunHat ? HumanTextures.Straw(l.HatColour) : HumanTextures.Plain(l.HatColour, 0.12f));
             if (l.Glasses != GlassesKind.None)
             {
                 string g = l.Glasses == GlassesKind.Sun ? "sun" : "clear";
@@ -289,6 +351,16 @@ namespace NeonGateway
         }
 
         Mesh PersonalBeard(string entry, float[] id, string key) => Personal(entry, id, key);
+
+        /// <summary>Card-brow variant (0 thin, 1 medium, 2 thick): per person, fuller on the male
+        /// frame, thinning a little with age.</summary>
+        static int BrowThickness(HumanLook l)
+        {
+            uint h = (uint)l.Marks * 2246822519u + 97u;
+            h ^= h >> 13; h *= 3266489917u; h ^= h >> 16;
+            float r = (h & 0xFFFF) / 65535f + (l.Frame == 0 ? 0.25f : -0.2f) - (l.Age > 60f ? 0.2f : 0f);
+            return r < 0.3f ? 0 : r < 0.85f ? 1 : 2;
+        }
 
         void AddSwap(SkinnedMeshRenderer smr, MeshFilter mf, Mesh mid, Mesh lo)
         {
@@ -515,6 +587,7 @@ namespace NeonGateway
             // A punch that knocks someone down: they go down when the fist lands, not before.
             if (fallDelay > 0f) { fallDelay -= dt; if (motion == HumanMotion.Down) motion = HumanMotion.Stand; }
             var at = VisualPosition(position, speed, motion, dt);
+            if (AirLift > 0f) at.y += AirLift;
             float y = VisualYaw(yaw, dt);
             Root.transform.SetPositionAndRotation(at, Quaternion.Euler(0f, y, 0f) * Tilt);
             TickHits(dt);
@@ -550,11 +623,11 @@ namespace NeonGateway
             blob.gameObject.SetActive(sit < 0.5f);
             // Lying: the shadow stretches along the body, whichever way it fell.
             var along = Quaternion.Euler(0f, anim.DownYaw, 0f) * new Vector3(0f, 0f, anim.DownFront ? 0.72f : -0.72f);
-            blob.localPosition = new Vector3(along.x * down, 0.006f, along.z * down);
+            blob.localPosition = new Vector3(along.x * down, 0.006f - AirLift / Mathf.Max(Root.transform.localScale.y, 0.1f), along.z * down);
             blob.localRotation = Quaternion.Euler(0f, anim.DownYaw * down, 0f);
             blob.localScale = new Vector3(Mathf.Lerp(0.62f, 0.75f, down), 1f, Mathf.Lerp(0.5f, 1.9f, down));
             if (blobL == null) return;
-            float ground = Root.transform.position.y;
+            float ground = Root.transform.position.y - AirLift;
             for (int s = 0; s < 2; s++)
             {
                 var b = s == 0 ? blobL : blobR;

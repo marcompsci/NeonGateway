@@ -37,8 +37,11 @@ namespace NeonGateway
             var paint = staticPaintMats[Mathf.Abs(seed * 7 + 3) % staticPaintMats.Length];
             var b = cars.At(at);
             var xf = Matrix4x4.TRS(new Vector3(at.x, Kerb + 0.02f, at.z), Quaternion.Euler(0, yaw, 0), Vector3.one);
-            var mats = VehicleLibrary.Materials(model.Slots, paint);
-            for (int s = 0; s < model.Mesh.subMeshCount && s < mats.Length; s++) b.Append(model.Mesh, s, mats[s], xf, sv, sn, suv, st);
+            // Scenery copies: opaque glass and no interior (seats, dash, gauges) - nobody looks in, and it keeps the chunk light.
+            var mats = new Material[model.Slots.Length];
+            VehicleLibrary.Fill(mats, model.Slots, paint, default, false, false, null, model, true);
+            for (int s = 0; s < model.Mesh.subMeshCount && s < mats.Length; s++)
+                if (!VehicleLibrary.IsInterior(model.Slots[s])) b.Append(model.Mesh, s, mats[s], xf, sv, sn, suv, st);
             foreach (var p in model.Rig)
             {
                 if (p.Kind != 0 || model.Wheels.Length == 0) continue;

@@ -156,3 +156,23 @@ Still skipped:
   128 (10 m/s), crowd stroll 18 (1.4 m/s), flee 60, officers on foot 84, cruiser cap behind a
   runner 112. The top-down original used 235 / 340 / 48 / 130 / 150 / 300, which looks like
   gliding in third person. Tests that walked for a fixed time were rescaled to match.
+
+## Round 5 (Unity-only additions; the Swift-era city is unchanged unless `City.EnableStreetLife()` is called)
+
+| Area | NeonCore | Unity |
+|---|---|---|
+| Traffic signals | `Systems/Signals.cs` (`TrafficSignals`: junctions of the main streets — same rule as CityStreets.Major — one 40 s phase clock, crosswalks, `MustStop`) | `CityBuilder.ShowSignals` (World/CityStreets.cs) lights the lamps from the sim every frame |
+| Street life | `Systems/StreetLife.cs` (`StreetLanes` street-centred lanes, `Kerbside` parking slots and the cars kept around the player, `BusLines.HarborLoop`, `BusRun`, `City.EnableStreetLife`, red-light detection); `Traffic.cs` `StepStreetTraffic` (holds at red/yellow, queues, lane look-ahead, buses dwell at stops; no LINQ) | `Meta/StreetLifeFeatures.cs`, `Meta/StreetLifeViews.cs` (stop signs) |
+| Crowd | `Crowd.cs`: `Pedestrian.Pace` (strollers 1.2–1.55 m/s, ~18% jog at ~3 m/s), `PedestrianErrand` (to kerb, waiting for walk, crossing, boarding, riding), `Board`/`Alight`, `StartCrossing` | People agent poses them (speed is measured from movement) |
+| Police tactics | `Pursuit.Tactics`: roadblocks at 3★ (`SetRoadblock`, `RoadblockIds`), flanking (`Patrol.FlankSide`), PIT-lite (`PursuitEventKind.Pit`), sweeping searches (`Patrol.Sweep`, `TacticalSearchTime`), hiding (alleys, `ZoneKind.Hideout` garages) and long-unseen cooling, `SwitchRide`, `ClearHeat` | minimap search cones, heat status line, barriers |
+| Escapes | `Models/CityLog.cs` `Getaway` (respray at `ZoneID.PaintBay` through PaintShop) | auto-respray in the bay |
+| Jobs | `Content/CityJobs.cs`: `ChapterTwo` (7 jobs, Juno Calder, unlock chain and rewards), `CityWork.Delivery` (scooter) / `.Tow` (tow truck), `RaceSeries` (3 races, rivals, ghosts, results); `MissionDef.Vehicle` | `MissionDirector.WhyNot/CityBoard`, phone Jobs app, results lines, tow hook view |
+| Skate plaza | `Support/SkatePlaza.cs` (timed line: rolling, ramp air, ledge grinds, tricks, combo) | ramps, board, HUD line; `Bootstrap.SkateAirHeight` for the rider's hop |
+| GPS | `Systems/Gps.cs` (`GpsRoute`: `DrivingRoute`, progress, off-route recompute, arrival) | phone map tap, minimap dots, ground arrow, job auto-route |
+| Taxi, discovery | `Support/Discovery.cs` (`Discovery` areas + 10 landmarks + completion bonus, `TaxiService` ranks/fares/refusals) | Taxi and Aurora phone apps, fade |
+| Radio host | `Content/RadioHost.cs` (original lines, IDs between tracks, event lines with a 30 s gap) | `Hud.HostLine` captions |
+| Save | schema 3: `PlayerProgress.Log` (`CityLog`), `SaveCodec.EncodeLog/DecodeLog`, `MigrateLog` (schema 2 and the Swift import are seeded with the docks, owned homes and finished jobs) | — |
+
+New vehicle ids `Bus`, `TowTruck`, `Scooter` (`IsService`, not for sale, not keepable); new events `RanRedLight`,
+`BusStopped`, `PitManeuver`, `Roadblock`, `SwitchedRide`; ledger category `Travel` (cab fares). Tests:
+`Round5StreetTests`, `Round5LiveCityTests`, `Round5JobTests`, `Round5SystemTests`.

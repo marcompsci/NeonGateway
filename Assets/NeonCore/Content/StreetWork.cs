@@ -98,6 +98,6 @@ namespace NeonCore
         public static MissionDef StartingAt(MissionDef def, Vec2 position, double heading) =>
             new MissionDef(def.Id, def.Title, def.Brief, def.Kind, def.RequiredRepLevel, new SpawnPoint(position, heading),
                 def.Objectives, def.TimeLimit, def.BaseReward, def.BaseRepXP, def.ObjectiveLines, def.StartingHeat,
-                def.PickupHeat, def.ClockedObjectives, def.Alarm, def.StartsOnFoot, def.CollectLabel, def.StartsHere);
+                def.PickupHeat, def.ClockedObjectives, def.Alarm, def.StartsOnFoot, def.CollectLabel, def.StartsHere, def.Vehicle);
     }
 }

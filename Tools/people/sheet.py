@@ -13,6 +13,9 @@ import sys
 from PIL import Image, ImageDraw
 
 SHOTS = [
+    ("people_hair.png", "Round 5: the 12 hair styles (strand cards over shells / real braid geometry)"),
+    ("people_hair_cards.png", "Round 5: hair cards alone (no shells)"),
+    ("people_beards.png", "Round 5: card beards, stubble shading, card brows, eyes"),
     ("people_portrait.png", "Portrait: player + passer-by (close-up level of detail)"),
     ("people_faces.png", "Faces, afternoon"),
     ("people_faces2.png", "Faces, morning"),
@@ -27,7 +30,8 @@ SHOTS = [
 
 def main():
     src = sys.argv[1] if len(sys.argv) > 1 else "."
-    out = sys.argv[2] if len(sys.argv) > 2 else os.path.join(os.path.dirname(os.path.abspath(__file__)), "round3_sheet.png")
+    out = sys.argv[2] if len(sys.argv) > 2 else os.path.join(os.path.dirname(os.path.abspath(__file__)), "round5_sheet.png")
+    title = sys.argv[3] if len(sys.argv) > 3 else "Neon Getaway - people round 5 (hair cards, beards, brows, eyes, shoes, clothes, crowd) - real Unity renders"
     tiles = []
     for name, label in SHOTS:
         p = os.path.join(src, name)
@@ -47,7 +51,7 @@ def main():
     tw, th = tiles[0].width, max(t.height for t in tiles)
     sheet = Image.new("RGB", (cols * tw + (cols + 1) * 8, rows * th + (rows + 1) * 8 + 40), (24, 24, 28))
     d = ImageDraw.Draw(sheet)
-    d.text((10, 12), "Neon Getaway - people round 3 (CC0 MakeHuman-based bodies, faces, clothes, hair, shoes) - real Unity renders", fill=(230, 230, 230))
+    d.text((10, 12), title, fill=(230, 230, 230))
     for i, t in enumerate(tiles):
         r, c = divmod(i, cols)
         sheet.paste(t, (8 + c * (tw + 8), 48 + r * (th + 8)))

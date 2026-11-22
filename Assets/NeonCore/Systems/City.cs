@@ -111,6 +111,8 @@ namespace NeonCore
         double ramCooldown;
         int nextVehicleID;
         int nextPickupID = 1000;
+        /// <summary>The last vehicle the player drove (Round 5: switching cars).</summary>
+        int lastDriven = -1;
         internal SplitMix64 Rng;
 
         City(District district, UpgradeLevels tuning, SkillLevels skills, double aimAssist, Weather weather)
@@ -209,7 +211,10 @@ namespace NeonCore
                 nextVehicleID = nextVehicleID,
                 nextPickupID = nextPickupID,
                 Rng = Rng,
+                Life = Life?.Clone(),
+                lastDriven = lastDriven,
             };
+            if (c.Life != null) c.Crowd.Signals = c.Life.Signals;
             c.LastAttacker = LastAttacker;
             c.AimLock = AimLock;
             return c;
@@ -336,10 +341,21 @@ namespace NeonCore
                 if (actions.Fire || (actions.AutoFire && ThreatInSights)) events.AddRange(Fire());
             }
             StepTraffic(dt);
+            if (Life != null)
+            {
+                events.AddRange(busEvents);
+                busEvents.Clear();
+                StepStreetLife(dt, events);
+            }
             SettleParkedVehicles();
 
             // Harbor Patrol, against whichever body the player is in.
             var body = Player;
+            if (Life != null)
+            {
+                Pursuit.PlayerInGarage = InGarage(body.Position);
+                Pursuit.PlayerHidden = Pursuit.PlayerInGarage || District.Tile(body.Position) == TileKind.Alley;
+            }
             var pursuitEvents = Pursuit.Step(ref body, dt, IsOnFoot);
             SetPlayerBody(body);
             foreach (var e in pursuitEvents)
@@ -369,6 +385,14 @@ namespace NeonCore
                         events.Add(CityEvent.Ticketed);
                         break;
                     case PursuitEventKind.StarsChanged:
+                        break;
+                    case PursuitEventKind.Pit:
+                        Hits++;
+                        events.Add(CityEvent.PitManeuver(e.Impact));
+                        events.Add(CityEvent.Impact(0.35 + 0.4 * e.Impact));
+                        break;
+                    case PursuitEventKind.Roadblock:
+                        events.Add(CityEvent.Roadblock(e.To));
                         break;
                 }
             }
@@ -476,13 +500,18 @@ namespace NeonCore
             Mode = PlayerMode.Driving(i);
             Vehicles[i].State.Velocity = Vec2.Zero;
             var events = new List<CityEvent> { CityEvent.Entered(i, stolen) };
+            // Round 5: a different car, taken where no unit can see, throws the patrols off the description.
+            bool switched = Life != null && i != lastDriven && Pursuit.SwitchRide(Vehicles[i].State.Position);
             if (stolen) events.AddRange(Crime(TheftHeat, Vehicles[i].State.Position, null));
+            if (switched) events.Add(CityEvent.SwitchedRide);
+            lastDriven = i;
             return events;
         }
 
         /// <summary>Puts the player on foot beside vehicle `i`, on the first clear side.</summary>
         List<CityEvent> Bail(int i, bool wrecked)
         {
+            lastDriven = i;
             var car = Vehicles[i].State;
             Vehicles[i].State.Velocity = Vec2.Zero;
             var offsets = new[] { car.Right * -34, car.Right * 34, car.Forward * -46, car.Forward * 46 };

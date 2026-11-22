@@ -218,6 +218,17 @@ namespace NeonCore
         PedestrianDown, PatrolDisabled, OutOfAmmo, Swing, DroppedWeapon, DealerRobbed, Witnessed, Reported,
         Ticketed, HitPlayer, TrickLanded, ClaimDrop, OfficersOut, CopsWarning, CopsOpenFire, CopShot, OfficerDown,
         Punch,
+        // Round 5.
+        /// <summary>The player drove into a junction against a red (Flag: a patrol saw it). Id: junction.</summary>
+        RanRedLight,
+        /// <summary>A bus pulled in at a stop (Id: stop index, Count: people who got on and off).</summary>
+        BusStopped,
+        /// <summary>A cruiser clipped the player's rear quarter and spun them (Amount: how hard).</summary>
+        PitManeuver,
+        /// <summary>Harbor Patrol set up a roadblock ahead (Id: the first cruiser's id).</summary>
+        Roadblock,
+        /// <summary>The player switched cars out of sight: heat dropped.</summary>
+        SwitchedRide,
     }
 
     /// <summary>Swift `CityEvent`: a kind plus its payload. Unused payload fields stay at their defaults,
@@ -315,6 +326,12 @@ namespace NeonCore
         public static CityEvent OfficerDown(int id) => new CityEvent(CityEventKind.OfficerDown, id: id);
         /// <summary>A fist thrown on foot, and whether it landed.</summary>
         public static CityEvent Punch(Strike strike, bool hit) => new CityEvent(CityEventKind.Punch, strike: strike, flag: hit);
+        // Round 5.
+        public static CityEvent RanRedLight(int junction, bool seen) => new CityEvent(CityEventKind.RanRedLight, id: junction, flag: seen);
+        public static CityEvent BusStopped(int stop, int people) => new CityEvent(CityEventKind.BusStopped, id: stop, count: people);
+        public static CityEvent PitManeuver(double amount) => new CityEvent(CityEventKind.PitManeuver, amount: amount);
+        public static CityEvent Roadblock(int patrol) => new CityEvent(CityEventKind.Roadblock, id: patrol);
+        public static readonly CityEvent SwitchedRide = new CityEvent(CityEventKind.SwitchedRide);
 
         public bool Equals(CityEvent o) =>
             Kind == o.Kind && Amount == o.Amount && Id == o.Id && Flag == o.Flag && Weapon == o.Weapon

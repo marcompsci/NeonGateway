@@ -178,7 +178,7 @@ def wrap_faces(T, uv):
 
 
 class Head:
-    def __init__(self, fr, budgets=(3900, 1600, 620)):
+    def __init__(self, fr, budgets=(3900, 820, 620)):
         self.fr = fr
         o = fr.o
         P = fr.P1
@@ -319,8 +319,8 @@ class Head:
         close-up head has separate animated eyeballs; the others carry simple eyes."""
         lm = self.lm
         parts = [self.lod_skin[lod]]
-        if lod != "lo":
-            parts.append(self.teeth)
+        if lod == "hi":
+            parts.append(self.teeth)          # round 5: the crowd heads (mid/lo) skip teeth
         if (lod != "hi") if eyes is None else eyes:
             parts.append(self.eyes)
         T = np.concatenate(parts)

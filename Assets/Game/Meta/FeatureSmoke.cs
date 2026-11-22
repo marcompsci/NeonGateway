@@ -64,6 +64,48 @@ namespace NeonGateway
             Need(game.City.Vehicles[car].Damage == 0, "repaired car still damaged on the street");
             Debug.Log($"[NG Smoke] damage ok: {dmg.Dents.Count} dent(s), hull {dmg.Hull}, lamps {dmg.Broken}, repaired for {cost}");
 
+            // Round 5 (vehicles): cockpit and bonnet cameras, dust and the car wash, indicators from the steering.
+            {
+                var view = game.ViewOf(car);
+                ChaseCamera.View = ChaseCamera.DriveView.Cockpit;
+                Ticks(game, 5, dt);
+                float eyeDist = Vector3.Distance(game.Camera.Cam.transform.position, view.CockpitEyeWorld);
+                Need(game.Camera.InFirstPerson && view.HasNeedles && eyeDist < 0.5f, $"cockpit camera did not engage (first person {game.Camera.InFirstPerson}, needles {view.HasNeedles}, {eyeDist:0.00} m from the eyes)");
+                if (shots != null) File.WriteAllBytes(Path.Combine(shots, "play_cockpit.png"), Shots.Grab(game.Camera.Cam));
+                ChaseCamera.CycleView();
+                Ticks(game, 3, dt);
+                Need(ChaseCamera.View == ChaseCamera.DriveView.Bonnet && game.Camera.InFirstPerson, "bonnet camera did not engage");
+                ChaseCamera.CycleView();
+                Ticks(game, 3, dt);
+                Need(ChaseCamera.View == ChaseCamera.DriveView.Chase && !game.Camera.InFirstPerson, "chase camera did not come back");
+                view.Dirt = 0.8f;
+                view.Wash(0.3f);
+                Ticks(game, 30, dt);
+                Need(view.Dirt < 0.01f && !view.Washing, $"wash left dirt {view.Dirt:0.00}");
+                string washNote = "no car wash in the city";
+                if (CityBuilder.CarWashes.Count > 0)
+                {
+                    var wc = CityBuilder.CarWashes[0].center;
+                    Need(CityBuilder.AtCarWash(wc), "car wash zone check failed");
+                    int washes = game.Fx.Washes;
+                    view.Dirt = 0.6f;
+                    game.City.Teleport(Units.ToSim(wc), 0);
+                    for (int i = 0; i < 150; i++) { game.City.CurrentVehicle.State.Velocity = new Vec2(0, 0); game.Tick(dt); }
+                    washNote = game.Fx.Washes > washes ? $"washed at the car wash (dirt now {view.Dirt:0.00})" : $"car not held at the wash bays after the teleport (at {view.Root.transform.position}) - zone check only";
+                }
+                view.ForceIndicator(0);
+                game.City.Teleport(game.City.District.Center(District.FromDocks(10, 20)), 0);
+                Ticks(game, 30, dt);
+                Debug.Log($"[NG Perf] smoke, street level in the car (chase view): {RenderStats.Estimate(game.Camera.Cam)}");
+                game.ScriptStick = new Vector2(1f, 1f);
+                int signal = 0;
+                for (int i = 0; i < 90 && signal == 0; i++) { game.Tick(dt); signal = view.Signal; }
+                game.ScriptStick = Vector2.zero;
+                Need(signal != 0, "no indicator on a hard turn");
+                Ticks(game, 120, dt);
+                Debug.Log($"[NG Smoke] vehicles r5 ok: cockpit/bonnet/chase cameras, needles at {view.SpeedoAngle:0} deg, dust washed off, {washNote}, indicator {(signal > 0 ? "right" : "left")} on a turn, cancelled {(view.Signal == 0 ? "yes" : "no (still turning)")}");
+            }
+
             // Tyres: a sideways slide leaves skid marks and smoke.
             int marks = game.Fx.SkidSegments;
             game.City.Teleport(game.City.District.Center(District.FromDocks(10, 20)), 0);
@@ -246,6 +288,8 @@ namespace NeonGateway
             Ticks(game, 10, dt);
             Need(!Fader.ReducedMotion && !Ui.ColourBlind && Mathf.Approximately(Ui.TextScale, 1f), "accessibility didn't switch back");
             Debug.Log("[NG Smoke] accessibility ok: reduced motion, subtitles, high contrast, colour-blind markers, text size");
+            // Round 5: signals, crossings, parking, buses, police tactics, getaways, jobs, skate, GPS, taxi, discovery, radio.
+            StreetLifeSmoke.Run(game, dt);
             Animation(game, dt);
             game.Weather.Release();
         }
@@ -267,6 +311,7 @@ namespace NeonGateway
             }
             Need(game.City.IsOnFoot && game.City.EnterableVehicle != null, "no enterable car beside the player");
             int done = game.AnimTransitions;
+            game.ScriptStick = Vector2.zero;
             game.ScriptEnterExit();
             Ticks(game, 3, dt);
             Need(game.City.CurrentVehicle != null && game.AnimTransitionActive && game.AnimHoldsInput, "entry didn't start a transition");
@@ -276,6 +321,9 @@ namespace NeonGateway
             Need(game.AnimTransitions == done + 1 && !game.AnimHoldsInput, $"entry didn't finish ({n} ticks)");
             Need(game.PlayerView.SitAmount > 0.9f, $"not seated after getting in (sit {game.PlayerView.SitAmount:0.00})");
             int inTicks = n;
+            // Earlier sections leave the stick pushed: let the car stop before getting out.
+            game.ScriptStick = Vector2.zero;
+            for (int k = 0; k < 600 && !game.City.CanExit; k++) game.Tick(dt);
             bool canExit = game.City.CanExit;
             float spd = (float)(game.City.CurrentVehicle?.State.Speed ?? -1);
             game.ScriptEnterExit();

@@ -47,9 +47,9 @@ namespace NeonGateway
         {
             uint h = (uint)marks * 2654435761u + 12345u;
             float R() { h ^= h << 13; h ^= h >> 17; h ^= h << 5; return (h & 0xFFFF) / 65535f; }
-            rest[BlinkL] = R() * 9f; rest[BlinkR] = R() * 9f;
+            rest[BlinkL] = R() * 5f; rest[BlinkR] = R() * 5f;
             rest[Smile] = R() * 8f; rest[BrowUp] = R() * 10f; rest[Squint] = R() * 8f; rest[Frown] = R() * 6f;
-            rest[Wide] = 28f + R() * 18f;      // the base mesh's lids sit a little low: open them a touch
+            rest[Wide] = 30f + R() * 12f;      // the base mesh's lids sit low (heavy-lidded): open them (round 5: more)
         }
 
         public HumanFace(SkinnedMeshRenderer[] faces, Transform eyeL, Transform eyeR, ulong seed)
@@ -186,17 +186,19 @@ namespace NeonGateway
             float screw = 60f * anim.Wince + 20f * anim.Effort * anim.Moving;
             want[BlinkL] = Mathf.Max(Mathf.Max(blink, rest[BlinkL]), screw * 0.9f); want[BlinkR] = Mathf.Max(Mathf.Max(blink, rest[BlinkR]), screw);
             // Looking down lowers the upper lids with the gaze.
-            float lidFollow = Mathf.Clamp01(-gaze.y / 25f) * 35f;
+            float lidFollow = Mathf.Clamp01(-gaze.y / 25f) * 24f;
             want[BlinkL] = Mathf.Max(want[BlinkL], lidFollow); want[BlinkR] = Mathf.Max(want[BlinkR], lidFollow);
 
             float k = 1f - Mathf.Exp(-dt * 14f);
             for (int i = 0; i < weight.Length; i++)
                 weight[i] = i <= BlinkR ? want[i] : weight[i] + (want[i] - weight[i]) * k;
+            // The resting lid lift gives way while the lids close (blinks reach fully shut).
+            float wideNow = weight[Wide] * (1f - Mathf.Clamp01(Mathf.Max(weight[BlinkL], weight[BlinkR]) / 100f) * 0.95f);
             for (int f = 0; f < targets.Length; f++)
             {
                 if (targets[f] == null) continue;
                 for (int i = 0; i < Names.Length; i++)
-                    if (index[f][i] >= 0) targets[f].SetBlendShapeWeight(index[f][i], weight[i]);
+                    if (index[f][i] >= 0) targets[f].SetBlendShapeWeight(index[f][i], i == Wide ? wideNow : weight[i]);
             }
 
             // Eyes: fixations with quick saccades between them, leading head turns. With an

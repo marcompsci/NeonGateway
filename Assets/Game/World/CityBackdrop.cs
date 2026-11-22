@@ -40,6 +40,7 @@ namespace NeonGateway
             Bridge();
             FarShore();
             FogBanks();
+            Distant();
         }
 
         /// <summary>A heightfield patch over [x0, x1] × [z0, z1] with `step` metre cells; height(x, z) &lt; -2 leaves a hole.</summary>
@@ -189,6 +190,7 @@ namespace NeonGateway
                         y0 = stepsH[k + 1];
                     }
                     b.Box(beacon, beacon, basePt + side * (s * (halfW + 0.4f)) + new Vector3(-1f, towerH, -1f), basePt + side * (s * (halfW + 0.4f)) + new Vector3(1f, towerH + 1.5f, 1f));
+                    beaconPoints.Add(basePt + side * (s * (halfW + 0.4f)) + Vector3.up * (towerH + 2.2f));
                 }
                 foreach (float y in new[] { 40f, 100f, 150f })
                     b.OrientedBox(bridgeSteel, bridgeSteel, basePt + Vector3.up * y, new Vector3(halfW * 2f + 4f, 5f, 6f), yaw);
@@ -224,7 +226,7 @@ namespace NeonGateway
                     if (f > towerAt[0] && f < towerAt[1])
                         b.Beam(bridgeSteel, pt, a + dir * t + side * (s * (halfW + 0.5f)) + Vector3.up * (DeckHeight(t, len, deckY) + 0.6f), 0.25f);
                     // A light on every other panel point: the necklace.
-                    if (((int)(t / 20f)) % 2 == 0) b.Box(bridgeLights, bridgeLights, pt + new Vector3(-0.6f, 0.4f, -0.6f), pt + new Vector3(0.6f, 1.6f, 0.6f));
+                    if (((int)(t / 20f)) % 2 == 0) { b.Box(bridgeLights, bridgeLights, pt + new Vector3(-0.6f, 0.4f, -0.6f), pt + new Vector3(0.6f, 1.6f, 0.6f)); necklace.Add(pt + Vector3.up * 1f); }
                     prev = pt;
                 }
                 b.OrientedBox(concrete, concrete, anchorA + side * (s * (halfW + 0.5f)), new Vector3(10f, deckY - 6f, 26f), yaw);
@@ -236,7 +238,9 @@ namespace NeonGateway
                 {
                     var p = a + dir * t + side * (s * (halfW - 1f)) + Vector3.up * (DeckHeight(t, len, deckY) + 7f);
                     b.Box(bridgeLights, bridgeLights, p + new Vector3(-0.3f, 0, -0.3f), p + new Vector3(0.3f, 0.4f, 0.3f));
+                    deckLamps.Add(p + Vector3.up * 0.3f);
                 }
+            bridgeA = a; bridgeDir = dir; bridgeSide = side; bridgeLen = len; bridgeDeckY = deckY;
             b.Bake("DawnlineBridge", backdropRoot, shadows: false, keepReadable: false);
             Vertices += b.VertexCount;
         }
@@ -333,7 +337,9 @@ namespace NeonGateway
                 wheelNeonA.SetColor("_EmissionColor", phase ? on : on * 0.2f);
                 wheelNeonB.SetColor("_EmissionColor", phase ? on2 * 0.2f : on2);
             }
-            // (The wheel stands still: its gondolas are part of its mesh and would turn over with it.)
+            // Round 5: the wheel turns with its gondolas hanging level, and the rim bulbs chase.
+            PoseWheel(time, night);
+            TickDistant(time, night);
         }
     }
 }

@@ -107,6 +107,14 @@ namespace NeonGateway
                 {
                     Line($"{c.Medal.Label()} medal vs {StreetChallenge.RivalName} ({r.RivalTime:0.0}s)", c.Bonus > 0 ? "+" + Ui.Credits(c.Bonus) : "kept", Ui.Gold);
                 }
+                if (r.Race is RaceSeries.Result race && r.RaceIndex >= 0)
+                {
+                    var rival = RaceSeries.Rivals[r.RaceIndex];
+                    Line(race.Won ? $"Beat {rival.Name} ({race.RivalTime:0.0}s)" : $"{rival.Name} won ({race.RivalTime:0.0}s)",
+                         race.Bonus > 0 ? "+" + Ui.Credits(race.Bonus) : race.Won ? "won again" : "rematch?", race.Won ? Ui.Gold : Ui.Dim);
+                    if (race.Series) Line("Street race series", "CHAMPION", Ui.Magenta);
+                }
+                if (!string.IsNullOrEmpty(r.Extra)) Line(r.Extra, "", Ui.Magenta, 26);
                 Line("Paid", Ui.Credits(r.CreditsAfter - r.CreditsBefore), Ui.Gold, 36);
                 Line("Reputation", $"+{p.RepXP} XP", Ui.Teal);
                 if (r.Update.LeveledUpTo is int lvl) Line($"Rep level {lvl}!", "new work", Ui.Magenta);

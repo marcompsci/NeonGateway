@@ -368,6 +368,12 @@ namespace NeonGateway
         float wetShown = -1;
 
         /// <summary>0 dry … 1 soaked: darker, glossier roads and paving; puddles once it's properly wet.</summary>
+        void ResetWet()
+        {
+            wetShown = -1f;
+            SetWet(0f);
+        }
+
         public void SetWet(float wet)
         {
             wet = Mathf.Clamp01(wet);

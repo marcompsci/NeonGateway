@@ -123,6 +123,12 @@ namespace NeonCore
         // The Port Aurora region (round 4): the new neighbourhoods.
         HeightsPark, EmberSteps, PalomaCourt, AuroraPlaza, SatelliteDiner, DriftwoodMotel, SunburstFuel, IronsideGate,
         WharfMarket, SundialPier, GullLookout, Boardwalk,
+        // Round 5: hideouts, the body shop, the skate plaza, the tow yard, kitchens, doors, breakdowns, race checkpoints.
+        GarageBrisa, GarageWharf, PaintBay, SkatePlaza, TowYard,
+        LuceroTaqueria, EmberNoodles,
+        DoorPaloma, DoorHeights, DoorCinder, DoorGull, DoorWharf, DoorEmber, DoorBrisa, DoorBeach,
+        BreakdownRidge, BreakdownAlba, BreakdownTide, BreakdownCrest,
+        Cp1, Cp2, Cp3, Cp4, Cp5, Cp6, Cp7, Cp8, Cp9, Cp10, Cp11, Cp12,
     }
 
     public static class ZoneIDExtensions
@@ -154,6 +160,8 @@ namespace NeonCore
         Depot,
         /// <summary>Solara State: a landmark or national park visitor stop.</summary>
         Landmark,
+        /// <summary>Round 5: somewhere to hide (a parking garage): patrols barely see in and heat cools fast.</summary>
+        Hideout,
     }
 
     public readonly struct Zone : IEquatable<Zone>

@@ -16,6 +16,12 @@ namespace NeonGateway
     /// parked). The driver's door can open on its front hinge and the steering wheel turns with the
     /// steering (both cut out of the body mesh the first time they are needed), and the view tells
     /// a driver or rider where the wheel, grips, pegs and seat are.
+    ///
+    /// Round 5: lamps follow what the car is doing - brake lights well above the tail level, reverse lamps when it
+    /// rolls backwards, indicators that blink on the side it is turning (from the steering, held through the turn);
+    /// the speedometer and rev-counter needles move (PrepareInterior); a cockpit eye point and a bonnet point for the
+    /// first-person cameras; dust that builds up (Dirt 0..1) and washes off (Wash); the paint's clear coat, flake and
+    /// pearl; a police car throws red and blue light on the road round it at night.
     /// </summary>
     public sealed class VehicleView
     {
@@ -24,6 +30,7 @@ namespace NeonGateway
         readonly MeshRenderer bodyRenderer;
         readonly List<(Transform t, VehicleLibrary.RigPoint p)> wheels = new List<(Transform, VehicleLibrary.RigPoint)>();
         readonly List<(MeshRenderer r, VehicleLibrary.Slot[] slots)> wheelRenderers = new List<(MeshRenderer, VehicleLibrary.Slot[])>();
+        readonly List<(MeshFilter f, int mesh)> wheelFilters = new List<(MeshFilter, int)>();
         readonly MeshFilter bodyFilter;
         readonly VehicleLibrary.Model model;
         readonly Material paint;
@@ -37,7 +44,7 @@ namespace NeonGateway
         public Vector3 Handlebar { get; private set; }
         float handlebarHalf = 0.3f, wheelRadiusRig = 0.17f;
         readonly float wheelbase, springHz, springZeta, pitchGain, rollGain;
-        public bool IsBike => model.Name == "vexa";
+        public bool IsBike => bike;
         public float Length => model.Bounds.size.z;
 
         public readonly string ModelName;
@@ -54,13 +61,19 @@ namespace NeonGateway
             bodyFilter.sharedMesh = model.Mesh;
             bodyRenderer = body.gameObject.AddComponent<MeshRenderer>();
             paint = Mats.Paint(colour);
-            bodyRenderer.sharedMaterials = VehicleLibrary.Materials(model.Slots, paint);
+            bodyMats = new Material[model.Slots.Length];
+            VehicleLibrary.Fill(bodyMats, model.Slots, paint, default, false, false, null, model, false);
+            bodyRenderer.sharedMaterials = bodyMats;
+            blinkOffset = (++blinkSeed * 37 % 100) / 100f * 0.6f;
             float zf = float.MinValue, zr = float.MaxValue;
             foreach (var p in model.Rig)
             {
                 if (p.Kind == 1) { SteeringWheel = p.Position; wheelRadiusRig = p.Radius > 0.05f ? p.Radius : 0.17f; hasWheelRig = true; }
                 if (p.Kind == 2) Seat = p.Position;
                 if (p.Kind == 3) { bike = true; Handlebar = p.Position; handlebarHalf = p.Radius > 0.05f ? p.Radius : 0.3f; }
+                if (p.Kind == 4) { eyeRig = p.Position; hasEye = true; }
+                if (p.Kind == 5) { speedoRig = p.Position; gaugeR = p.Radius; hasGauges = true; }
+                if (p.Kind == 6) tachoRig = p.Position;
                 if (p.Kind == 0) { zf = Mathf.Max(zf, p.Position.z); zr = Mathf.Min(zr, p.Position.z); }
                 if (p.Kind != 0 || model.Wheels.Length == 0) continue;
                 int wi = Mathf.Min(p.WheelMesh, model.Wheels.Length - 1);
@@ -72,7 +85,9 @@ namespace NeonGateway
                 // The wheel mesh's outer face is +x after loading (generator -x mirrored); the left
                 // wheels are mirrored so their face points outward too.
                 if (p.Position.x > 0) spinner.localScale = new Vector3(-1, 1, 1);
-                spinner.gameObject.AddComponent<MeshFilter>().sharedMesh = model.Wheels[wi];
+                var wf = spinner.gameObject.AddComponent<MeshFilter>();
+                wf.sharedMesh = model.Wheels[wi];
+                wheelFilters.Add((wf, wi));
                 var r = spinner.gameObject.AddComponent<MeshRenderer>();
                 r.sharedMaterials = VehicleLibrary.Materials(model.WheelSlots[wi], paint);
                 wheelRenderers.Add((r, model.WheelSlots[wi]));
@@ -101,11 +116,20 @@ namespace NeonGateway
                 case "meridian": springHz = 1.5f; springZeta = 0.45f; pitchGain = 0.3f; rollGain = 0.48f; break;
                 case "haulmark": springHz = 1.25f; springZeta = 0.42f; pitchGain = 0.36f; rollGain = 0.7f; break;
                 case "atlas": springHz = 1.05f; springZeta = 0.38f; pitchGain = 0.42f; rollGain = 0.85f; break;
+                case "tidebus": springHz = 0.95f; springZeta = 0.4f; pitchGain = 0.3f; rollGain = 0.75f; break;
+                case "hookline": springHz = 1.15f; springZeta = 0.4f; pitchGain = 0.4f; rollGain = 0.75f; break;
+                case "bastion": springHz = 1.3f; springZeta = 0.42f; pitchGain = 0.34f; rollGain = 0.62f; break;
+                case "seabreeze": springHz = 1.1f; springZeta = 0.32f; pitchGain = 0.4f; rollGain = 0.7f; break;
+                case "aerin": springHz = 1.7f; springZeta = 0.55f; pitchGain = 0.22f; rollGain = 0.38f; break;
+                case "pipit": case "metrocab": springHz = 1.5f; springZeta = 0.45f; pitchGain = 0.32f; rollGain = 0.5f; break;
                 default: springHz = 1.6f; springZeta = 0.5f; pitchGain = 0.28f; rollGain = 0.45f; break;
             }
         }
 
-        bool bike, hasWheelRig;
+        bool bike, hasWheelRig, hasEye, hasGauges;
+        Vector3 eyeRig, speedoRig, tachoRig;
+        float gaugeR = 0.05f;
+        readonly Material[] bodyMats;
         Vector3 seatRig;
         Mesh baseMesh;
         static readonly Dictionary<string, Mesh> lhd = new Dictionary<string, Mesh>();
@@ -139,12 +163,54 @@ namespace NeonGateway
 
         public void SetColour(Color c) => paint.SetColor("_BaseColor", c);
 
-        /// <summary>Colour plus clear-coat: gloss, metallic flake or matte.</summary>
+        /// <summary>Colour plus clear-coat: gloss, metallic flake or matte (the finish follows the numbers: a smooth
+        /// paint gets the clear coat, a metallic one the flake, a rough one is matte).</summary>
         public void SetPaint(Color c, float smoothness, float metallic)
         {
             paint.SetColor("_BaseColor", c);
             paint.SetFloat("_Smoothness", smoothness);
             paint.SetFloat("_Metallic", metallic);
+            SetFinish(smoothness > 0.5f ? 1f : 0f, metallic > 0.4f ? 1f : 0f, 0f);
+        }
+
+        /// <summary>Round 5 paint: clear coat 0..1 (a second sharp specular lobe over the base), metallic flake 0..1
+        /// (sparkle in the highlight) and pearl 0..1 (the colour shifts toward `pearlTint` at grazing angles).</summary>
+        public void SetFinish(float clearCoat, float flake, float pearl, Color? pearlTint = null)
+        {
+            paint.SetFloat("_ClearCoat", clearCoat);
+            paint.SetFloat("_Flake", flake);
+            paint.SetFloat("_Pearl", pearl);
+            if (pearlTint is Color pt) paint.SetColor("_PearlTint", pt);
+        }
+
+        // MARK: Dirt and washing
+
+        float dirt, washLeft;
+
+        /// <summary>Dust and road grime on the paint, 0 (clean) .. 1 (filthy). Shown by the paint shader.</summary>
+        public float Dirt
+        {
+            get => dirt;
+            set { dirt = Mathf.Clamp01(value); paint.SetFloat("_Dirt", dirt); }
+        }
+
+        /// <summary>Starts a wash: the dirt runs off over a couple of seconds.</summary>
+        public void Wash(float seconds = 2.5f) => washLeft = Mathf.Max(0.1f, seconds);
+        public bool Washing => washLeft > 0f;
+
+        /// <summary>Dust from driving: about a fifth of the way to filthy per 10 km (more on wet roads).</summary>
+        public void AddDust(float metres, float wet)
+        {
+            if (washLeft > 0f || metres <= 0f) return;
+            Dirt = dirt + metres * 0.00002f * (1f + wet);
+        }
+
+        void TickWash(float dt)
+        {
+            if (washLeft <= 0f) return;
+            float k = Mathf.Min(1f, dt / washLeft);
+            washLeft -= dt;
+            Dirt = washLeft <= 0f ? 0f : dirt * (1f - k);
         }
 
         // MARK: Harbor Patrol lightbar
@@ -195,7 +261,39 @@ namespace NeonGateway
             flash.intensity = 0;
             flash.shadows = LightShadows.None;
             flash.enabled = false;
+            // Cheap light on the road round the car: a big soft additive-looking blot under it, red or blue.
+            var pool = new GameObject("RoadGlow");
+            pool.transform.SetParent(Root.transform, false);
+            pool.transform.localPosition = new Vector3(0f, 0.04f, b.center.z);
+            pool.AddComponent<MeshFilter>().sharedMesh = GroundQuad;
+            poolRenderer = pool.AddComponent<MeshRenderer>();
+            poolRenderer.sharedMaterial = PoolRed;
+            poolRenderer.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
+            poolRenderer.receiveShadows = false;
+            pool.SetActive(false);
         }
+
+        MeshRenderer poolRenderer;
+        static Mesh groundQuad;
+        static Mesh GroundQuad
+        {
+            get
+            {
+                if (groundQuad != null) return groundQuad;
+                const float h = 6f;
+                groundQuad = new Mesh { name = "roadglow" };
+                groundQuad.vertices = new[] { new Vector3(-h, 0, -h), new Vector3(-h, 0, h), new Vector3(h, 0, h), new Vector3(h, 0, -h) };
+                groundQuad.uv = new[] { new Vector2(0, 0), new Vector2(0, 1), new Vector2(1, 1), new Vector2(1, 0) };
+                groundQuad.colors32 = new[] { new Color32(255, 255, 255, 255), new Color32(255, 255, 255, 255), new Color32(255, 255, 255, 255), new Color32(255, 255, 255, 255) };
+                groundQuad.triangles = new[] { 0, 1, 2, 0, 2, 3 };
+                groundQuad.RecalculateBounds();
+                return groundQuad;
+            }
+        }
+        static Material PoolRed => Mats.Fx("v.police.pool.red", new Color(1f, 0.12f, 0.1f, 0.5f), Textures.SoftDot(), -5);
+        static Material PoolBlue => Mats.Fx("v.police.pool.blue", new Color(0.15f, 0.3f, 1f, 0.55f), Textures.SoftDot(), -5);
+        /// <summary>The road glow is showing (night chase).</summary>
+        public bool PoliceGlowOn => poolRenderer != null && poolRenderer.gameObject.activeSelf;
 
         static Material RedOn => Mats.Glow("v.police.red.on", new Color(1f, 0.1f, 0.1f), new Color(9f, 0.4f, 0.3f), 0.9f);
         static Material RedOff => Mats.Glow("v.police.red.off", new Color(0.45f, 0.04f, 0.05f), new Color(0.1f, 0f, 0f), 0.9f);
@@ -209,6 +307,7 @@ namespace NeonGateway
             if (!on)
             {
                 if (sirenWas) { barRed.sharedMaterial = RedOff; barBlue.sharedMaterial = BlueOff; flash.enabled = false; sirenWas = false; }
+                if (poolRenderer != null && poolRenderer.gameObject.activeSelf) poolRenderer.gameObject.SetActive(false);
                 return;
             }
             sirenWas = true;
@@ -220,6 +319,12 @@ namespace NeonGateway
             barRed.sharedMaterial = red && lit ? RedOn : RedOff;
             barBlue.sharedMaterial = !red && lit ? BlueOn : BlueOff;
             flash.enabled = night;
+            if (poolRenderer != null)
+            {
+                bool show = night && lit;
+                if (poolRenderer.gameObject.activeSelf != show) poolRenderer.gameObject.SetActive(show);
+                if (show) poolRenderer.sharedMaterial = red ? PoolRed : PoolBlue;
+            }
             if (night)
             {
                 flash.color = red ? new Color(1f, 0.15f, 0.12f) : new Color(0.15f, 0.3f, 1f);
@@ -234,20 +339,69 @@ namespace NeonGateway
             if (Root.activeSelf != on) Root.SetActive(on);
         }
 
+        VehicleLibrary.Lamps lamps;
+        int signal, forcedSignal;
+        float signalHold, blinkOffset;
+        static int blinkSeed;
+        bool reversing;
+
         void SetLights(bool on, bool braking)
         {
-            if (ghost != null || on == lights && braking == brake) return;
             lights = on; brake = braking;
+            var want = new VehicleLibrary.Lamps
+            {
+                On = on, Brake = braking, Night = on, Reverse = reversing,
+                IndLeft = BlinkOn && (signal < 0 || signal == 2), IndRight = BlinkOn && (signal > 0 || signal == 2),
+            };
+            if (ghost != null || want.Same(lamps)) return;
+            lamps = want;
             RefreshBody();
+        }
+
+        bool BlinkOn => signal != 0 && (PreviewBlinkOn || ((Time.realtimeSinceStartup + blinkOffset) % 0.7f) < 0.38f);
+        /// <summary>Preview renders: signalling lamps show lit (no frame loop to blink them).</summary>
+        public static bool PreviewBlinkOn;
+
+        /// <summary>Indicators: -1 left, +1 right, 2 hazards, 0 automatic (from the steering, held through the turn).</summary>
+        public void ForceIndicator(int side) { forcedSignal = side; signal = side; }
+        /// <summary>The side signalling now (-1, 0, +1, 2 hazards) and whether each lamp is lit this instant.</summary>
+        public int Signal => signal;
+        public bool IndicatorLeftLit => lamps.IndLeft;
+        public bool IndicatorRightLit => lamps.IndRight;
+        public bool ReverseLit => lamps.Reverse;
+
+        void UpdateSignals(float speed, float dt)
+        {
+            reversing = speed < -0.3f;
+            if (forcedSignal != 0) { signal = forcedSignal; return; }
+            // A real turn (front wheels past ~9 degrees while moving) starts the indicator on that side; it cancels
+            // once the wheel comes back straight and a moment has passed.
+            if (Mathf.Abs(steerVis) > 9f && Mathf.Abs(speed) > 0.3f && !bike || bike && Mathf.Abs(steerVis) > 6f && Mathf.Abs(speed) > 0.3f)
+            {
+                signal = steerVis > 0 ? 1 : -1;
+                signalHold = 0.9f;
+            }
+            else if (signal != 0)
+            {
+                signalHold -= dt;
+                if (signalHold <= 0f && Mathf.Abs(steerVis) < 4f) signal = 0;
+            }
         }
 
         void RefreshBody()
         {
             bool head = (broken & (DamageState.Lamp.HeadLeft | DamageState.Lamp.HeadRight)) != 0;
             bool tail = (broken & (DamageState.Lamp.TailLeft | DamageState.Lamp.TailRight)) != 0;
-            bodyRenderer.sharedMaterials = VehicleLibrary.Materials(model.Slots, paint, lights, brake, head, tail);
-            if (doorRenderer != null) doorRenderer.sharedMaterials = bodyRenderer.sharedMaterials;
-            if (swRenderer != null) swRenderer.sharedMaterials = bodyRenderer.sharedMaterials;
+            VehicleLibrary.Fill(bodyMats, model.Slots, paint, lamps, head, tail, null, model, false);
+            if (farLook)
+            {
+                VehicleLibrary.Fill(farMats, model.FarSlots, paint, lamps, head, tail, null, model, false);
+                bodyRenderer.sharedMaterials = farMats;
+            }
+            else bodyRenderer.sharedMaterials = bodyMats;
+            if (doorRenderer != null) doorRenderer.sharedMaterials = bodyMats;
+            if (swRenderer != null) swRenderer.sharedMaterials = bodyMats;
+            if (needleRenderers != null) foreach (var r in needleRenderers) if (r != null) r.sharedMaterial = NeedleMat(lamps.Night);
         }
 
         public bool LightsOn => lights;
@@ -289,9 +443,11 @@ namespace NeonGateway
             dentHash = hash;
             if (d == null || d.Dents.Count == 0)
             {
+                ForceNear();
                 bodyFilter.sharedMesh = split != null ? split.Body : baseMesh;
                 return;
             }
+            ForceNear();
             if (dented == null)
             {
                 dented = Object.Instantiate(baseMesh);
@@ -341,11 +497,61 @@ namespace NeonGateway
 
         // MARK: Rims and the ghost look
 
+        Material rimMat;
+
         public void SetRims(RimSetup? rims)
         {
-            var rim = rims is RimSetup r ? VehicleLibrary.RimMaterial(r) : null;
-            foreach (var (wr, slots) in wheelRenderers)
-                wr.sharedMaterials = ghost != null ? Fill(slots.Length, ghost) : VehicleLibrary.Materials(slots, paint, rim: rim);
+            rimMat = rims is RimSetup r ? VehicleLibrary.RimMaterial(r) : null;
+            ApplyWheelMats();
+        }
+
+        void ApplyWheelMats()
+        {
+            for (int i = 0; i < wheelRenderers.Count; i++)
+            {
+                var (wr, _) = wheelRenderers[i];
+                int wi = wheelFilters[i].mesh;
+                var slots = farLook ? model.FarWheelSlots[wi] : model.WheelSlots[wi];
+                wr.sharedMaterials = ghost != null ? Fill(slots.Length, ghost) : VehicleLibrary.Materials(slots, paint, rim: rimMat);
+            }
+        }
+
+        // MARK: Distance look (round 5)
+
+        /// <summary>The camera's position this frame (ChaseCamera sets it): cars far from it draw their far versions.</summary>
+        public static Vector3 CameraPosition = new Vector3(1e6f, 0f, 0f);
+        /// <summary>Distance-look thresholds (m): far beyond Far, near again inside Near.</summary>
+        public const float FarAt = 24f, NearAt = 19f;
+        bool farLook;
+        Material[] farMats;
+        public bool FarLook => farLook;
+
+        void ForceNear()
+        {
+            if (!farLook) return;
+            farLook = false;
+            bodyFilter.sharedMesh = baseMesh;
+            for (int i = 0; i < wheelFilters.Count; i++) wheelFilters[i].f.sharedMesh = model.Wheels[wheelFilters[i].mesh];
+            ApplyWheelMats();
+            if (ghost == null) RefreshBody();
+        }
+
+        void UpdateLook()
+        {
+            bool canFar = split == null && dented == null && ghost == null && needles == null && model.FarMesh != null;
+            float d2 = (Root.transform.position - CameraPosition).sqrMagnitude;
+            bool want = canFar && (farLook ? d2 > NearAt * NearAt : d2 > FarAt * FarAt);
+            if (want == farLook) return;
+            farLook = want;
+            if (farLook && farMats == null) farMats = new Material[model.FarSlots.Length];
+            bodyFilter.sharedMesh = farLook ? model.FarMesh : baseMesh;
+            for (int i = 0; i < wheelFilters.Count; i++)
+            {
+                var (f, wi) = wheelFilters[i];
+                f.sharedMesh = farLook ? model.FarWheels[wi] : model.Wheels[wi];
+            }
+            ApplyWheelMats();
+            RefreshBody();
         }
 
         Material ghost;
@@ -353,8 +559,10 @@ namespace NeonGateway
         /// <summary>Draws the whole car see-through in one colour (Street Challenge ghosts).</summary>
         public void SetGhost(Material m)
         {
+            ForceNear();
             ghost = m;
             bodyRenderer.sharedMaterials = Fill(model.Slots.Length, m);
+            if (needleRenderers != null) foreach (var r in needleRenderers) if (r != null) r.enabled = false;
             if (doorRenderer != null) doorRenderer.sharedMaterials = bodyRenderer.sharedMaterials;
             if (swRenderer != null) swRenderer.sharedMaterials = bodyRenderer.sharedMaterials;
             bodyRenderer.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
@@ -395,6 +603,9 @@ namespace NeonGateway
             HasRider = false;
             posed = false;
             throttleIn = brakeIn = 0f;
+            forcedSignal = signal = 0;
+            washLeft = 0f;
+            Dirt = 0f;
         }
 
         /// <summary>Place the car. speed in m/s (signed, forward +), steer -1..1 (0 for traffic: the
@@ -403,11 +614,13 @@ namespace NeonGateway
         {
             if (posed && (position - lastPos).sqrMagnitude > 25f) posed = false;     // teleported: no fake forces
             Root.transform.SetPositionAndRotation(position, Quaternion.Euler(0, yaw, 0));
-            SetLights(lightsOn, braking);
             speedNow = speed;
             if (dt <= 0)
             {
                 if (!posed) { ApplyBody(yaw); SteerWheels(steer, speed, 0f); }
+                UpdateSignals(speed, 0f);
+                SetLights(lightsOn, braking);
+                UpdateNeedles(speed, 0f);
                 return;
             }
             if (!posed)
@@ -446,8 +659,99 @@ namespace NeonGateway
             ApplyBody(yaw);
             SteerWheels(steer, speed, dt);
             SpinWheels(speed, dt);
+            UpdateSignals(speed, dt);
+            SetLights(lightsOn, braking);
+            UpdateLook();
+            TickWash(dt);
             if (split != null) UpdateParts(dt);
+            UpdateNeedles(speed, dt);
         }
+
+        // MARK: Instruments and the first-person points
+
+        Transform[] needles;
+        MeshRenderer[] needleRenderers;
+        float rpmShown;
+        static Mesh needleMesh;
+
+        static Material NeedleMat(bool night) => night ? Mats.Glow("v.needle.on", new Color(1f, 0.35f, 0.1f), new Color(3f, 0.9f, 0.2f), 0.6f)
+                                                       : Mats.Glow("v.needle.day", new Color(1f, 0.35f, 0.1f), new Color(0.9f, 0.25f, 0.05f), 0.6f);
+
+        /// <summary>A thin double-sided needle along +y from the pivot (unit length).</summary>
+        static Mesh NeedleMesh()
+        {
+            if (needleMesh != null) return needleMesh;
+            needleMesh = new Mesh { name = "needle" };
+            const float w = 0.06f;
+            needleMesh.vertices = new[] { new Vector3(-w, -0.15f, 0), new Vector3(-w * 0.3f, 1f, 0), new Vector3(w * 0.3f, 1f, 0), new Vector3(w, -0.15f, 0) };
+            needleMesh.normals = new[] { Vector3.back, Vector3.back, Vector3.back, Vector3.back };
+            needleMesh.triangles = new[] { 0, 1, 2, 0, 2, 3, 0, 2, 1, 0, 3, 2 };
+            needleMesh.RecalculateBounds();
+            return needleMesh;
+        }
+
+        void EnsureNeedles()
+        {
+            if (needles != null || !hasGauges || bike) return;
+            needles = new Transform[2];
+            needleRenderers = new MeshRenderer[2];
+            for (int i = 0; i < 2; i++)
+            {
+                var go = new GameObject(i == 0 ? "Speedo" : "Tacho");
+                go.transform.SetParent(body, false);
+                go.transform.localPosition = (i == 0 ? speedoRig : tachoRig) + new Vector3(0f, 0f, -0.006f);
+                go.transform.localScale = Vector3.one * gaugeR * 0.85f;
+                go.AddComponent<MeshFilter>().sharedMesh = NeedleMesh();
+                var r = go.AddComponent<MeshRenderer>();
+                r.sharedMaterial = NeedleMat(lamps.Night);
+                r.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
+                r.receiveShadows = false;
+                needles[i] = go.transform;
+                needleRenderers[i] = r;
+            }
+        }
+
+        /// <summary>Speedometer: 0..260 km/h over 270 degrees. Rev counter: idle at rest, climbing through each of six gears.</summary>
+        void UpdateNeedles(float speed, float dt)
+        {
+            if (needles == null) return;
+            float v = Mathf.Abs(speed);
+            SpeedoAngle = Mathf.Lerp(-135f, 135f, Mathf.Clamp01(v * 3.6f / 260f));
+            float[] tops = Gears;
+            float lo = 0f, rpm = 0.12f;
+            for (int g = 0; g < tops.Length; g++)
+            {
+                if (v <= tops[g] || g == tops.Length - 1) { rpm = Mathf.Lerp(g == 0 ? 0.12f : 0.42f, 0.9f, Mathf.Clamp01((v - lo) / (tops[g] - lo))); break; }
+                lo = tops[g];
+            }
+            rpm = Mathf.Max(rpm, 0.12f + 0.6f * throttleIn * (v < 1f ? 1f : 0.2f));
+            rpmShown = dt > 0f ? Mathf.Lerp(rpmShown, rpm, 1f - Mathf.Exp(-dt * 8f)) : rpm;
+            TachoAngle = Mathf.Lerp(-135f, 135f, rpmShown);
+            // Clockwise as the driver sees it (looking along +z): a negative turn about z.
+            needles[0].localRotation = Quaternion.Euler(0f, 0f, -SpeedoAngle);
+            needles[1].localRotation = Quaternion.Euler(0f, 0f, -TachoAngle);
+        }
+
+        static readonly float[] Gears = { 9f, 17f, 26f, 36f, 48f, 75f };
+        /// <summary>Needle angles in degrees (-135 at rest .. +135 flat out).</summary>
+        public float SpeedoAngle { get; private set; } = -135f;
+        public float TachoAngle { get; private set; } = -135f;
+        public bool HasNeedles => needles != null;
+
+        /// <summary>The driver's eyes (world): the cockpit camera's position. Falls back to above the seat.</summary>
+        public Vector3 CockpitEyeWorld => body.TransformPoint(hasEye ? eyeRig : seatRig + new Vector3(0f, 0.66f, -0.1f));
+        /// <summary>On the bonnet ahead of the windshield, on the centre line (the bonnet camera).</summary>
+        public Vector3 BonnetWorld
+        {
+            get
+            {
+                var e = hasEye ? eyeRig : seatRig + new Vector3(0f, 0.66f, -0.1f);
+                var b = model.Bounds;
+                return body.TransformPoint(new Vector3(0f, e.y - 0.12f, Mathf.Min(e.z + 1.4f, b.max.z + 0.1f)));
+            }
+        }
+        public Quaternion BodyRotation => body.rotation;
+        public bool HasCockpit => hasEye && !bike;
 
         const float StandLean = 9f;
 
@@ -628,6 +932,7 @@ namespace NeonGateway
         void EnsureSplit()
         {
             if (split != null || bike) return;
+            ForceNear();
             if (!splits.TryGetValue(model.Name, out split))
             {
                 split = BuildSplit(model, baseMesh, seatRig, SteeringWheel, wheelRadiusRig, hasWheelRig, wheels);
@@ -661,7 +966,7 @@ namespace NeonGateway
         }
 
         /// <summary>Show the turning steering wheel (the player's car).</summary>
-        public void PrepareInterior() => EnsureSplit();
+        public void PrepareInterior() { EnsureSplit(); EnsureNeedles(); }
 
         void UpdateParts(float dt)
         {
@@ -699,7 +1004,10 @@ namespace NeonGateway
                 doorTris[k] = new List<int>();
                 wheelTris[k] = new List<int>();
                 var slot = m.Slots[k];
-                bool doorSlot = slot == VehicleLibrary.Slot.Paint || slot == VehicleLibrary.Slot.Glass || slot == VehicleLibrary.Slot.Trim || slot == VehicleLibrary.Slot.Chrome;
+                bool doorSlot = slot == VehicleLibrary.Slot.Paint || slot == VehicleLibrary.Slot.Glass || slot == VehicleLibrary.Slot.Trim || slot == VehicleLibrary.Slot.Chrome
+                                || slot == VehicleLibrary.Slot.Livery || slot == VehicleLibrary.Slot.Livery2;
+                // The door card (the body's inner skin, facing in) swings with the door too.
+                bool cardSlot = slot == VehicleLibrary.Slot.Dash;
                 for (int t = 0; t < idx.Length; t += 3)
                 {
                     int i0 = idx[t], i1 = idx[t + 1], i2 = idx[t + 2];
@@ -710,7 +1018,7 @@ namespace NeonGateway
                         wheelTris[k].Add(i0); wheelTris[k].Add(i1); wheelTris[k].Add(i2);
                         continue;
                     }
-                    if (doorSlot)
+                    if (doorSlot || cardSlot)
                     {
                         bool inside = true;
                         for (int q = 0; q < 3 && inside; q++)
@@ -719,7 +1027,7 @@ namespace NeonGateway
                             inside = v.x * side > xMin && v.z < doorFront && v.z > doorRear && v.y > yMin && v.y < yMax;
                         }
                         var n = norms[i0] + norms[i1] + norms[i2];
-                        if (inside && n.x * side > 0.35f * n.magnitude)
+                        if (inside && (doorSlot ? n.x * side > 0.35f * n.magnitude : n.x * side < -0.35f * n.magnitude && Mathf.Min(a.x * side, Mathf.Min(c1.x * side, c2.x * side)) > b.extents.x * 0.7f))
                         {
                             doorTris[k].Add(i0); doorTris[k].Add(i1); doorTris[k].Add(i2);
                             doorTop = Mathf.Max(doorTop, Mathf.Max(a.y, Mathf.Max(c1.y, c2.y)));

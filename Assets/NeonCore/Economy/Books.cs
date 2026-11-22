@@ -10,6 +10,8 @@ namespace NeonCore
     {
         JobPay, Upgrades, Weapons, Ammo, VehicleSale, Mods, Paint, DesignSales,
         BusinessRevenue, BusinessCosts, Investments, Interest, Bonuses, Prizes, Fines,
+        /// <summary>Round 5: cab fares.</summary>
+        Travel,
     }
 
     public static class LedgerCategoryExtensions
@@ -46,6 +48,7 @@ namespace NeonCore
                 case LedgerCategory.Interest: return "Savings interest";
                 case LedgerCategory.Bonuses: return "Bonuses";
                 case LedgerCategory.Prizes: return "Prizes";
+                case LedgerCategory.Travel: return "Cab fares";
                 default: return "Fines and fees";
             }
         }

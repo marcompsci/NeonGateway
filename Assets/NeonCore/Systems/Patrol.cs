@@ -30,6 +30,12 @@ namespace NeonCore
         internal Autopilot Pilot;
         internal Driver Driver = new Driver(null);
         internal double ReplanTime;
+        /// <summary>Round 5: part of a roadblock (parked across a street).</summary>
+        public bool Roadblock;
+        /// <summary>Round 5 tactics: chasing wide on the player's left (-1) or right (+1); 0 = straight at them.</summary>
+        public int FlankSide;
+        /// <summary>Round 5 tactics: the spot this unit is sweeping around the last sighting.</summary>
+        public Vec2? Sweep;
 
         public Patrol(int id, VehicleState car)
         {
@@ -40,7 +46,8 @@ namespace NeonCore
         public Patrol Clone() => new Patrol(Id, Car)
         {
             Mode = Mode, LastSeen = LastSeen, ModeTime = ModeTime, Health = Health, Parked = Parked,
-            Pilot = Pilot?.Clone(), Driver = Driver, ReplanTime = ReplanTime,
+            Pilot = Pilot?.Clone(), Driver = Driver, ReplanTime = ReplanTime, Roadblock = Roadblock, FlankSide = FlankSide,
+            Sweep = Sweep,
         };
     }
 
@@ -77,11 +84,20 @@ namespace NeonCore
             return true;
         }
 
-        public static bool CanSee(VehicleState patrol, Vec2 target, District district)
+        /// <summary>Round 5 tactics: a search lasts longer and sweeps the streets around the last sighting.</summary>
+        public const double TacticalSearchTime = 11.0;
+        public const double SweepRadius = 420.0;
+        /// <summary>Round 5 tactics: how far a flanking unit runs wide of the player.</summary>
+        public const double FlankOffset = 80.0;
+
+        public static bool CanSee(VehicleState patrol, Vec2 target, District district) => CanSee(patrol, target, district, VisionRange);
+
+        /// <summary>`range`: shorter while the player hides (a garage, an alley).</summary>
+        public static bool CanSee(VehicleState patrol, Vec2 target, District district, double range)
         {
             var delta = target - patrol.Position;
             double distance = delta.Length;
-            if (!(distance <= VisionRange)) return false;
+            if (!(distance <= range)) return false;
             if (distance > NearRange)
             {
                 double angle = Math.IEEERemainder(Math.Atan2(delta.Y, delta.X) - patrol.Heading, 2 * Math.PI);
@@ -109,9 +125,10 @@ namespace NeonCore
 
         /// <summary>Advances one patrol by `dt`. Returns whether it saw the player this step.</summary>
         public static bool Step(Patrol patrol, VehicleState player, int heatStars, District district,
-                                ref SplitMix64 rng, double dt, bool playerOnFoot = false)
+                                ref SplitMix64 rng, double dt, bool playerOnFoot = false, bool tactics = false,
+                                double visionRange = VisionRange)
         {
-            bool sees = CanSee(patrol.Car, player.Position, district);
+            bool sees = CanSee(patrol.Car, player.Position, district, visionRange);
             if (sees) patrol.LastSeen = player.Position;
 
             // Mode changes.
@@ -147,11 +164,13 @@ namespace NeonCore
                 patrol.ModeTime = 0;
                 patrol.Pilot = null;
             }
-            if (patrol.Mode == PatrolMode.Search && patrol.ModeTime > SearchTime)
+            if (patrol.Mode == PatrolMode.Search && patrol.ModeTime > (tactics ? TacticalSearchTime : SearchTime))
             {
                 patrol.Mode = PatrolMode.Cruise;
                 patrol.Pilot = null;
+                patrol.Sweep = null;
             }
+            if (patrol.Mode != PatrolMode.Search) patrol.Sweep = null;
 
             // Driving.
             var input = VehicleInput.Idle;
@@ -183,6 +202,13 @@ namespace NeonCore
                             else
                                 patrol.Driver.SpeedCap = player.Speed < 150 ? Math.Max(90, gap * 1.6) : (double?)null;
                             var lead = player.Position + player.Velocity * 0.35;
+                            if (tactics && patrol.FlankSide != 0 && !playerOnFoot && player.Speed > 140 && gap > 110)
+                            {
+                                // Flank: run wide and level with the player instead of tailing them.
+                                double h = player.Heading;
+                                var right = new Vec2(Math.Sin(h), -Math.Cos(h));
+                                lead = player.Position + player.Velocity * 0.6 + right * (FlankOffset * patrol.FlankSide);
+                            }
                             input = patrol.Driver.Steer(lead, patrol.Car, dt);
                         }
                     }
@@ -192,7 +218,17 @@ namespace NeonCore
                     }
                     break;
                 case PatrolMode.Search:
-                    input = Follow(patrol, patrol.LastSeen ?? patrol.Car.Position, district, null, 999, dt);
+                    if (tactics && patrol.LastSeen is Vec2 seenAt && (seenAt - patrol.Car.Position).Length < 250 || patrol.Sweep != null)
+                    {
+                        // At the last sighting: sweep the nearby streets, one spot after another.
+                        if (patrol.Sweep == null || (patrol.Sweep.Value - patrol.Car.Position).Length < 120)
+                        {
+                            patrol.Sweep = SweepPoint(district, patrol.LastSeen ?? patrol.Car.Position, patrol.Car.Position, ref rng);
+                            patrol.Pilot = null;
+                        }
+                        input = Follow(patrol, patrol.Sweep ?? patrol.Car.Position, district, 260, 999, dt);
+                    }
+                    else input = Follow(patrol, patrol.LastSeen ?? patrol.Car.Position, district, null, 999, dt);
                     break;
                 case PatrolMode.Cruise:
                     if (patrol.Pilot == null || patrol.Pilot.IsFinished)
@@ -209,6 +245,24 @@ namespace NeonCore
             patrol.Car = VehicleDynamics.Step(patrol.Car, input, Spec, dt);
             patrol.Car = Collision.Resolve(patrol.Car, Spec.Radius, district.Solids(patrol.Car.Position, Spec.Radius)).State;
             return sees;
+        }
+
+        /// <summary>A road spot within `SweepRadius` of `around`, away from where the unit is.</summary>
+        static Vec2? SweepPoint(District district, Vec2 around, Vec2 from, ref SplitMix64 rng)
+        {
+            var c = district.Coord(around);
+            int span = (int)Math.Ceiling(SweepRadius / district.TileSize);
+            for (int n = 0; n < 24; n++)
+            {
+                int dc = (int)(rng.Next() % (ulong)(2 * span + 1)) - span;
+                int dr = (int)(rng.Next() % (ulong)(2 * span + 1)) - span;
+                var t = new TileCoord(c.Col + dc, c.Row + dr);
+                if (!district.Tile(t).IsRoad()) continue;
+                var p = district.Center(t);
+                if ((p - around).Length > SweepRadius || (p - from).Length < 150) continue;
+                return p;
+            }
+            return null;
         }
 
         static VehicleInput Follow(Patrol patrol, Vec2 target, District district, double? cap, double replanEvery,

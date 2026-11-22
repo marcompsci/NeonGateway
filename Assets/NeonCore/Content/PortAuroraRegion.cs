@@ -102,6 +102,39 @@ namespace NeonCore
             zones.Add(Z(ZoneID.SundialPier, "Sundial Pier", ZoneKind.DropOff, 108, 110, 37, 38));
             zones.Add(Z(ZoneID.GullLookout, "Gull Point lookout", ZoneKind.DropOff, 102, 103, 12, 13));
             zones.Add(Z(ZoneID.Boardwalk, "Sundial boardwalk", ZoneKind.DropOff, 102, 102, 52, 53));
+            // Round 5.
+            zones.Add(Z(ZoneID.GarageBrisa, "Brisa park-and-shop garage", ZoneKind.Hideout, 69, 72, 32, 33));
+            zones.Add(Z(ZoneID.GarageWharf, "Brightwater parking garage", ZoneKind.Hideout, 95, 101, 54, 57));
+            zones.Add(Z(ZoneID.PaintBay, "Low Tide Body & Paint", ZoneKind.DropOff, 77, 80, 40, 40));
+            zones.Add(Z(ZoneID.SkatePlaza, "Sundial skate plaza", ZoneKind.DropOff, 103, 108, 43, 48));
+            zones.Add(Z(ZoneID.TowYard, "Ironside tow yard", ZoneKind.DropOff, 64, 67, 58, 59));
+            zones.Add(Z(ZoneID.LuceroTaqueria, "Lucero Taqueria", ZoneKind.DropOff, 70, 71, 34, 34));
+            zones.Add(Z(ZoneID.EmberNoodles, "Ember Noodle Bar", ZoneKind.DropOff, 54, 55, 16, 16));
+            zones.Add(Z(ZoneID.DoorPaloma, "Paloma Terrace", ZoneKind.DropOff, 77, 78, 8, 8));
+            zones.Add(Z(ZoneID.DoorHeights, "Heights walk-up", ZoneKind.DropOff, 14, 15, 11, 11));
+            zones.Add(Z(ZoneID.DoorCinder, "Cinder Street lofts", ZoneKind.DropOff, 46, 47, 8, 8));
+            zones.Add(Z(ZoneID.DoorGull, "Gull Point cottages", ZoneKind.DropOff, 100, 100, 20, 21));
+            zones.Add(Z(ZoneID.DoorWharf, "Wharf flats", ZoneKind.DropOff, 86, 87, 53, 53));
+            zones.Add(Z(ZoneID.DoorEmber, "Ember courts", ZoneKind.DropOff, 62, 63, 24, 24));
+            zones.Add(Z(ZoneID.DoorBrisa, "Brisa bungalows", ZoneKind.DropOff, 86, 87, 19, 19));
+            zones.Add(Z(ZoneID.DoorBeach, "Sundial beach house", ZoneKind.DropOff, 100, 100, 46, 47));
+            zones.Add(Z(ZoneID.BreakdownRidge, "Ridge Road shoulder", ZoneKind.Pickup, 60, 60, 18, 18));
+            zones.Add(Z(ZoneID.BreakdownAlba, "Calle Alba kerb", ZoneKind.Pickup, 67, 67, 13, 13));
+            zones.Add(Z(ZoneID.BreakdownTide, "Tide Road kerb", ZoneKind.Pickup, 75, 75, 52, 52));
+            zones.Add(Z(ZoneID.BreakdownCrest, "Crest Road shoulder", ZoneKind.Pickup, 30, 30, 1, 1));
+            // Race checkpoints: across both lanes.
+            zones.Add(Z(ZoneID.Cp1, "Crest Road checkpoint", ZoneKind.DropOff, 24, 24, 1, 2));
+            zones.Add(Z(ZoneID.Cp2, "Wick Street checkpoint", ZoneKind.DropOff, 50, 51, 12, 12));
+            zones.Add(Z(ZoneID.Cp3, "Cinder Street checkpoint", ZoneKind.DropOff, 66, 66, 9, 10));
+            zones.Add(Z(ZoneID.Cp4, "Ridge Road finish", ZoneKind.DropOff, 88, 88, 17, 18));
+            zones.Add(Z(ZoneID.Cp5, "Harbor Avenue checkpoint", ZoneKind.DropOff, 56, 56, 36, 37));
+            zones.Add(Z(ZoneID.Cp6, "Brisa Boulevard checkpoint", ZoneKind.DropOff, 80, 80, 35, 38));
+            zones.Add(Z(ZoneID.Cp7, "Tidewater Drive checkpoint", ZoneKind.DropOff, 98, 99, 30, 30));
+            zones.Add(Z(ZoneID.Cp8, "Tide Road finish", ZoneKind.DropOff, 90, 90, 51, 52));
+            zones.Add(Z(ZoneID.Cp9, "Harborline checkpoint west", ZoneKind.DropOff, 60, 60, 47, 48));
+            zones.Add(Z(ZoneID.Cp10, "Harborline checkpoint east", ZoneKind.DropOff, 88, 88, 47, 48));
+            zones.Add(Z(ZoneID.Cp11, "Tidewater Drive south checkpoint", ZoneKind.DropOff, 98, 99, 40, 40));
+            zones.Add(Z(ZoneID.Cp12, "Gull Point finish", ZoneKind.DropOff, 98, 99, 14, 14));
 
             Neighborhood N(string name, int c0, int c1, int r0, int r1) => new Neighborhood(name, grid.RectOf(c0, c1, r0, r1));
             int o = RegionRowOffset;

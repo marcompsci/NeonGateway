@@ -203,8 +203,9 @@ namespace NeonCore
     public sealed class PlayerProgress
     {
         /// <summary>1: the first Unity save format. 2: career and records, trophies, the bank, homes, designs,
-        /// per-car wear, rims and damage, the saved Street Challenge ghost.</summary>
-        public const int CurrentSchema = 2;
+        /// per-car wear, rims and damage, the saved Street Challenge ghost. 3 (Round 5): the city log (neighbourhoods
+        /// and landmarks found, races, skate plaza, deliveries, tows, taxi rides, getaways, chapter 2 unlocks, waypoint).</summary>
+        public const int CurrentSchema = 3;
 
         public int SchemaVersion = CurrentSchema;
         public int Credits;
@@ -249,6 +250,8 @@ namespace NeonCore
         public List<PaintDesign> Designs = new List<PaintDesign>();
         /// <summary>Numbers the player's own designs ("mine.0", ...).</summary>
         public int DesignSerial;
+        /// <summary>Round 5: the city log.</summary>
+        public CityLog Log = new CityLog();
 
         public VehicleID SelectedModel => SelectedVehicle >= 0 && SelectedVehicle < Garage.Count ? Garage[SelectedVehicle].Model : VehicleID.Vesper;
         public OwnedVehicle SelectedCar => SelectedVehicle >= 0 && SelectedVehicle < Garage.Count ? Garage[SelectedVehicle] : Garage[0];
@@ -279,6 +282,7 @@ namespace NeonCore
             c.Bank = Bank.Clone();
             c.Homes = new List<string>(Homes);
             c.Designs = Designs.ConvertAll(d => d.Clone());
+            c.Log = Log.Clone();
             return c;
         }
 

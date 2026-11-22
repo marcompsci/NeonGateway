@@ -205,7 +205,7 @@ namespace NeonGateway.EditorTools
             if (unlit != null) Save(new Material(unlit) { name = "NGUnlit" }, "NGUnlit");
             if (simple != null) Save(new Material(simple) { name = "NGSimple" }, "NGSimple");
             // Round 4: the city atlas shader and the water (Assets/Game/Render), so they're in the build.
-            foreach (var (shaderName, matName) in new[] { ("NeonGetaway/City", "NGCity"), ("NeonGetaway/Water", "NGWater") })
+            foreach (var (shaderName, matName) in new[] { ("NeonGetaway/City", "NGCity"), ("NeonGetaway/Water", "NGWater"), ("NeonGetaway/Paint", "NGPaint"), ("NeonGetaway/SkyDome", "NGSkyDome") })
             {
                 var sh = Shader.Find(shaderName);
                 if (sh == null || !sh.isSupported) { Debug.LogWarning($"[NG Setup] shader {shaderName} missing or unsupported; the city falls back to Lit"); continue; }

@@ -16,6 +16,11 @@ namespace NeonGateway
         /// <summary>Street Challenge: medal and the time to beat.</summary>
         public StreetChallenge.Outcome? Challenge;
         public double RivalTime;
+        /// <summary>Round 5: a street race's result (beat the rival, bonus, series).</summary>
+        public RaceSeries.Result? Race;
+        public int RaceIndex = -1;
+        /// <summary>Round 5: what a chapter-2 job unlocked, a delivery tip, ...</summary>
+        public string Extra;
         public bool Success => Outcome == MissionOutcome.Success;
     }
 
@@ -39,7 +44,7 @@ namespace NeonGateway
         readonly GameSession session;
         readonly List<MissionEvent> events = new List<MissionEvent>(8);
         readonly List<ZoneID> active = new List<ZoneID>(8);
-        int hitsAtStart, week;
+        int hitsAtStart, week, raceIndex = -1;
         double driftAtStart, rivalTime;
         City city;
         GhostRecorder recorder;
@@ -58,7 +63,32 @@ namespace NeonGateway
         /// <summary>The street work on offer right now, from where the player stands.</summary>
         public List<MissionDef> Board(City c) => StreetWork.Board((ulong)Math.Max(1, session.Progress.JobBoardSeed), c.PlayerPosition, c.District);
 
-        public bool CanStart(MissionDef def) => !Active && ProgressionRules.IsUnlocked(def, session.Progress);
+        /// <summary>Round 5 street work from where the player stands: a food delivery, and a tow job once unlocked.</summary>
+        public List<MissionDef> CityBoard(City c)
+        {
+            var list = new List<MissionDef>(2);
+            ulong seed = (ulong)Math.Max(1, session.Progress.JobBoardSeed);
+            if (c.District.Zones.ContainsKey(ZoneID.TowYard))
+            {
+                list.Add(CityWork.Delivery(seed, c.PlayerPosition, c.District));
+                list.Add(CityWork.Tow(seed, c.PlayerPosition, c.District));
+            }
+            return list;
+        }
+
+        /// <summary>Why a job can't be taken now (null = it can).</summary>
+        public string WhyNot(MissionDef def)
+        {
+            var p = session.Progress;
+            if (Active) return "FINISH YOUR JOB FIRST";
+            if (!ProgressionRules.IsUnlocked(def, p)) return $"NEEDS REP LEVEL {def.RequiredRepLevel}";
+            if (ChapterTwo.IsChapterTwo(def.Id) && !ChapterTwo.IsUnlocked(def, p)) return ChapterTwo.LockReason(def, p);
+            if (def.Id == MissionID.StreetRace && !RaceSeries.IsUnlocked(p)) return "FINISH \"HILL COURIER\" FIRST";
+            if (def.Id == MissionID.TowJob && !p.Log.Has("towJobs")) return "FINISH \"LOOKOUT DROP\" FIRST";
+            return null;
+        }
+
+        public bool CanStart(MissionDef def) => WhyNot(def) == null;
 
         /// <summary>Begins a job. `lendCar` puts the player in a car at a story job's start (their selected garage
         /// car); it returns the vehicle index it created, or -1.</summary>
@@ -86,6 +116,12 @@ namespace NeonGateway
             RivalGhost = BestGhost = null;
             recorder = null;
             GhostSaved = false;
+            raceIndex = RaceSeries.IndexOf(def);
+            if (raceIndex >= 0)
+            {
+                RivalGhost = RaceSeries.RivalGhost(raceIndex);
+                rivalTime = RivalGhost.Duration;
+            }
             if (def.Id == MissionID.StreetChallenge)
             {
                 week = StreetChallenge.Week(DateTime.UtcNow);
@@ -182,6 +218,25 @@ namespace NeonGateway
                 else StreetChallenge.RecordAttempt(week, p);
                 recorder = null;
             }
+            // Round 5: races, deliveries, tows and chapter 2.
+            if (result.Outcome == MissionOutcome.Success)
+            {
+                if (raceIndex >= 0)
+                {
+                    report.Race = RaceSeries.Record(raceIndex, Run.Elapsed, p, session.Now);
+                    report.RaceIndex = raceIndex;
+                }
+                else if (Def.Id == MissionID.FoodDelivery)
+                {
+                    p.Log.Deliveries++;
+                    // A quick, clean ride is a good tip.
+                    int tip = Def.TimeLimit is double lim && Run.ClockElapsed < lim * 0.6 && hits == 0 ? 30 : hits <= 1 ? 15 : 0;
+                    if (tip > 0) { p.Earn(tip, LedgerCategory.Bonuses, "Delivery tip", session.Now); report.Extra = $"Tip: +{tip}"; }
+                }
+                else if (Def.Id == MissionID.TowJob) p.Log.Tows++;
+                else if (ChapterTwo.IsChapterTwo(Def.Id)) report.Extra = ChapterTwo.Reward(Def.Id, p, session.Now);
+            }
+            raceIndex = -1;
             if (result.Outcome != MissionOutcome.Quit) p.JobBoardSeed++;
             report.CreditsAfter = p.Credits;
             session.Save();

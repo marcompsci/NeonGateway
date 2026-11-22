@@ -91,7 +91,7 @@ namespace NeonCore
         {
             if (id == MissionID.StreetChallenge) return StreetChallenge.Current(now ?? DateTime.UtcNow);
             foreach (var d in All) if (d.Id == id) return d;
-            return null;
+            return ChapterTwo.With(id);
         }
     }
 }

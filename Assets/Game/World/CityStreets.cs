@@ -15,7 +15,7 @@ namespace NeonGateway
     public sealed partial class CityBuilder
     {
         Material busSign, kerbRed, kerbWhite, kerbYellow, kerbBlue, boards, poleWood, wire, guardrail, concrete, sigHousing,
-                 sigRedA, sigGreenA, sigRedB, sigGreenB, sigAmber, meterMat, cartMat;
+                 sigRedA, sigGreenA, sigRedB, sigGreenB, sigAmber, sigAmberB, meterMat, cartMat;
         Material[] newsBox;
         TextBoards board;
         readonly Color sigRedOn = new Color(6f, 0.25f, 0.15f), sigGreenOn = new Color(0.25f, 5.5f, 2.2f), sigOff = new Color(0.04f, 0.04f, 0.04f);
@@ -35,6 +35,7 @@ namespace NeonGateway
             concrete = Mats.Lit("c.concrete", new Color(0.7f, 0.69f, 0.66f), 0.15f);
             sigHousing = Mats.Lit("c.sighousing", new Color(0.12f, 0.12f, 0.1f), 0.45f);
             sigAmber = Mats.Glow("c.sig.amber", new Color(0.4f, 0.28f, 0.05f), sigOff);
+            sigAmberB = Mats.Glow("c.sig.amberB", new Color(0.4f, 0.28f, 0.05f), sigOff);
             sigRedA = Mats.Glow("c.sig.redA", new Color(0.5f, 0.05f, 0.04f), sigRedOn);
             sigGreenA = Mats.Glow("c.sig.greenA", new Color(0.05f, 0.4f, 0.2f), sigOff);
             sigRedB = Mats.Glow("c.sig.redB", new Color(0.5f, 0.05f, 0.04f), sigOff);
@@ -223,7 +224,8 @@ namespace NeonGateway
                 b.OrientedBox(sigHousing, sigHousing, hp, new Vector3(0.4f, 1.15f, 0.3f), yaw);
                 b.OrientedBox(sigHousing, sigHousing, hp + facing * 0.15f + Vector3.down * 0.1f, new Vector3(0.75f, 1.35f, 0.03f), yaw);
                 b.OrientedBox(red, red, hp + facing * 0.17f + Vector3.up * 0.8f, new Vector3(0.24f, 0.24f, 0.04f), yaw);
-                b.OrientedBox(sigAmber, sigAmber, hp + facing * 0.17f + Vector3.up * 0.48f, new Vector3(0.24f, 0.24f, 0.04f), yaw);
+                var amber = ns ? sigAmber : sigAmberB;
+                b.OrientedBox(amber, amber, hp + facing * 0.17f + Vector3.up * 0.48f, new Vector3(0.24f, 0.24f, 0.04f), yaw);
                 b.OrientedBox(green, green, hp + facing * 0.17f + Vector3.up * 0.16f, new Vector3(0.24f, 0.24f, 0.04f), yaw);
             }
             // A pole-mounted head for the near lanes, and the illuminated street names on the arm.
@@ -239,10 +241,32 @@ namespace NeonGateway
         }
 
         float lastSwap = -100f;
+        // Round 5: the simulation's signal phases drive the lamps (Bootstrap calls ShowSignals every frame).
+        bool signalsLinked;
+        int shownNs = -1, shownEw = -1;
+        readonly Color sigAmberOn = new Color(5.5f, 3.2f, 0.2f);
+
+        /// <summary>Lights the north-south (A) and east-west (B) heads from the simulation: 0 green, 1 yellow, 2 red.</summary>
+        public void ShowSignals(int ns, int ew)
+        {
+            signalsLinked = true;
+            if (sigRedA == null || (ns == shownNs && ew == shownEw)) return;
+            shownNs = ns; shownEw = ew;
+            sigGreenA.SetColor("_EmissionColor", ns == 0 ? sigGreenOn : sigOff);
+            sigAmber.SetColor("_EmissionColor", ns == 1 ? sigAmberOn : sigOff);
+            sigRedA.SetColor("_EmissionColor", ns == 2 ? sigRedOn : sigOff);
+            sigGreenB.SetColor("_EmissionColor", ew == 0 ? sigGreenOn : sigOff);
+            sigAmberB.SetColor("_EmissionColor", ew == 1 ? sigAmberOn : sigOff);
+            sigRedB.SetColor("_EmissionColor", ew == 2 ? sigRedOn : sigOff);
+        }
+
+        /// <summary>What the north-south and east-west heads show now (the smoke test reads it).</summary>
+        public int SignalsShownNs => shownNs;
+        public int SignalsShownEw => shownEw;
 
         void TickSignals(float time)
         {
-            if (sigRedA == null) return;
+            if (sigRedA == null || signalsLinked) return;
             if (time - lastSwap < 20f && time >= lastSwap) return;
             lastSwap = time;
             signalPhase = !signalPhase;

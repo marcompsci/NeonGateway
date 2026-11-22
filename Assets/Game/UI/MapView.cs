@@ -1,6 +1,8 @@
+using System;
 using System.Collections.Generic;
 using NeonCore;
 using UnityEngine;
+using UnityEngine.EventSystems;
 using UnityEngine.UI;
 
 namespace NeonGateway
@@ -13,6 +15,8 @@ namespace NeonGateway
     /// Round 4: the tiles are coloured by what stands on them (hill houses, downtown, the boulevard's lots, parks,
     /// sand, the expressway); the phone's map names the neighbourhoods; driving into a neighbourhood shows its name
     /// across the top of the screen for a few seconds (the minimap does this, as it sees the player every frame).
+    /// Round 5: the GPS route as a dotted line, the waypoint flag, Harbor Patrol's search cones (units sweeping the last
+    /// place they saw you), and on the phone's map a tap sets the waypoint.
     /// </summary>
     public sealed class MapView
     {
@@ -105,7 +109,29 @@ namespace NeonGateway
             }
         }
 
-        static Sprite arrowSprite, diamondSprite;
+        static Sprite arrowSprite, diamondSprite, coneSprite;
+        static Sprite ConeSprite => coneSprite ??= MakeCone();
+
+        /// <summary>A soft 90° wedge, apex at the bottom centre, pointing up.</summary>
+        static Sprite MakeCone()
+        {
+            int n = 64;
+            var t = new Texture2D(n, n, TextureFormat.RGBA32, false) { filterMode = FilterMode.Bilinear, name = "ui.cone", wrapMode = TextureWrapMode.Clamp };
+            var px = new Color32[n * n];
+            for (int y = 0; y < n; y++)
+                for (int x = 0; x < n; x++)
+                {
+                    float u = (x + 0.5f) / n - 0.5f, v = (y + 0.5f) / n;
+                    bool inside = Mathf.Abs(u) <= v * 0.5f + 0.001f && v <= 1f;
+                    float r = Mathf.Sqrt(u * u + v * v);
+                    float a = inside ? Mathf.Clamp01(1f - r) * 0.85f + 0.1f : 0f;
+                    if (r > 1f) a = 0;
+                    px[y * n + x] = new Color32(255, 255, 255, (byte)(a * 255));
+                }
+            t.SetPixels32(px);
+            t.Apply(false, true);
+            return Sprite.Create(t, new UnityEngine.Rect(0, 0, n, n), new Vector2(0.5f, 0f));
+        }
         public static Sprite ArrowSprite => arrowSprite ??= MakeArrow();
         static Sprite DiamondSprite => diamondSprite ??= MakeDiamond();
 
@@ -223,6 +249,36 @@ namespace NeonGateway
                 p.gameObject.SetActive(false);
                 patrols.Add(pi);
             }
+            // Round 5: search cones under everything else, then the GPS dots and the waypoint flag.
+            for (int i = 0; i < 6; i++)
+            {
+                var c = Ui.Rect("SearchCone", content);
+                c.pivot = new Vector2(0.5f, 0f);
+                var ci = c.gameObject.AddComponent<Image>();
+                ci.sprite = ConeSprite; ci.color = new Color(1f, 0.55f, 0.2f, 0.32f); ci.raycastTarget = false;
+                c.gameObject.SetActive(false);
+                cones.Add(ci);
+            }
+            for (int i = 0; i < RouteDots; i++)
+            {
+                var d = Ui.Rect("Route", content);
+                d.sizeDelta = rotating ? new Vector2(9, 9) : new Vector2(7, 7);
+                var di = d.gameObject.AddComponent<Image>();
+                di.sprite = Ui.Circle; di.color = new Color(0.35f, 0.85f, 1f, 0.95f); di.raycastTarget = false;
+                d.gameObject.SetActive(false);
+                dots.Add(di);
+            }
+            flag = Ui.Rect("Waypoint", content);
+            flag.sizeDelta = new Vector2(30, 30);
+            var fi = flag.gameObject.AddComponent<Image>();
+            fi.sprite = DiamondSprite; fi.color = new Color(0.35f, 0.85f, 1f); fi.raycastTarget = false;
+            flag.gameObject.AddComponent<Shadow>().effectColor = new Color(0, 0, 0, 0.7f);
+            flag.gameObject.SetActive(false);
+            if (!rotating)
+            {
+                raw.raycastTarget = true;
+                map.gameObject.AddComponent<MapTap>().View = this;
+            }
             arrow = Ui.Rect("Player", content);
             arrow.sizeDelta = new Vector2(34, 34);
             var ai = arrow.gameObject.AddComponent<Image>();
@@ -300,6 +356,88 @@ namespace NeonGateway
             areaShown += dt;
             float a = areaShown < 0.4f ? areaShown / 0.4f : areaShown < 3.2f ? 1f : Mathf.Clamp01(1f - (areaShown - 3.2f) / 0.8f);
             if (Mathf.Abs(areaGroup.alpha - a) > 0.004f) areaGroup.alpha = a;
+        }
+
+        // Round 5.
+        const int RouteDots = 44;
+        readonly List<Image> cones = new List<Image>();
+        readonly List<Image> dots = new List<Image>();
+        RectTransform flag;
+        GpsRoute route;
+        Vec2? waypoint;
+        /// <summary>Phone map: a tap on the map, in sim points.</summary>
+        public event Action<Vec2> Tapped;
+        public int RouteDotsShown { get; private set; }
+        public int ConesShown { get; private set; }
+
+        /// <summary>The GPS route to draw (null = none) and the waypoint flag.</summary>
+        public void SetRoute(GpsRoute gps, Vec2? flagAt)
+        {
+            route = gps;
+            waypoint = flagAt;
+        }
+
+        /// <summary>A screen tap on the phone's map (MapTap calls this).</summary>
+        internal void Tap(PointerEventData e)
+        {
+            if (!RectTransformUtility.ScreenPointToLocalPointInRectangle(map, e.position, e.pressEventCamera, out var local)) return;
+            float w = (float)(district.Cols * district.TileSize), h = (float)(district.Rows * district.TileSize);
+            var r = map.rect;
+            // Local is relative to the map's pivot (its centre).
+            float sx = (local.x - r.center.x) / scale + w / 2, sy = (local.y - r.center.y) / scale + h / 2;
+            if (sx < 0 || sy < 0 || sx > w || sy > h) return;
+            Tapped?.Invoke(new Vec2(sx, sy));
+        }
+
+        /// <summary>Simulates a tap at a sim point (the smoke test).</summary>
+        public void ScriptTap(Vec2 p) => Tapped?.Invoke(p);
+
+        void UpdateRound5(City city, Vec2 me, float cos, float sin, float cameraYaw)
+        {
+            float r = size * 0.5f;
+            // GPS dots, every other route point from where the player is.
+            RouteDotsShown = 0;
+            int n = 0;
+            if (route != null && route.Active)
+            {
+                var pts = route.Points;
+                for (int i = route.Progress + 1; i < pts.Count && n < dots.Count; i += rotating ? 1 : 2)
+                {
+                    var at = Local(pts[i], me, cos, sin);
+                    if (rotating && at.sqrMagnitude > (r - 6) * (r - 6)) break;
+                    var go = dots[n].gameObject;
+                    if (!go.activeSelf) go.SetActive(true);
+                    dots[n].rectTransform.anchoredPosition = at;
+                    n++;
+                }
+            }
+            RouteDotsShown = n;
+            for (int i = n; i < dots.Count; i++) if (dots[i].gameObject.activeSelf) dots[i].gameObject.SetActive(false);
+            bool showFlag = waypoint != null;
+            if (flag.gameObject.activeSelf != showFlag) flag.gameObject.SetActive(showFlag);
+            if (showFlag) flag.anchoredPosition = Clamp(Local(waypoint.Value, me, cos, sin), 16);
+
+            // Search cones: units sweeping the last sighting.
+            ConesShown = 0;
+            var list = city.Pursuit.Patrols;
+            int k = 0;
+            float len = (float)PatrolBrain.VisionRange * scale;
+            for (int i = 0; i < list.Count && k < cones.Count; i++)
+            {
+                var p = list[i];
+                if (p.Mode != PatrolMode.Search || p.Parked) continue;
+                var at = Local(p.Car.Position, me, cos, sin);
+                if (rotating && at.sqrMagnitude > r * r) continue;
+                var c = cones[k++];
+                if (!c.gameObject.activeSelf) c.gameObject.SetActive(true);
+                var rt = c.rectTransform;
+                rt.anchoredPosition = at;
+                rt.sizeDelta = new Vector2(len * 2f, len);
+                float yaw = Units.Yaw(p.Car.Heading);
+                rt.localEulerAngles = new Vector3(0, 0, rotating ? cameraYaw - yaw : -yaw);
+            }
+            ConesShown = k;
+            for (int i = k; i < cones.Count; i++) if (cones[i].gameObject.activeSelf) cones[i].gameObject.SetActive(false);
         }
 
         readonly List<Image> homes = new List<Image>();
@@ -385,6 +523,7 @@ namespace NeonGateway
                 jobs[i].localScale = Vector3.one * pulse;
                 jobImages[i].color = Ui.MarkerTarget;
             }
+            UpdateRound5(city, me, cos, sin, cameraYaw);
             var list = city.Pursuit.Patrols;
             bool red = (blink % 0.5f) < 0.25f;
             float r = size * 0.5f;
@@ -405,5 +544,12 @@ namespace NeonGateway
                 patrols[i].color = chasing ? (red ? Ui.MarkerDanger : Ui.MarkerDangerAlt) : new Color(0.75f, 0.78f, 0.9f);
             }
         }
+    }
+
+    /// <summary>Round 5: forwards taps on the phone's map to its MapView (sets the GPS waypoint).</summary>
+    public sealed class MapTap : MonoBehaviour, IPointerClickHandler
+    {
+        public MapView View;
+        public void OnPointerClick(PointerEventData e) => View?.Tap(e);
     }
 }

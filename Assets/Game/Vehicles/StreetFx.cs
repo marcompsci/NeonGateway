@@ -115,9 +115,20 @@ namespace NeonGateway
         static readonly Color32 TailOn = new Color32(255, 40, 30, 150), TailBrake = new Color32(255, 30, 20, 235), Head = new Color32(255, 245, 225, 170);
 
         /// <summary>Tail lights (and brake lights by day), headlight flares at night, for one visible car.</summary>
+        static readonly Color32 Amber = new Color32(255, 150, 20, 230);
+
         public void Glow(VehicleView v, bool night, bool braking, float distance)
         {
-            if (distance > 70f || v.IsBike && !night) return;
+            if (distance > 70f) return;
+            // Round 5: blinking indicators get a flare at each corner on that side (day and night).
+            if (v.IndicatorLeftLit || v.IndicatorRightLit)
+            {
+                var side = v.Root.transform.right;
+                float s0 = night ? 0.45f : 0.32f;
+                if (v.IndicatorLeftLit) { glows.Add(v.HeadLeftWorld - side * 0.12f, s0, Amber); glows.Add(v.TailLeftWorld - side * 0.1f, s0, Amber); }
+                if (v.IndicatorRightLit) { glows.Add(v.HeadRightWorld + side * 0.12f, s0, Amber); glows.Add(v.TailRightWorld + side * 0.1f, s0, Amber); }
+            }
+            if (v.IsBike && !night) return;
             if (!night && !braking) return;
             var broken = v.BrokenLamps;
             float s = braking ? 0.75f : 0.5f;
@@ -146,6 +157,8 @@ namespace NeonGateway
         /// <summary>Per frame for the car the player is driving (null when on foot).</summary>
         public void PlayerCar(VehicleView view, CityVehicle car, bool braking, float throttle, bool night, DamageState damage, float dt, bool reducedMotion)
         {
+            ChaseCamera.PlayerVehicle = view;
+            if (view != null && car != null) DirtAndWash(view, car, dt);
             if (view == null || car == null || dt <= 0)
             {
                 for (int i = 0; i < marking.Length; i++) marking[i] = false;
@@ -229,6 +242,35 @@ namespace NeonGateway
             SetBeams(night && view.LightsOn ? view : null, damage != null);
         }
 
+        // MARK: Dust and the car wash (round 5)
+
+        VehicleView dirtOwner;
+        float washWait;
+        static readonly int WetId = Shader.PropertyToID("_NGWet");
+        /// <summary>Washes finished at a car wash this session (for the smoke test and the gameplay side).</summary>
+        public int Washes { get; private set; }
+        /// <summary>Raised when the player's car comes out clean (gameplay can reset the sim's dirt: City.SetPlayerDirt(0)).</summary>
+        public event System.Action<VehicleView> Washed;
+
+        /// <summary>The player's car gathers dust as it drives (seeded from the garage's dirt when it changes); waiting
+        /// a moment, slowly, at a car wash's bays washes it.</summary>
+        void DirtAndWash(VehicleView view, CityVehicle car, float dt)
+        {
+            if (dirtOwner != view) { dirtOwner = view; view.Dirt = Mathf.Max(view.Dirt, (float)car.Dirt); washWait = 0f; }
+            if (dt <= 0f) return;
+            float speed = Mathf.Abs((float)car.State.Speed * Units.Metre);
+            view.AddDust(speed * dt, Shader.GetGlobalFloat(WetId));
+            bool atWash = speed < 3f && CityBuilder.AtCarWash(view.Root.transform.position);
+            washWait = atWash ? washWait + dt : 0f;
+            if (washWait > 1.2f && !view.Washing && view.Dirt > 0.02f)
+            {
+                view.Wash();
+                Washes++;
+                Washed?.Invoke(view);
+            }
+            if (ChaseCamera.View != ChaseCamera.DriveView.Chase) view.PrepareInterior();
+        }
+
         void SetBeams(VehicleView view, bool damaged)
         {
             bool on = view != null;
@@ -264,6 +306,7 @@ namespace NeonGateway
 
         public void Tick(float dt, Camera cam)
         {
+            RenderStats.Sample();
             smoke.Tick(dt, cam);
             sparks.Tick(dt, cam);
             skids.Flush();

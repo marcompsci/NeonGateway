@@ -11,11 +11,13 @@ namespace NeonGateway
     /// district, north up), Jobs (street work, the story jobs, the weekly Street Challenge), Garage (pick your
     /// car, the body shop), Business (your books, savings and the businesses you can own), Radio, Dealer (buy and
     /// test-drive cars), Homes (places in other neighbourhoods), Mechanic (upgrades, repairs, rims, Dex), Trophies
-    /// (trophies and records), Gallery (photo mode shots, kept in the app) and Settings.
+    /// (trophies and records), Gallery (photo mode shots, kept in the app) and Settings. Round 5: Taxi (a cab to any
+    /// neighbourhood you've found), Aurora (the Port Aurora completion list), a tap on the Map sets the GPS waypoint, and
+    /// the Jobs app adds deliveries, tow work, Juno's chapter and the street race series.
     /// </summary>
     public sealed class PhoneUI
     {
-        public enum App { Home, Map, Jobs, Garage, Business, Radio, Dealer, Homes, Mechanic, Trophies, Gallery }
+        public enum App { Home, Map, Jobs, Garage, Business, Radio, Dealer, Homes, Mechanic, Trophies, Gallery, Taxi, Aurora }
 
         public readonly Fader Fader;
         public event Action Closed;
@@ -51,6 +53,8 @@ namespace NeonGateway
             (App.Trophies, "TROPHIES", Icons.Kind.Trophies, new Color(1f, 0.84f, 0.3f)),
             (App.Radio, "RADIO", Icons.Kind.Radio, new Color(1f, 0.3f, 0.72f)),
             (App.Gallery, "GALLERY", Icons.Kind.Gallery, new Color(0.62f, 0.5f, 1f)),
+            (App.Taxi, "TAXI", Icons.Kind.Taxi, new Color(1f, 0.78f, 0.15f)),
+            (App.Aurora, "AURORA", Icons.Kind.Compass, new Color(0.4f, 0.9f, 1f)),
             (App.Home, "SETTINGS", Icons.Kind.Settings, new Color(0.8f, 0.8f, 0.9f)),
         };
 
@@ -85,11 +89,12 @@ namespace NeonGateway
             Ui.Stretch(home, 40, 40, 104, 40);
             var grid = home.gameObject.AddComponent<GridLayoutGroup>();
             // Fits the phone screen on every landscape iPhone (1316 canvas units wide at 16:9 down to the notch models).
-            grid.cellSize = new Vector2(236, 148);
-            grid.spacing = new Vector2(24, 22);
+            // Round 5: thirteen apps, five to a row.
+            grid.cellSize = new Vector2(188, 148);
+            grid.spacing = new Vector2(18, 22);
             grid.childAlignment = TextAnchor.MiddleCenter;
             grid.constraint = GridLayoutGroup.Constraint.FixedColumnCount;
-            grid.constraintCount = 4;
+            grid.constraintCount = 5;
             foreach (var a in Apps)
             {
                 var appCopy = a;
@@ -167,6 +172,8 @@ namespace NeonGateway
                 case App.Mechanic: BuildMechanic(); break;
                 case App.Trophies: BuildTrophies(); break;
                 case App.Gallery: BuildGallery(); break;
+                case App.Taxi: BuildTaxi(); break;
+                case App.Aurora: BuildAurora(); break;
             }
             Opened?.Invoke();
         }
@@ -181,7 +188,10 @@ namespace NeonGateway
             refreshClock -= dt;
             if (refreshClock <= 0) { refreshClock = 1f; clock.text = game.ClockText; }
             if (Current == App.Map && bigMap != null)
+            {
+                bigMap.SetRoute(game.Gps, game.Session.Progress.Log.Waypoint);
                 bigMap.Update(game.City, 0, game.PlayerYaw, game.Missions.Active ? game.Missions.ActiveZones() : null, dt);
+            }
             if (Current == App.Radio && radioBar != null)
             {
                 radioBar.fillAmount = (float)game.Audio.TrackProgress;
@@ -222,17 +232,25 @@ namespace NeonGateway
             {
                 bigMap = new MapView(mapHolder, game.City.District, 520, false);
                 Ui.Place(bigMap.Rt, new Vector2(0, 0.5f), new Vector2(30, 0), new Vector2(520, 520));
+                bigMap.Tapped += at =>
+                {
+                    game.SetWaypoint(at);
+                    Say($"Waypoint set: {game.City.District.NeighborhoodName(at)}. Follow the blue line.");
+                };
                 var legend = Ui.Rect("Legend", mapHolder);
                 Ui.Place(legend, new Vector2(1, 1), new Vector2(-10, -20), new Vector2(480, 520));
-                Ui.Column(legend, 10);
-                Ui.Heading(legend, "Port Aurora Docks", Ui.Teal, 34);
+                Ui.Column(legend, 8);
+                Ui.Heading(legend, "Port Aurora", Ui.Teal, 34);
                 LegendRow(legend, Icons.Kind.Player, Ui.Cream, "You");
                 LegendRow(legend, Icons.Kind.Diamond, Ui.MarkerTarget, "Where the job wants you");
+                LegendRow(legend, Icons.Kind.Diamond, new Color(0.35f, 0.85f, 1f), "Your waypoint (tap the map)");
                 LegendRow(legend, Icons.Kind.House, Ui.MarkerHome, "The Safehouse and your homes");
                 LegendRow(legend, Icons.Kind.Dot, Ui.MarkerDanger, "Harbor Patrol (flashing: chasing you)");
-                Ui.Body(legend, "North is up. The docks and piers are south, Hillside and Overlook Park north, the Alleys west and East Harbor past Neon Row.", 22);
+                LegendRow(legend, Icons.Kind.Dot, new Color(1f, 0.55f, 0.2f), "Search cone: a unit sweeping for you");
+                Ui.Button(legend, "CLEAR WAYPOINT", new Color(0.35f, 0.85f, 1f), () => { game.ClearWaypoint(); Say("Waypoint cleared."); }, 22, 54);
             }
             bigMap.SetHomes(game.HomeSpots);
+            bigMap.SetRoute(game.Gps, game.Session.Progress.Log.Waypoint);
             bigMap.Update(game.City, 0, game.PlayerYaw, game.Missions.Active ? game.Missions.ActiveZones() : null, 0);
         }
 
@@ -290,6 +308,14 @@ namespace NeonGateway
                 bool needsCar = def.Kind == MissionKind.Taxi;
                 JobCard(def, false, null, !busy && (!needsCar || inCar), busy ? "FINISH YOUR JOB FIRST" : "GET IN A CAR FIRST");
             }
+            // Round 5: food deliveries (a scooter is lent) and tow work (once Juno opens it up).
+            foreach (var def in game.Missions.CityBoard(city))
+            {
+                string why = game.Missions.WhyNot(def);
+                string extra = def.Id == MissionID.FoodDelivery ? $"A scooter is waiting for you  ·  deliveries done: {p.Log.Deliveries}"
+                             : $"Hookline lends you a tow truck  ·  tows done: {p.Log.Tows}";
+                JobCard(def, why != null && !busy, extra, why == null, why ?? "");
+            }
             Ui.Heading(pageContent, "Story jobs", Ui.Magenta, 32);
             foreach (var def in Missions.All)
             {
@@ -297,6 +323,30 @@ namespace NeonGateway
                 string best = p.MissionBests.TryGetValue(def.Id.RawValue(), out var b)
                     ? $"Done {b.TimesCompleted}×  ·  best {b.BestScore:N0} pts" + (b.BestTime is double bt ? $" in {bt:0.0} s" : "") : null;
                 JobCard(def, locked, best, !busy, busy ? "FINISH YOUR JOB FIRST" : $"NEEDS REP LEVEL {def.RequiredRepLevel}");
+            }
+            // Round 5: Juno's chapter.
+            Ui.Heading(pageContent, $"{ChapterTwo.Title}  ·  {ChapterTwo.Finished(p)}/{ChapterTwo.All.Count}", Ui.Magenta, 32);
+            Ui.Body(pageContent, $"{ChapterTwo.Contact}, {ChapterTwo.ContactRole}: \"Come by the Satellite when you're ready. I've got work all over the east side.\"", 22, Ui.Teal);
+            foreach (var def in ChapterTwo.All)
+            {
+                string why = game.Missions.WhyNot(def);
+                bool locked = why != null && why != "FINISH YOUR JOB FIRST";
+                string best = p.MissionBests.TryGetValue(def.Id.RawValue(), out var cb)
+                    ? $"Done {cb.TimesCompleted}×  ·  best {cb.BestScore:N0} pts" : ChapterTwo.UnlockFor(def.Id) is (string _, string text) ? "Opens: " + text : null;
+                JobCard(def, locked, best, why == null, why ?? "");
+            }
+            // Round 5: the race series.
+            Ui.Heading(pageContent, $"Street race series  ·  {p.Log.RaceWins.Count}/{RaceSeries.Count} rivals beaten", Ui.Magenta, 32);
+            for (int i = 0; i < RaceSeries.Count; i++)
+            {
+                var def = RaceSeries.Def(i);
+                string why = game.Missions.WhyNot(def);
+                bool locked = why != null && why != "FINISH YOUR JOB FIRST";
+                string id = RaceSeries.Ids[i];
+                string raceLine = $"Rival: {RaceSeries.Rivals[i].Name}, {RaceSeries.RivalTime(i):0.0} s  ·  " +
+                              (p.Log.RaceBest.TryGetValue(id, out double rb) ? $"your best {rb:0.0} s" : "no run yet") +
+                              (p.Log.RaceWins.Contains(id) ? "  ·  BEATEN" : $"  ·  win +{Ui.Credits(RaceSeries.WinBonus[i])}");
+                JobCard(def, locked, raceLine, why == null, why ?? "");
             }
             // The weekly challenge.
             int week = StreetChallenge.Week(DateTime.UtcNow);
@@ -707,6 +757,77 @@ namespace NeonGateway
                 b.Enabled = isDone && !claimed;
             }
         }
+
+        // MARK: Round 5: Taxi and Aurora
+
+        /// <summary>Areas shown on the Taxi page last time (the smoke test reads it).</summary>
+        public int TaxiDestinations { get; private set; }
+
+        void BuildTaxi()
+        {
+            var p = game.Session.Progress;
+            var city = game.City;
+            var d = city.District;
+            var top = Card(Ui.Gold);
+            Ui.Heading(top, "Aurora Cabs", Ui.Gold, 32);
+            Ui.Body(top, "A cab to any neighbourhood you've been to. Not with heat on you, not mid-job, and you'll need to be on foot.", 22);
+            TaxiDestinations = 0;
+            foreach (var area in Discovery.Areas(d))
+            {
+                bool known = p.Log.Areas.Contains(area);
+                var c = Card(known ? Ui.Gold : Ui.Dim);
+                var row = Ui.Row(c, 60, 12);
+                var l = Ui.Label(row.transform, known ? area : $"{area}  <size=19><color=#FFFFFF88>(not found yet)</color></size>", 26, known ? Ui.Cream : Ui.Dim);
+                Ui.Size(l, -1, -1, 1);
+                if (!known) continue;
+                TaxiDestinations++;
+                int fare = TaxiService.Fare(d, city.PlayerPosition, area);
+                var why = TaxiService.Check(p, d, area, city.PlayerPosition, city.Pursuit.Heat.Stars, game.Missions.Active, city.CurrentVehicle != null);
+                var a = area;
+                var b = Ui.Button(row.transform, why == null ? $"GO  {Ui.Credits(fare)}" : why == TaxiService.Refusal.AlreadyThere ? "YOU'RE HERE" : $"{Ui.Credits(fare)}", Ui.Gold, () =>
+                {
+                    var msg = game.CallTaxi(a);
+                    if (msg != null) Say(msg);
+                }, 22, 56);
+                Ui.Size(b.Rt, -1, 210, 0);
+                b.Enabled = why == null;
+                if (why != null && why != TaxiService.Refusal.AlreadyThere && why != TaxiService.Refusal.NoCash) Say(why.Value.Message());
+            }
+        }
+
+        void BuildAurora()
+        {
+            var p = game.Session.Progress;
+            var d = game.City.District;
+            var top = Card(Ui.Teal);
+            int found = Discovery.Found(p, d), total = Discovery.Total(d);
+            Ui.Heading(top, $"Port Aurora  ·  {Mathf.RoundToInt((float)Discovery.Completion(p, d) * 100)}% explored", Ui.Teal, 32);
+            Ui.Body(top, $"{found} of {total} places found. Each neighbourhood pays {Ui.Credits(Discovery.AreaReward)}, each landmark {Ui.Credits(Discovery.LandmarkReward)}, and finding everything pays {Ui.Credits(Discovery.CompletionReward)}." +
+                         (p.Log.CompletionPaid ? "  You've seen it all." : ""), 22);
+            Ui.Heading(pageContent, $"Neighbourhoods  ·  {Discovery.AreasFound(p, d)}/{Discovery.Areas(d).Count}", Ui.Magenta, 30);
+            foreach (var area in Discovery.Areas(d))
+            {
+                bool known = p.Log.Areas.Contains(area);
+                Ui.Fact(pageContent, area, known ? "FOUND" : "—", known ? Ui.Good : Ui.Dim, 24);
+            }
+            Ui.Heading(pageContent, $"Landmarks  ·  {Discovery.LandmarksFound(p)}/{Discovery.Landmarks.Count}", Ui.Magenta, 30);
+            foreach (var l in Discovery.Landmarks)
+            {
+                bool seen = p.Log.Landmarks.Contains(l.Id);
+                var c = Card(seen ? Ui.Gold : Ui.Dim);
+                Ui.Heading(c, seen ? l.Name : "???", seen ? Ui.Gold : Ui.Dim, 26);
+                Ui.Body(c, seen ? l.Blurb : $"Somewhere in {d.NeighborhoodName(l.Position)}.", 20);
+            }
+            Ui.Heading(pageContent, "Around town", Ui.Magenta, 30);
+            Ui.Fact(pageContent, "Skate plaza best", p.Log.SkateBest > 0 ? p.Log.SkateBest.ToString("N0") : "—", Ui.Cream, 22);
+            Ui.Fact(pageContent, "Rivals beaten", $"{p.Log.RaceWins.Count}/{RaceSeries.Count}", Ui.Cream, 22);
+            Ui.Fact(pageContent, "Deliveries · tows · cab rides", $"{p.Log.Deliveries} · {p.Log.Tows} · {p.Log.TaxiRides}", Ui.Cream, 22);
+            Ui.Fact(pageContent, "Getaways (resprays · quiet swaps)", $"{p.Log.Resprays} · {p.Log.CarSwitches}", Ui.Cream, 22);
+            Ui.Fact(pageContent, "Red lights run", p.Log.RedLights.ToString(), Ui.Cream, 22);
+        }
+
+        /// <summary>The phone's map view (the smoke test taps it).</summary>
+        public MapView BigMap => bigMap;
 
         // MARK: Gallery
 

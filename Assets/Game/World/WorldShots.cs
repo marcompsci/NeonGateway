@@ -43,6 +43,71 @@ namespace NeonGateway
             // Night downtown and on the boulevard.
             list.Add(S("world_night", 22.4f, T(37f, 36.4f, 1.8f), T(60f, 35f, 22f), 60f));
             list.Add(S("world_night_boulevard", 21.6f, T(70f, 37.6f, 1.8f), T(100f, 34f, 10f), 58f));
+
+            // Round 5: the Sundial wheel (turning, gondolas level, bulbs chasing) by night and by day; the sky at
+            // sunset; the bay's water; the far shore's lights, the bridge traffic and beacons; a storm with lightning;
+            // the harbour boats.
+            list.Add(Wheel("world_pier_wheel", 21.4f, new Vector3(-62f, -12f, 16f)));
+            list.Add(Wheel("world_pier_day", 16.4f, new Vector3(-48f, -15f, -44f)));
+            list.Add(S("world_clouds_sunset", 19.4f, T(52f, 17f, 46f), T(52f, 17f, 46f) + new Vector3(-400f, 90f, 330f), 62f));
+            list.Add(S("world_clouds_day", 14.5f, T(52f, 17f, 46f), T(52f, 17f, 46f) + new Vector3(200f, 140f, 400f), 64f));
+            list.Add(S("world_bay_water", 11.2f, new Vector3(520f, 4f, -40f), new Vector3(760f, -2f, -420f), 55f));
+            list.Add(S("world_bay_dusk", 19.6f, new Vector3(520f, 6f, -40f), new Vector3(300f, 0f, -500f), 55f));
+            list.Add(new Shots.Shot
+            {
+                Name = "world_night_skyline", Hour = 22.2f,
+                Build = (root, sky) =>
+                {
+                    float W = NeonCore.District.PortAurora.Cols * 10f;
+                    var eye = new Vector3(W - 160f, 22f, -60f);
+                    CityBuilder.Last?.TickNeon(sky.Night, 12.3f);
+                    sky.UpdateLamps(eye);
+                    return (eye, new Vector3(W + 260f, 70f, -1150f), 50f);
+                },
+            });
+            list.Add(new Shots.Shot
+            {
+                Name = "world_storm", Hour = 16f,
+                Build = (root, sky) =>
+                {
+                    var eye = T(67f, 37.4f, 1.8f); var at = T(110f, 35.5f, 14f);
+                    var weather = new WeatherView(root, CityBuilder.Last, sky);
+                    weather.PlaceForShot(eye, at);
+                    sky.HoldLightning = true;
+                    sky.ForceLightning(1.2f);
+                    sky.SetHour(16f);
+                    return (eye, at, 60f);
+                },
+            });
+            list.Add(new Shots.Shot
+            {
+                Name = "world_harbour", Hour = 15.5f,
+                Build = (root, sky) =>
+                {
+                    var c = CityBuilder.Last;
+                    var spot = c != null ? c.HarbourSpot : new Vector3(300f, 0f, 60f);
+                    c?.TickNeon(sky.Night, 4.2f);
+                    var eye = spot + new Vector3(-30f, 9f, -26f);
+                    sky.UpdateLamps(eye);
+                    return (eye, spot + new Vector3(4f, 0f, 6f), 55f);
+                },
+            });
         }
+
+        static Shots.Shot Wheel(string name, float hour, Vector3 offset)
+            => new Shots.Shot
+            {
+                Name = name, Hour = hour,
+                Build = (root, sky) =>
+                {
+                    var c = CityBuilder.Last;
+                    var hub = c != null ? c.WheelHub : new Vector3(1100f, 18f, 350f);
+                    c?.TickNeon(sky.Night, 37f);
+                    var eye = hub + offset;
+                    if (eye.y < 1.7f) eye.y = 1.7f;
+                    sky.UpdateLamps(eye);
+                    return (eye, hub + Vector3.down * 2f, 55f);
+                },
+            };
     }
 }

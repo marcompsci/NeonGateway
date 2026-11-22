@@ -47,11 +47,14 @@ namespace NeonGateway
         {
             Weather = new WeatherView(world, cityBuilder, sky);
             Fx = new StreetFx(world);
+            // A finished car wash cleans the sim's dirt too, not only the paint on screen.
+            Fx.Washed += _ => City.SetPlayerDirt(0);
             Ghosts = new GhostRacer(world);
             JobCam = new JobCamera(menus);
             Photo = new PhotoMode(menus);
             Pad = new GamepadInput();
             Quality = new AdaptiveQuality();
+            InitRound5();
             Photo.FilterChanged += f => sky.SetGrade(f);
             Photo.CaptureTapped += () => CapturePhoto();
             Photo.Closed += () =>
@@ -72,6 +75,7 @@ namespace NeonGateway
             Photo.Close();
             Ghosts.Hide();
             EndTestDrive(false);
+            CloseRound5();
         }
 
         /// <summary>A new game rebuilds the city: forget per-car state and effects.</summary>
@@ -83,6 +87,7 @@ namespace NeonGateway
             Fx.ClearMarks();
             Ghosts.Hide();
             JobCam.Cancel();
+            ResetRound5();
             RefreshHomes();
         }
 
@@ -126,6 +131,7 @@ namespace NeonGateway
                 if (secs <= 10 && secs > 0 && secs != lastWarned && (secs == 10 || secs <= 3)) { lastWarned = secs; Hud.Toast($"Test drive: {secs} s left", Ui.Sunset); }
                 if (testDriveLeft <= 0 || City.CurrentVehicleIndex != testDriveIndex) EndTestDrive(true);
             }
+            StreetTickRound5(dt);
             wearClock += dt;
             if (wearClock >= 5f)
             {
@@ -138,6 +144,7 @@ namespace NeonGateway
         void FeaturesTick(float dt)
         {
             var s = Session.Settings;
+            TickRound5(dt);
             Weather.Tick(dt, Camera.Cam, Session.Progress.PlaytimeSeconds, s.ClearWeatherOnly, reducedMotion);
             City.Weather = Weather.SimWeather;
             cityBuilder.TickNeon(sky.Night, Time.realtimeSinceStartup);
@@ -169,9 +176,11 @@ namespace NeonGateway
         /// <summary>After the street is drawn: ghosts, effects, and whoever has the camera (photo mode, a job move, a shake).</summary>
         void FeaturesLateTick(float dt, float realDt)
         {
-            if (Missions.Active && Missions.Def.Id == MissionID.StreetChallenge)
+            // The weekly challenge's Nova, or a race rival (Round 5), as a ghost car.
+            if (Missions.Active && (Missions.Def.Id == MissionID.StreetChallenge || Missions.Def.Id == MissionID.StreetRace))
                 Ghosts.Update(Missions.RivalGhost, Missions.BestGhost, Missions.ElapsedNow, dt);
             else Ghosts.Hide();
+            LateRound5(dt);
             Fx.Tick(dt, Camera.Cam);
             var cam = Camera.Cam;
             if (Photo.IsOpen) { Photo.Drive(cam); return; }
@@ -231,6 +240,7 @@ namespace NeonGateway
             if (car != null && City.CurrentVehicleIndex == carIndex) p.Career.Note(car.State.Speed, Fx.DriftTime);
             if (City.Stats.Knocks != lastKnocks) { if (carIndex >= 0 && ownedSlot.ContainsKey(carIndex)) wearKnocks += City.Stats.Knocks - lastKnocks; lastKnocks = City.Stats.Knocks; }
 
+            StepRound5(events);
             for (int i = 0; i < events.Count; i++)
             {
                 var e = events[i];
@@ -357,6 +367,7 @@ namespace NeonGateway
 
         void JobFinished(JobReport r)
         {
+            Round5JobFinished(r);
             if (r.Outcome == MissionOutcome.Quit) { Hud.Toast("Job dropped"); return; }
             if (r.Success && (!SkipTitle || ScriptJobCameras))
             {

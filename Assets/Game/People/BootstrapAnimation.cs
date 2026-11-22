@@ -251,8 +251,30 @@ namespace NeonGateway
         }
 
         /// <summary>Ambient sitters on benches and ledges the world registered (CrowdDirector.RegisterSeat), near the camera only.</summary>
+        float areaCheckT;
+
+        /// <summary>Round 5: dress new passers-by for where the camera is (beachwear near the sand
+        /// of Sundial Beach). Checked twice a second on a ring of points round the camera.</summary>
+        void UpdateLookArea(Vector3 camPos, float dt)
+        {
+            areaCheckT -= dt;
+            if (areaCheckT > 0f) return;
+            areaCheckT = 0.5f;
+            var d = City != null ? City.District : null;
+            if (d == null) { HumanLook.Area = LookArea.Street; return; }
+            int sand = 0;
+            for (int k = 0; k < 9; k++)
+            {
+                float a = k * 0.698f, r = k == 0 ? 0f : 22f;
+                var p = camPos + new Vector3(Mathf.Cos(a) * r, 0f, Mathf.Sin(a) * r);
+                if (d.Tile(Units.ToSim(p)) == TileKind.Sand) sand++;
+            }
+            HumanLook.Area = sand >= 2 ? LookArea.Beach : LookArea.Street;
+        }
+
         void PoseSitters(Vector3 camPos, float dt)
         {
+            UpdateLookArea(camPos, dt);
             PoseDrivers(camPos, dt);
             var seats = crowdLife.Seats;
             // Drop sitters whose seat went out of range.

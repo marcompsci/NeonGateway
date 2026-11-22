@@ -198,7 +198,39 @@ namespace NeonGateway
                 }
             }
             meshData[key] = m;
+            if (m.Weights == null && Has(file, entry + "_src")) RootOnHead(file, entry, m);
             return m;
+        }
+
+        /// <summary>
+        /// Face cards (beard and brow strands, round 5): every card vertex grows from one vertex of
+        /// head_f{frame}_hi (entry "_src", index in x). The cards take that root's skin weights and
+        /// its expression and identity shapes (moved, not deformed), so they follow the jaw, the
+        /// brows and every face shape, and Personal() fits them per person like the head.
+        /// </summary>
+        static void RootOnHead(string file, string entry, MeshData m)
+        {
+            int fi = entry.IndexOf("_f", StringComparison.Ordinal);
+            int frame = fi >= 0 && fi + 2 < entry.Length ? entry[fi + 2] - '0' : 0;
+            var head = GetData(file, $"head_f{Mathf.Clamp(frame, 0, 1)}_hi");
+            var src = GetData(file, entry + "_src").V;
+            int nv = m.V.Length;
+            var root = new int[nv];
+            for (int i = 0; i < nv; i++) root[i] = Mathf.Clamp(Mathf.RoundToInt(src[Mathf.Min(i, src.Length - 1)].x), 0, head.V.Length - 1);
+            m.Weights = new BoneWeight[nv];
+            for (int i = 0; i < nv; i++) m.Weights[i] = head.Weights != null ? head.Weights[root[i]] : new BoneWeight { weight0 = 1f };
+            var at = new Dictionary<int, int>();
+            var idx = new List<int>(); var dp = new List<Vector3>();
+            foreach (var hs in head.Shapes)
+            {
+                at.Clear();
+                for (int j = 0; j < hs.Index.Length; j++) at[hs.Index[j]] = j;
+                idx.Clear(); dp.Clear();
+                for (int i = 0; i < nv; i++)
+                    if (at.TryGetValue(root[i], out int j)) { idx.Add(i); dp.Add(hs.DPos[j]); }
+                if (idx.Count == 0 && IsIdentity(hs.Name)) continue;
+                m.Shapes.Add(new ShapeData { Name = hs.Name, Index = idx.ToArray(), DPos = dp.ToArray(), DNrm = new Vector3[idx.Count] });
+            }
         }
 
         static Mesh NewMesh(string name, MeshData d, Vector3 offset)
@@ -316,6 +348,10 @@ namespace NeonGateway
             mesh.uv = d.UV;
             // beards: closeness to the border in uv2 (strands thin out at the edge)
             if (entry.StartsWith("beard_")) mesh.uv2 = BorderFade(d, 0.012f);
+            // Hair-shader meshes read UV2 (border fade / hanging flags): give cards and lashes an
+            // explicit zero channel - a missing channel is not guaranteed to read as zero, and the
+            // strand cards were clipped away entirely in the first round-5 renders.
+            else if (entry.StartsWith("beardc_") || entry.StartsWith("brows_") || entry.StartsWith("lashes_")) mesh.uv2 = new Vector2[nv];
             mesh.subMeshCount = d.Groups.Count;
             for (int g = 0; g < d.Groups.Count; g++) mesh.SetTriangles(d.Groups[g], g, false);
             if (d.Weights != null)

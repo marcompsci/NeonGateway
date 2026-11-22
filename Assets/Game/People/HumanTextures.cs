@@ -98,7 +98,7 @@ namespace NeonGateway
 
         static Color Lerp(Color a, Color b, float t) => new Color(a.r + (b.r - a.r) * t, a.g + (b.g - a.g) * t, a.b + (b.b - a.b) * t, 1f);
         static Color Mul(Color a, Color b) => new Color(a.r * b.r, a.g * b.g, a.b * b.b, 1f);
-        static Color Scale(Color a, float k) => new Color(a.r * k, a.g * k, a.b * k, 1f);
+        public static Color Scale(Color a, float k) => new Color(a.r * k, a.g * k, a.b * k, 1f);
         static float Lum(Color c) => 0.299f * c.r + 0.587f * c.g + 0.114f * c.b;
         static byte B(float v) => (byte)(Mathf.Clamp01(v) * 255f + 0.5f);
         static Color32 To32(Color c, float a = 1f) => new Color32(B(c.r), B(c.g), B(c.b), B(a));
@@ -187,6 +187,15 @@ namespace NeonGateway
             }
         }
 
+        /// <summary>Brow colour: a darker, natural version of the hair colour, greying later than the hair.</summary>
+        public static Color BrowColour(HumanLook l)
+        {
+            float greyBrow = Mathf.Clamp01((l.Age - 50f) / 30f) * 0.6f;
+            Color.RGBToHSV(l.HairColour, out _, out float sat, out float val);
+            var natural = sat > 0.55f && val > 0.35f ? new Color(0.09f, 0.065f, 0.05f) : l.HairColour;
+            return Color.Lerp(Color.Lerp(natural, new Color(0.08f, 0.06f, 0.05f), l.Age > 45 ? 0.2f : 0.45f), new Color(0.7f, 0.69f, 0.67f), greyBrow);
+        }
+
         static int AgeBand(float age) => age < 32f ? 0 : age < 45f ? 1 : age < 60f ? 2 : 3;
 
         public static Material Face(HumanLook l, bool hi)
@@ -195,8 +204,7 @@ namespace NeonGateway
                           : l.Beard == BeardStyle.Stubble ? 0.5f : l.Beard == BeardStyle.Moustache || l.Beard == BeardStyle.Goatee ? 0.22f : 0.55f;
             float scalp = l.Hat != HatKind.None && l.Hair == HairStyle.Bald ? 0f : ScalpPaint(l.Hair);
             var skin = Skin(l);
-            float greyBrow = Mathf.Clamp01((l.Age - 50f) / 30f) * 0.6f;
-            var brow = Color.Lerp(Color.Lerp(l.HairColour, new Color(0.08f, 0.06f, 0.05f), l.Age > 45 ? 0.2f : 0.45f), new Color(0.7f, 0.69f, 0.67f), greyBrow);
+            var brow = BrowColour(l);
             string key = $"face:{l.Frame}:{(hi ? 1 : 0)}:{Hex(skin)}:{Hex(l.HairColour)}:{Hex(brow)}:{stubble:0.00}:{scalp:0.00}:{Hex(l.Lipstick)}:{l.Liner:0.0}:{AgeBand(l.Age)}:{l.Marks % 64}:{l.Freckles:0.0}";
             return Acquire(key, e =>
             {
@@ -291,18 +299,22 @@ namespace NeonGateway
                     // Stubble: a shaved-shadow tint plus follicle dots.
                     if (beard * stubble > 0.001f)
                     {
+                        // Stubble (round 5): short hairs as fine streaks growing down the face
+                        // (staggered columns, each hair a short tapered stroke), over a shaved
+                        // shadow - no follicle dots.
                         float w = beard * stubble;
-                        float dots = Hash(Mathf.FloorToInt(fx * 1.6f), Mathf.FloorToInt(fy * 1.6f), 77) > 0.55f ? 1f : 0.35f;
-                        col = Lerp(col, stubbleTint, Mathf.Clamp01(w * 0.8f));
-                        col = Lerp(col, Scale(beardHair, 0.85f), Mathf.Clamp01(w * dots * 0.9f - 0.15f));
+                        float hairs = Streaks(fx, fy, k * R / 1024f, 1.15f, 3.2f, 77);
+                        col = Lerp(col, stubbleTint, Mathf.Clamp01(w * 0.75f));
+                        col = Lerp(col, Scale(beardHair, 0.8f), Mathf.Clamp01(w * (0.25f + 0.85f * hairs) - 0.1f));
                         oil -= w * 0.15f;
                     }
-                    // Scalp under short hair, feathered with hair dots at the hairline.
+                    // Scalp under short hair: hair-coloured with fine strokes running back from
+                    // the hairline, feathered at its edge (the close-up cards sit on top).
                     if (sc * scalp > 0.001f)
                     {
-                        float hairDots = Hash(Mathf.FloorToInt(fx * 1.4f), Mathf.FloorToInt(fy * 1.4f), 78);
-                        float edge = Mathf.Clamp01(sc * scalp * (0.75f + 0.5f * hairDots));
-                        col = Lerp(col, hair, edge);
+                        float hairs = Streaks(fx, fy, k * R / 1024f, 1.1f, 4.0f, 78);
+                        float edge = Mathf.Clamp01(sc * scalp * (0.55f + 0.7f * hairs));
+                        col = Lerp(col, Scale(hair, 0.75f + 0.4f * hairs), edge);
                         oil = Mathf.Lerp(oil, 0.12f, edge);
                     }
                     // Freckles and moles.
@@ -359,6 +371,8 @@ namespace NeonGateway
                                          * (0.7f + 0.3f * HumanDetail.Noise(fx, fy, 3f, 64));
                         float density = Smooth(0.03f, 0.6f, brows);
                         float wgt = Mathf.Clamp01(density * (0.35f + 0.5f * hairLine)) * (l.Frame == 1 ? 0.68f : 0.8f);
+                        // Close-ups have card brows: the paint is only the soft skin-shadow under them.
+                        if (hi) wgt *= 0.7f;
                         col = Lerp(col, brow * (0.85f + 0.3f * Hash(strand, 5, 63)), wgt);
                         oil = Mathf.Lerp(oil, 0.15f, wgt);
                     }
@@ -390,7 +404,25 @@ namespace NeonGateway
                         col = Lerp(col, Scale(tc, 0.85f + 0.15f * HumanDetail.Noise(fx, fy, 2f, 13)), tongue);
                         oil = Mathf.Lerp(oil, 0.6f, tongue);
                     }
-                    col = Lerp(col, lash, Mathf.Clamp01(lsh * (1f + l.Liner)));
+                    // Lower lash line lighter than the upper; a wet, pinkish tear line along the
+                    // lower lid margin and the caruncle in the inner corner (round 5).
+                    float lowerLid = 0f, caruncle = 0f;
+                    for (int s2 = 0; s2 < 2; s2++)
+                    {
+                        var e2 = f.Eye[s2];
+                        float inward = Mathf.Sign(f.Nose.x - e2.x);
+                        caruncle = Mathf.Max(caruncle, Gauss(fx - (e2.x + inward * 0.0128f * m), fy - (e2.y - 0.0006f * m), 0.0016f * m, 0.0013f * m));
+                        if (fy < e2.y && Mathf.Abs(fx - e2.x) < 0.016f * m) lowerLid = Mathf.Max(lowerLid, 1f - Mathf.Abs(fx - e2.x) / (0.016f * m));
+                    }
+                    float lashK = lsh * (1f + l.Liner) * (lowerLid > 0f ? 0.45f : 1f);
+                    col = Lerp(col, lash, Mathf.Clamp01(lashK));
+                    if (hi)
+                    {
+                        float tear = lsh * lowerLid;
+                        col = Lerp(col, Mul(Lerp(skin, new Color(0.95f, 0.7f, 0.7f), 0.5f), new Color(1.12f, 1f, 1f)), Mathf.Clamp01(tear * 0.55f));
+                        col = Lerp(col, Mul(Lerp(skin, new Color(0.9f, 0.55f, 0.55f), 0.55f), new Color(1.05f, 0.92f, 0.92f)), Mathf.Clamp01(caruncle * 0.8f) * (1f - scl));
+                        oil = Mathf.Lerp(oil, 0.95f, Mathf.Clamp01(tear * 0.8f + caruncle * 0.9f));
+                    }
                     if (!hi)
                     {
                         col = Lerp(col, sclera, scl);
@@ -402,6 +434,31 @@ namespace NeonGateway
                 }
             }
             return HumanDetail.Finish(HumanDetail.NewTex(R, R, false, false), px);
+        }
+
+        /// <summary>
+        /// Fine hair streaks for painted short hair (stubble, scalp): staggered columns of short
+        /// vertical strokes, each hair tapered at both ends with its own length and darkness.
+        /// `pxScale` converts face-map pixels to 1024-texture pixels; w/h are a hair's width and
+        /// length in those pixels. 0..1.
+        /// </summary>
+        static float Streaks(float fx, float fy, float pxScale, float w, float h, int seed)
+        {
+            float x = fx / Mathf.Max(pxScale, 1e-4f) / w, y = fy / Mathf.Max(pxScale, 1e-4f) / h;
+            int cx = Mathf.FloorToInt(x);
+            float off = Hash(cx, 0, seed);
+            float yy = y + off * 3f + (HumanDetail.Noise(fx, fy, 23f, seed + 6) - 0.5f) * 1.5f;
+            int cy = Mathf.FloorToInt(yy);
+            float fxr = x - cx - (0.3f + 0.4f * Hash(cx, cy, seed + 1));
+            float fyr = yy - cy;
+            float len = 0.55f + 0.45f * Hash(cx, cy, seed + 2);
+            float along = Mathf.Clamp01(fyr / len);
+            float taper = fyr < len ? Mathf.Sin(along * Mathf.PI) : 0f;
+            float lean = (Hash(cx, cy, seed + 3) - 0.5f) * 1.1f * fyr;
+            float across = Mathf.Abs(fxr - lean);
+            // not every cell grows a hair (an even grid of lines reads as fabric, not stubble)
+            float present = Hash(cx, cy, seed + 5) < 0.62f ? 1f : 0f;
+            return Smooth(0.42f, 0.12f, across) * taper * present * (0.45f + 0.55f * Hash(cx, cy, seed + 4));
         }
 
         static float Gauss(float dx, float dy, float sx, float sy) => Mathf.Exp(-(dx * dx) / (2f * sx * sx) - (dy * dy) / (2f * sy * sy));
@@ -506,6 +563,9 @@ namespace NeonGateway
         static HumanDetail.Weave WeaveFor(string kind, ClothPattern p, Color main)
         {
             if (p == ClothPattern.Denim) return HumanDetail.Weave.Denim;
+            if (p == ClothPattern.Canvas || p == ClothPattern.HiVis) return HumanDetail.Weave.Canvas;
+            if (p == ClothPattern.Swim) return HumanDetail.Weave.Jersey;
+            if (kind == "puffer") return HumanDetail.Weave.Shirting;           // smooth nylon shell
             if (p == ClothPattern.Knit || kind == "knit") return HumanDetail.Weave.Knit;
             if (kind == "shirt" || p == ClothPattern.Plaid || p == ClothPattern.Stripes && kind != "tee") return HumanDetail.Weave.Shirting;
             if (kind == "jacket") return main.r > main.b * 1.4f && main.grayscale < 0.4f ? HumanDetail.Weave.Leather : HumanDetail.Weave.Canvas;
@@ -521,19 +581,45 @@ namespace NeonGateway
             {
                 var weave = WeaveFor(kind, pattern, main);
                 float smooth = weave == HumanDetail.Weave.Leather ? 0.42f : weave == HumanDetail.Weave.Denim ? 0.28f : weave == HumanDetail.Weave.Shirting ? 0.34f : 0.24f;
-                var tex = PaintCloth(file, kind, main, accent, pattern, print, hi, weave);
-                e.Tex.Add(tex);
+                if (pattern == ClothPattern.Swim) smooth = 0.5f;                  // lycra sheen
+                if (kind == "puffer") smooth = 0.55f;
                 var skel = HumanLibrary.GetSkeleton(build, frame);
+                var tex = PaintCloth(file, kind, main, accent, pattern, print, hi, weave, skel);
+                e.Tex.Add(tex);
                 var nrm = HumanDetail.ClothNormal(file, kind, skel, hi);
                 float tile = HumanDetail.TileMetres(weave);
                 return ClothMat(tex, nrm, 1f, weave, new Vector2(AtlasW / tile, AtlasH / tile), smooth);
             });
         }
 
-        static Texture2D PaintCloth(string file, string kind, Color main, Color accent, ClothPattern pattern, int print, bool hi, HumanDetail.Weave weave)
+        /// <summary>
+        /// Round 5: where a pattern texel sits on the garment, in metres, from its real bind-pose
+        /// position (not the atlas): round and up the torso, round and along each arm and leg.
+        /// Stripes stay level and checks stay square over the chest, back and limbs instead of
+        /// bending with the atlas islands.
+        /// </summary>
+        static Vector2 PatternCoord(Vector3 p, float mx, HumanLibrary.Skeleton skel)
+        {
+            bool torso = mx < 1.1f, arm = !torso && mx < 1.82f;
+            if (torso) return new Vector2(Mathf.Atan2(p.x, p.z + 0.01f) * 0.16f + 2f, 1.8f - p.y);
+            float side = p.x < 0f ? -1f : 1f;
+            string s = side < 0f ? "L" : "R";
+            Vector3 j0 = skel.Bind[skel[arm ? "upperArm" + s : "thigh" + s]], j1 = skel.Bind[skel[arm ? "hand" + s : "foot" + s]];
+            var ax = (j1 - j0).normalized;
+            var d = p - j0;
+            float along = Vector3.Dot(d, ax);
+            var rad = d - ax * along;
+            var ref1 = Vector3.Cross(ax, Vector3.forward).normalized;
+            var ref2 = Vector3.Cross(ax, ref1);
+            float ang = Mathf.Atan2(Vector3.Dot(rad, ref2), Vector3.Dot(rad, ref1) * side);
+            return new Vector2(ang * (arm ? 0.045f : 0.065f) + (arm ? 4f : 6f), along + (arm ? 0.3f : 0.9f));
+        }
+
+        static Texture2D PaintCloth(string file, string kind, Color main, Color accent, ClothPattern pattern, int print, bool hi, HumanDetail.Weave weave, HumanLibrary.Skeleton skel)
         {
             var shade = HumanLibrary.Image(file, "cloth_" + kind + "_shade", out int SW, out int SH);
             int w = hi ? 512 : 256, h = hi ? 256 : 128;
+            var raster = HumanDetail.RasterOf(file, "cloth_" + kind + "_hi", w, h);
             var stitch = HumanDetail.ClothStitch(file, kind, w, h);
             var px = new Color32[w * h];
             float mpp = AtlasW / w;                         // metres per pixel
@@ -545,7 +631,11 @@ namespace NeonGateway
                 for (int x = 0; x < w; x++)
                 {
                     float mx = (x + 0.5f) * mpp;
-                    var c = Pattern(pattern, main, accent, mx, my, x, y);
+                    int ri = y * w + x;
+                    bool inside = raster.In[ri];
+                    var pc = inside ? PatternCoord(raster.P[ri], mx, skel) : new Vector2(mx, my);
+                    var c = Pattern(pattern, main, accent, pc.x, pc.y, x, y);
+                    if (inside) c = Garment3D(kind, pattern, c, main, accent, raster.P[ri], mx);
                     c = Details(kind, c, main, accent, dark, print, mx, my);
                     float sx = (x + 0.5f) / w * SW - 0.5f, sy = (y + 0.5f) / h * SH - 0.5f;
                     int x0 = Mathf.Clamp((int)sx, 0, SW - 1), y0 = Mathf.Clamp((int)sy, 0, SH - 1);
@@ -595,6 +685,12 @@ namespace NeonGateway
                 }
                 case ClothPattern.Knit:
                     return Scale(a, 0.94f + 0.06f * n);
+                case ClothPattern.Canvas:
+                    return Scale(a, 0.93f + 0.05f * n + 0.05f * Hash(x / 5, y / 5, 12));
+                case ClothPattern.Swim:
+                    return Scale(a, 0.98f + 0.02f * n);
+                case ClothPattern.HiVis:
+                    return Scale(a, 0.97f + 0.03f * n);
                 case ClothPattern.Dots:
                 {
                     float fx = Frac(mx / 0.05f) - 0.5f, fy = Frac(my / 0.05f + (Mathf.Floor(mx / 0.05f) % 2) * 0.5f) - 0.5f;
@@ -603,6 +699,35 @@ namespace NeonGateway
                 default:
                     return Scale(a, 0.97f + 0.03f * n);
             }
+        }
+
+        /// <summary>Round 5 details placed by the garment's real (bind-pose) position: swim
+        /// colour-blocking, hi-vis reflective bands, puffer baffles, work-trouser knee panels.</summary>
+        static Color Garment3D(string kind, ClothPattern pattern, Color c, Color main, Color accent, Vector3 p, float mx)
+        {
+            bool torso = mx < 1.1f;
+            if (pattern == ClothPattern.Swim && torso)
+            {
+                // side panels and a chest band in the accent colour (a rash guard)
+                if (Mathf.Abs(p.x) > 0.115f) c = Lerp(c, accent, 0.85f);
+                if (p.y > 1.30f && p.y < 1.34f) c = Lerp(c, accent, 0.85f);
+            }
+            if (pattern == ClothPattern.HiVis)
+            {
+                // two retro-reflective silver bands round the body and over the shoulders
+                bool band = (torso && ((p.y > 1.12f && p.y < 1.165f) || (p.y > 1.24f && p.y < 1.285f)))
+                            || (torso && p.y > 1.30f && Mathf.Abs(Mathf.Abs(p.x) - 0.085f) < 0.022f);
+                if (band) c = new Color(0.72f, 0.73f, 0.75f);
+            }
+            if (kind == "puffer")
+            {
+                // stitched baffles every 7 cm (the normal map puffs them up)
+                float f = Frac((torso ? p.y : p.y + p.x * 0.3f) / 0.07f);
+                c = Scale(c, 0.8f + 0.2f * Mathf.Sin(f * Mathf.PI));
+            }
+            if (pattern == ClothPattern.Canvas && kind == "trousers" && !torso && p.z > 0.02f && p.y > 0.42f && p.y < 0.6f)
+                c = Scale(c, Mathf.Abs(p.y - 0.42f) < 0.004f || Mathf.Abs(p.y - 0.6f) < 0.004f ? 0.7f : 0.86f);
+            return c;
         }
 
         const float FrontX = 0.55f;
@@ -696,19 +821,26 @@ namespace NeonGateway
         /// flows away from the crown (scalp hair, head-joint space), else down the surface
         /// (beards). Root/tip tones come from the colour; greyer hair is less glossy.
         /// </summary>
-        public static Material Hair(Color colour, int kind, bool cards = false, bool radial = true)
+        /// <summary>Diagnostics: draw strand cards with the stock lit shader (alpha clip).</summary>
+        public static bool DebugCardsLit;
+
+        public static Material Hair(Color colour, int kind, bool cards = false, bool radial = true) => Hair(colour, kind, cards, radial, false);
+
+        /// <summary>`under`: a shell drawn under close-up cards - a duller, self-shadowed under-layer
+        /// (its own highlight would show through the strands as a shiny band).</summary>
+        public static Material Hair(Color colour, int kind, bool cards, bool radial, bool under)
         {
-            string key = $"hair:{Hex(colour)}:{kind}:{(cards ? 1 : 0)}:{(radial ? 1 : 0)}";
+            string key = $"hair:{Hex(colour)}:{kind}:{(cards ? 1 : 0)}:{(radial ? 1 : 0)}{(DebugCardsLit && cards ? ":lit" : "")}{(under ? ":u" : "")}";
             return Acquire(key, e =>
             {
                 var tex = HumanDetail.Strands(kind, cards);
-                if (baseHair == null)
+                if (baseHair == null || (cards && DebugCardsLit))
                 {
                     var lm = new Material(baseLit);
                     lm.SetColor("_BaseColor", colour);
                     lm.SetTexture("_BaseMap", tex);
                     lm.SetFloat("_Smoothness", 0.35f);
-                    if (cards) { lm.SetFloat("_AlphaClip", 1f); lm.SetFloat("_Cutoff", 0.4f); lm.EnableKeyword("_ALPHATEST_ON"); }
+                    if (cards) { lm.SetFloat("_AlphaClip", 1f); lm.SetFloat("_Cutoff", 0.4f); lm.EnableKeyword("_ALPHATEST_ON"); lm.SetFloat("_Cull", 0f); lm.SetInt("_Cull", 0); }
                     return lm;
                 }
                 var m = new Material(baseHair);
@@ -718,14 +850,17 @@ namespace NeonGateway
                 m.SetColor("_BaseColor", colour);
                 m.SetColor("_RootColor", Scale(colour, kind == 1 ? 0.7f : 0.62f));
                 m.SetColor("_TipColor", Lerp(Scale(colour, 1.18f), new Color(colour.r * 1.3f + 0.03f, colour.g * 1.25f + 0.02f, colour.b * 1.15f + 0.01f), 0.4f));
-                m.SetFloat("_Cutoff", cards ? 0.4f : kind == 3 ? 0.42f : 0.05f);
+                m.SetFloat("_Cutoff", cards ? (kind >= 3 ? 0.3f : 0.32f) : kind == 3 ? 0.42f : 0.05f);
                 m.SetVector("_Crown", new Vector4(HumanMeshes.Crown.x, HumanMeshes.Crown.y, HumanMeshes.Crown.z, radial ? 1f : 0f));
-                // Dark hair shows a whiter primary highlight; coily hair a broader, softer one.
-                m.SetFloat("_Spec1", (kind == 1 ? 0.12f : 0.22f) * Mathf.Lerp(1.2f, 0.7f, L) * (1f - 0.4f * grey));
-                m.SetFloat("_Spec2", kind == 1 ? 0.2f : 0.4f);
-                m.SetFloat("_Exp1", kind == 1 ? 40f : 110f);
-                m.SetFloat("_Exp2", kind == 1 ? 12f : 26f);
-                m.SetFloat("_Occlusion", cards ? 0.45f : 0.2f);
+                // Dark hair shows a whiter primary highlight; coily hair a broader, softer one;
+                // facial hair (beard, brows) is coarse and matte.
+                bool facial = kind >= 3;
+                m.SetFloat("_Spec1", (kind == 1 ? 0.12f : facial ? 0.08f : 0.22f) * Mathf.Lerp(1.2f, 0.7f, L) * (1f - 0.4f * grey));
+                m.SetFloat("_Spec2", kind == 1 ? 0.2f : kind == 4 ? 0.02f : facial ? 0.12f : 0.4f);
+                m.SetFloat("_Exp1", kind == 1 ? 40f : facial ? 50f : 110f);
+                m.SetFloat("_Exp2", kind == 1 ? 12f : facial ? 14f : 26f);
+                m.SetFloat("_Occlusion", cards ? (facial ? 0.3f : 0.5f) : 0.2f);
+                if (under) { m.SetFloat("_Spec1", m.GetFloat("_Spec1") * 0.35f); m.SetFloat("_Spec2", m.GetFloat("_Spec2") * 0.35f); m.SetFloat("_Occlusion", 0.45f); }
                 m.SetFloat("_EdgeFade", cards ? 0f : 1f);
                 return m;
             });
@@ -769,6 +904,26 @@ namespace NeonGateway
                 var tex = HumanDetail.Finish(HumanDetail.NewTex(S, S, true, false), px);
                 e.Tex.Add(tex);
                 return ClothMat(tex, null, 1f, HumanDetail.Weave.Knit, new Vector2(4f, 4f), 0.15f);
+            });
+        }
+
+        /// <summary>Woven straw for sun hats (round 5): a basket weave in the hat colour.</summary>
+        public static Material Straw(Color colour)
+        {
+            return Acquire("straw:" + Hex(colour), e =>
+            {
+                const int S = 64;
+                var px = new Color32[S * S];
+                for (int y = 0; y < S; y++)
+                    for (int x = 0; x < S; x++)
+                    {
+                        bool over = ((x / 4) + (y / 4)) % 2 == 0;
+                        float along = over ? Mathf.Sin(((x % 4) + 0.5f) * Mathf.PI / 4f) : Mathf.Sin(((y % 4) + 0.5f) * Mathf.PI / 4f);
+                        px[y * S + x] = To32(Scale(colour, 0.78f + 0.25f * along + 0.06f * Hash(x, y, 5)), 0.25f);
+                    }
+                var tex = HumanDetail.Finish(HumanDetail.NewTex(S, S, true, false), px);
+                e.Tex.Add(tex);
+                return ClothMat(tex, null, 1f, HumanDetail.Weave.Canvas, new Vector2(6f, 6f), 0.2f);
             });
         }
 

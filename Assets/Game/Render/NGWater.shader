@@ -2,6 +2,9 @@
 // normals (no textures), a fresnel blend from the deep colour to the sky and city in the reflection probe, sun or
 // moon glints, swell that grows away from the shore, and surf: vertex colour R is how close the shore is (foam
 // lines run in toward the sand and break), G is how shallow it is (a greener, lighter shelf near the beach).
+// Round 5: two scrolling layers of a ripple normal map on top of the swell (crisper reflections close up), a
+// stronger fresnel toward the horizon (sky and the city's lights in the probe), sparkling sun/moon paths, and a
+// ring of lapping foam round the pier piles and wharf edges (vertex colour B).
 Shader "NeonGetaway/Water"
 {
     Properties
@@ -10,6 +13,8 @@ Shader "NeonGetaway/Water"
         _Shallow ("Shallow", Color) = (0.08, 0.3, 0.32, 1)
         _Foam ("Foam", Color) = (0.92, 0.95, 0.95, 1)
         _WaveScale ("Wave Scale", Float) = 1
+        _NormalTex ("Ripples (normal map)", 2D) = "bump" {}
+        _Ripple ("Ripple Strength", Range(0, 2)) = 0.45
     }
 
     SubShader
@@ -24,6 +29,8 @@ Shader "NeonGetaway/Water"
             half4 _Shallow;
             half4 _Foam;
             float _WaveScale;
+            float4 _NormalTex_ST;
+            half _Ripple;
         CBUFFER_END
         ENDHLSL
 
@@ -44,6 +51,7 @@ Shader "NeonGetaway/Water"
             #include "Packages/com.unity.render-pipelines.universal/ShaderLibrary/Lighting.hlsl"
 
             half _NGNight;
+            TEXTURE2D(_NormalTex); SAMPLER(sampler_NormalTex);
 
             struct Attributes
             {
@@ -111,10 +119,16 @@ Shader "NeonGetaway/Water"
                 float3 N = Waves(i.positionWS.xz, t, 1.0 + 2.0 * (1.0 - shallow), h);
                 float dist = length(_WorldSpaceCameraPos - i.positionWS);
                 // Far away the ripples average out: flatten the normal so the horizon doesn't sparkle.
+                // Ripples: two layers of the normal map drifting in different directions, fading out with distance.
+                float2 wp = i.positionWS.xz;
+                half3 r1 = SAMPLE_TEXTURE2D(_NormalTex, sampler_NormalTex, wp / 9.0 + float2(t * 0.021, t * 0.013)).xyz * 2.0h - 1.0h;
+                half3 r2 = SAMPLE_TEXTURE2D(_NormalTex, sampler_NormalTex, wp / 23.0 + float2(-t * 0.011, t * 0.017)).xyz * 2.0h - 1.0h;
+                half rip = _Ripple * saturate(1.0 - dist / 260.0);
+                N = normalize(N + float3(r1.x + r2.x, 0, r1.y + r2.y) * rip * 0.35);
                 N = normalize(lerp(N, float3(0, 1, 0), saturate(dist / 900.0)));
                 half3 V = GetWorldSpaceNormalizeViewDir(i.positionWS);
                 half nv = saturate(dot(N, V));
-                half fres = 0.02h + 0.98h * pow(1.0h - nv, 5.0h);
+                half fres = 0.02h + 0.98h * pow(1.0h - nv, 4.0h);
 
                 half3 body = lerp(_Deep.rgb, _Shallow.rgb, shallow);
                 Light sun = GetMainLight(TransformWorldToShadowCoord(i.positionWS));
@@ -133,6 +147,10 @@ Shader "NeonGetaway/Water"
                 half lace = step(0.55h, frac(sin(dot(floor(i.positionWS.xz * 1.7), float2(12.9898, 78.233))) * 43758.5453)) * band * band;
                 half wash = smoothstep(0.75h, 1.0h, shore);
                 half foam = saturate(crest + wash * (0.55h + 0.35h * lace) + lace * crest);
+                // Foam lapping round piles and wharf edges (B), breaking up with the ripples.
+                half pier = i.color.b;
+                half lap = smoothstep(0.35h, 0.9h, pier + 0.25h * sin(t * 1.3 + wp.x * 0.7 + wp.y * 0.5) + (r1.x + r2.y) * 0.35h);
+                foam = saturate(foam + lap * 0.8h);
                 col = lerp(col, _Foam.rgb * (SampleSH(half3(0, 1, 0)) + sun.color * 0.6h * sun.shadowAttenuation), foam * 0.85h);
 
                 col = MixFog(col, i.fogFactor);

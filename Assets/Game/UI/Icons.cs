@@ -10,7 +10,7 @@ namespace NeonGateway
     /// </summary>
     public static class Icons
     {
-        public enum Kind { Map, Jobs, Garage, Business, Radio, Settings, Dealer, Homes, Mechanic, Trophies, Gallery, Star, StarOutline, Diamond, Dot, Player, House, Back, Photo, Pad }
+        public enum Kind { Map, Jobs, Garage, Business, Radio, Settings, Dealer, Homes, Mechanic, Trophies, Gallery, Star, StarOutline, Diamond, Dot, Player, House, Back, Photo, Pad, Taxi, Compass }
 
         static readonly Dictionary<Kind, Sprite> cache = new Dictionary<Kind, Sprite>();
 
@@ -125,6 +125,20 @@ namespace NeonGateway
                 case Kind.Dot: return (x, y) => Circle(x, y, 0, 0, 0.8f);
                 case Kind.Player: return (x, y) => Poly(x, y, Arrow);
                 case Kind.Back: return (x, y) => Poly(x, y, Chevron);
+                case Kind.Taxi:
+                    return (x, y) =>
+                    {
+                        // A cab from the side, with the roof sign.
+                        bool body = RBox(x, y, 0, -0.15f, 0.9f, 0.25f, 0.1f) || RBox(x, y, 0, 0.2f, 0.55f, 0.2f, 0.12f);
+                        bool sign = Box(x, y, 0, 0.52f, 0.2f, 0.09f);
+                        bool wheels = Circle(x, y, -0.5f, -0.45f, 0.19f) || Circle(x, y, 0.5f, -0.45f, 0.19f);
+                        bool window = Box(x, y, -0.2f, 0.22f, 0.14f, 0.1f) || Box(x, y, 0.2f, 0.22f, 0.14f, 0.1f);
+                        return ((body && !window) || sign || wheels) && !Circle(x, y, -0.5f, -0.45f, 0.07f) && !Circle(x, y, 0.5f, -0.45f, 0.07f);
+                    };
+                case Kind.Compass:
+                    return (x, y) => Ring(x, y, 0, 0, 0.85f, 0.12f)
+                                     || (Mathf.Abs(x) * 3.2f + Mathf.Abs(y) * 0.9f < 0.62f)
+                                     || (Mathf.Abs(y) * 3.2f + Mathf.Abs(x) * 0.9f < 0.42f);
                 default: return (x, y) => RBox(x, y, 0, 0, 0.9f, 0.55f, 0.4f) && !Circle(x, y, 0.45f, 0.05f, 0.15f) && !Box(x, y, -0.45f, 0.05f, 0.2f, 0.06f) && !Box(x, y, -0.45f, 0.05f, 0.06f, 0.2f);
             }
         }

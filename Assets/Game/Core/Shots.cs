@@ -42,8 +42,13 @@ namespace NeonGateway
             list.Add(new Shot { Name = "people_shoes", Hour = 13.5f, Build = (root, sky) => Shoes(root) });
             list.Add(new Shot { Name = "people_dusk", Hour = 19.7f, Build = (root, sky) => People(root) });
             list.Add(new Shot { Name = "people_night", Hour = 22.5f, Build = (root, sky) => Night(root, sky) });
+            // Round 5 people close-ups: every hair style, the cards alone, beards and brows.
+            list.Add(new Shot { Name = "people_hair", Hour = 15.5f, Build = (root, sky) => HairStyles(root, false) });
+            list.Add(new Shot { Name = "people_hair_cards", Hour = 15.5f, Build = (root, sky) => HairStyles(root, true) });
+            list.Add(new Shot { Name = "people_beards", Hour = 15.5f, Build = (root, sky) => Beards(root) });
             AnimSequences.Add(list);
             WorldShots.Add(list);
+            VehicleShots.Add(list);
             return list;
         }
 
@@ -104,6 +109,50 @@ namespace NeonGateway
             PeopleShowcase.Group(root, spots, 60, 1f / 30f, GroundAt);
             var at = Plaza + new Vector3(0f, 1.62f, 0.3f);
             return (eye, at, 30f);
+        }
+
+        /// <summary>Round 5: the twelve hair styles in two rows of six heads (three-quarter view), in
+        /// a mid brown so strands read; `cardsOnly` hides the shells under the close-up cards.</summary>
+        static (Vector3, Vector3, float) HairStyles(Transform root, bool cardsOnly)
+        {
+            var styles = new[] { HairStyle.Buzz, HairStyle.Fade, HairStyle.Crop, HairStyle.CurlyTop, HairStyle.Afro, HairStyle.Cornrows,
+                                 HairStyle.Braids, HairStyle.Locs, HairStyle.Ponytail, HairStyle.Bun, HairStyle.Bob, HairStyle.Long };
+            var eye = Plaza + new Vector3(0f, 1.95f, -2.3f);
+            var spots = new List<PeopleShowcase.Spot>();
+            for (int i = 0; i < styles.Length; i++)
+            {
+                int row = i / 6, col = i % 6;
+                var look = HumanLook.Random(300007UL + (ulong)i * 7919UL);
+                look.Hair = styles[i]; look.Hat = HatKind.None; look.Glasses = GlassesKind.None; look.Beard = BeardStyle.None;
+                look.Frame = i >= 8 ? 1 : 0; look.Height = 1f; look.Age = 30f;
+                look.HairColour = new Color(0.36f, 0.22f, 0.12f);
+                var pos = Plaza + new Vector3((col - 2.5f) * 0.4f + (row == 0 ? 0.2f : 0f), row == 0 ? 0.42f : 0f, row == 0 ? 0.6f : 0f);
+                spots.Add(new PeopleShowcase.Spot { Look = look, Position = pos, Yaw = 155f, Motion = HumanMotion.Stand, LookAt = eye + new Vector3(-0.6f, -0.1f, 0f) });
+            }
+            HumanView.CardsOnlyPreview = cardsOnly;
+            try { PeopleShowcase.Group(root, spots, 30, 1f / 30f, GroundAt); }
+            finally { HumanView.CardsOnlyPreview = false; }
+            return (eye, Plaza + new Vector3(0.1f, 1.85f, 0.3f), 38f);
+        }
+
+        /// <summary>Round 5: beards (short, full, goatee, moustache, stubble) and card brows up close.</summary>
+        static (Vector3, Vector3, float) Beards(Transform root)
+        {
+            var beards = new[] { BeardStyle.Short, BeardStyle.Full, BeardStyle.Goatee, BeardStyle.Moustache, BeardStyle.Stubble };
+            var eye = Plaza + new Vector3(0f, 1.68f, -1.9f);
+            var spots = new List<PeopleShowcase.Spot>();
+            for (int i = 0; i < beards.Length; i++)
+            {
+                var look = HumanLook.Random(51203UL + (ulong)i * 104729UL);
+                look.Frame = 0; look.Beard = beards[i]; look.Hat = HatKind.None; look.Glasses = GlassesKind.None; look.Height = 1f; look.Age = 34f;
+                look.Hair = i % 2 == 0 ? HairStyle.Crop : HairStyle.Fade;
+                look.HairColour = i == 2 ? new Color(0.45f, 0.3f, 0.16f) : i == 4 ? new Color(0.25f, 0.15f, 0.08f) : new Color(0.08f, 0.06f, 0.05f);
+                look.SkinTone = new[] { 7, 2, 4, 8, 3 }[i];
+                var pos = Plaza + new Vector3((i - 2f) * 0.38f, 0f, Mathf.Abs(i - 2f) * 0.12f);
+                spots.Add(new PeopleShowcase.Spot { Look = look, Position = pos, Yaw = 180f + (i - 2f) * 10f, Motion = HumanMotion.Stand, LookAt = eye });
+            }
+            PeopleShowcase.Group(root, spots, 30, 1f / 30f, GroundAt);
+            return (eye, Plaza + new Vector3(0f, 1.6f, 0.2f), 30f);
         }
 
         /// <summary>A close portrait of the player's face: skin, eyes, lashes, brows, hair.</summary>
@@ -218,7 +267,7 @@ namespace NeonGateway
             float x = 6f;
             for (int i = 0; i < names.Length; i++)
             {
-                var v = new VehicleView(names[i], colours[i], root);
+                var v = new VehicleView(names[i], colours[i % colours.Length], root);
                 float len = v.Length;
                 v.Pose(new Vector3(x + len / 2, 0, 121f), 90f, 0, i == 0 ? 0.4f : 0, false, false, 0);
                 x += len + 2.5f;
@@ -257,7 +306,7 @@ namespace NeonGateway
             float x = 26f;
             for (int i = 0; i < 3; i++)
             {
-                var v = new VehicleView(names[i], colours[i], root);
+                var v = new VehicleView(names[i], colours[i % colours.Length], root);
                 var dmg = new DamageState();
                 var b = v.Model.Bounds;
                 float half = b.extents.z;
@@ -320,10 +369,12 @@ namespace NeonGateway
                 var cam = new ChaseCamera(root).Cam;
                 cam.transform.SetPositionAndRotation(eye, Quaternion.LookRotation(at - eye));
                 cam.fieldOfView = fov;
-                if (shot.Name.StartsWith("people") || shot.Name.StartsWith("anim")) cam.nearClipPlane = 0.05f;
+                if (shot.Name.StartsWith("people") || shot.Name.StartsWith("anim") || shot.Name.StartsWith("veh")) cam.nearClipPlane = 0.05f;
                 if (shot.Name.StartsWith("world") || shot.Name == "aerial") { cam.farClipPlane = 3000f; sky.ViewDistance = 3000f; sky.SetHour(shot.Hour); }
                 sky.UpdateLamps(eye);
                 sky.ProbeForShot(eye);
+                // Round 5: what this view costs (estimated draws and triangles; see RenderStats).
+                Debug.Log($"[NG Perf] shot {shot.Name}: {RenderStats.Estimate(cam)}");
                 if (shot.Frames > 0)
                 {
                     var sheet = AnimSequences.Sheet(shot, cam, sky);

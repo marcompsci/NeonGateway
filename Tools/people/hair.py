@@ -466,6 +466,68 @@ def cap(head, female):
     return merge([(S, T), brim])
 
 
+def brimmed(head, female, wide):
+    """Round 5: a bucket hat (wide=False: soft crown, short brim sloping down all round) or a
+    wide-brimmed sun hat (wide=True: taller crown, broad gently drooping brim)."""
+    P = head.fr.P1
+    lm = head.lm
+    e = lm.eye_mid
+    cut = e[1] + (0.05 if not wide else 0.048) - 0.024 * S01(lm.zc + 0.02, lm.zc - 0.08, P[:, 2])
+    s = np.minimum(P[:, 1] - cut, ear_free(head, P) + 0.1)
+    pc = G.clip(skin_tris(head), s, n_src=len(P))
+    Pp = pc.eval(P)
+    t = 0.012 + (0.02 if wide else 0.008) * S01(e[1] + 0.06, lm.top[1], Pp[:, 1])
+    S = G.shell(pc, P, head.N_full, t, relax=12)
+    T = pc.T
+    bv, be = O.boundary_vertices(T)
+    ang = np.degrees(np.arctan2(S[bv][:, 0], S[bv][:, 2] - lm.zc))
+    order = np.argsort(ang)
+    ring = S[bv][order]
+    # resample the rim evenly round the head (closed loop)
+    k = 48
+    th = np.radians(np.linspace(-180, 180, k, endpoint=False))
+    angs = np.radians(ang[order])
+    rim = np.stack([np.interp(th, angs, ring[:, i], period=2 * np.pi) for i in range(3)], 1)
+    c = np.array([0.0, rim[:, 1].mean(), lm.zc])
+    out = rim - c
+    out[:, 1] = 0
+    out /= np.maximum(np.linalg.norm(out, axis=1, keepdims=True), 1e-9)
+    L = 0.095 if wide else 0.045
+    drop = (0.012 if wide else 0.022)
+    rows = []
+    nr = 5
+    for r in range(nr):
+        f = r / (nr - 1)
+        rows.append(rim + out * (L * f) - np.array([0, 1.0, 0]) * (drop * f ** (1.6 if wide else 1.0)))
+    Vb = np.concatenate(rows)
+    Tb = []
+    for r in range(nr - 1):
+        for i in range(k):
+            a0 = r * k + i
+            a1 = r * k + (i + 1) % k
+            Tb += [[a0, a1, a0 + k], [a1, a1 + k, a0 + k]]
+    Tb = np.array(Tb)
+    fn = np.cross(Vb[Tb[:, 1]] - Vb[Tb[:, 0]], Vb[Tb[:, 2]] - Vb[Tb[:, 0]])
+    if fn[:, 1].mean() < 0:
+        Tb = Tb[:, ::-1]
+    n = len(Vb)
+    Vb2 = Vb - np.array([0, 0.004, 0])
+    brim = (np.concatenate([Vb, Vb2]), np.concatenate([Tb, Tb[:, ::-1] + n]))
+    # brim edge: a short band closing the two layers
+    e0 = (nr - 1) * k
+    band = []
+    for i in range(k):
+        a0, a1 = e0 + i, e0 + (i + 1) % k
+        band += [[a0, a1 + n, a1], [a0, a0 + n, a1 + n]]
+    band = np.array(band)
+    Vbb, Tbb = brim
+    fn = np.cross(Vbb[band[:, 1]] - Vbb[band[:, 0]], Vbb[band[:, 2]] - Vbb[band[:, 0]])
+    if np.mean(np.einsum("ij,ij->i", fn, out[np.arange(len(band)) % k])) < 0:
+        band = band[:, ::-1]
+    brim = (Vbb, np.concatenate([Tbb, band]))
+    return merge([(S, T), brim])
+
+
 def glasses(head, sun):
     lm = head.lm
     parts = []

@@ -30,15 +30,18 @@ import ngp                # noqa: E402
 import raster as RS       # noqa: E402
 import rig                # noqa: E402
 import shoes as SH        # noqa: E402
+import strands as STR     # noqa: E402
 
 ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", ".."))
 OUT = os.path.join(ROOT, "Assets", "Resources", "People")
 LODS = ("hi", "mid", "lo")
-BODY_BUDGET = {"hi": 5200, "mid": 2200, "lo": 950}
-CLOTH_KINDS = ["tee", "longsleeve", "shirt", "tank", "hoodie", "jacket", "dress", "trousers", "shorts", "skirt"]
+BODY_BUDGET = {"hi": 5200, "mid": 1300, "lo": 950}     # round 5: crowd (mid) trimmed to ~3k a person
+CLOTH_KINDS = ["tee", "longsleeve", "shirt", "tank", "hoodie", "jacket", "dress", "trousers", "shorts", "skirt", "boardshorts", "vest", "puffer"]
 SHOE_KINDS = ["sneaker", "boot", "dress", "heel"]
 HAIR_STYLES = ["buzz", "crop", "fade", "afro", "curlytop", "braids", "locs", "ponytail", "bob", "long", "bun", "cornrows"]
 BEARDS = ["short", "full", "goatee", "moustache"]
+BEARD_CARDS = ["short", "full", "goatee", "moustache"]     # stubble is shading (face texture)
+BROW_THICK = (0.8, 1.0, 1.25)        # thin, medium, thick card brows
 
 t0 = time.time()
 
@@ -138,7 +141,19 @@ def build_frame_bodies(f, quick=False):
             Tbody = body_T["mid"]
             ao = O.ambient_occlusion(m["V"], m["N"], m["T"], samples=40, radius=0.07, extra=[(Pb, Tbody)])
             ao = smooth_values(ao, m["T"], len(m["V"]), 6)
-            c.png(f"cloth_{kind}_shade", shade_png(m["UV"], m["T"], (0.45 + 0.55 * ao)[:, None], 256, 128, 2.0))
+            # round 5: the garment's shape for the fold maps - G looseness (gap to the body,
+            # 0 snug .. 1 at 4 cm or more), B concavity (0.5 flat, > 0.5 hollows where cloth bunches)
+            from scipy.spatial import cKDTree
+            bt = cKDTree(Pb[np.unique(Tbody)])
+            gap, _ = bt.query(m["V"])
+            loose = np.clip(smooth_values(gap, m["T"], len(m["V"]), 4) / 0.04, 0, 1)
+            A = O.adjacency(m["T"], len(m["V"]))
+            deg = np.maximum(np.asarray(A.sum(1)).ravel(), 1)
+            lap = (A @ m["V"]) / deg[:, None] - m["V"]
+            conc = np.einsum("ij,ij->i", lap, m["N"]) / 0.004
+            conc = np.clip(0.5 + 0.5 * smooth_values(conc, m["T"], len(m["V"]), 3), 0, 1)
+            vals = np.stack([0.45 + 0.55 * ao, loose, conc], 1)
+            c.png(f"cloth_{kind}_shade", shade_png(m["UV"], m["T"], vals, 256, 128, 2.0))
         log(f"frame {f}: {kind}")
     for kind in SHOE_KINDS:
         res = SH.shoe_lods(fr, F, kind, builds)
@@ -250,8 +265,49 @@ def build_heads(frames):
                 remap = -np.ones(len(V), np.int64)
                 remap[used] = np.arange(len(used))
                 Vl = V[used]
+                if lod == "hi" and style in ("braids", "locs", "cornrows"):
+                    # close-ups: the scalp plus real braided / twisted / row geometry
+                    scalp = ~hang[used]
+                    Ts = remap[Tl][scalp[remap[Tl]].all(1)]
+                    us = np.unique(Ts)
+                    rm = -np.ones(len(Vl), np.int64)
+                    rm[us] = np.arange(len(us))
+                    parts = [(Vl[us], N[used][us], HR.hair_uv(Vl[us], head), rm[Ts])]
+                    parts += STR.braided_shell(head, style, female, coll) if style != "cornrows" else STR.cornrow_rows(head, female)
+                    Vb, Nb, Ub, Tb = STR.merge(parts)
+                    c.mesh(f"hair_{style}_f{f}_{lod}", Vb, Nb, Ub, [(0, Tb)])
+                    continue
                 c.mesh(f"hair_{style}_f{f}_{lod}", Vl, N[used], HR.hair_uv(Vl, head, hang[used]), [(0, remap[Tl])])
+            # strand cards (close-ups)
+            Vc, Nc, Uc, Tc = STR.style_cards(head, style, female)
+            if len(Tc):
+                c.mesh(f"hairc_{style}_f{f}_hi", Vc, Nc, Uc, [(0, Tc)])
         log(f"heads f{f}: hair")
+        # Beard and brow cards: one root per card on the face; the runtime copies the skin
+        # weights and blend shapes of that root from head_f{f}_hi (entry "<name>_src" holds, per
+        # card vertex, the index of its root vertex in head_f{f}_hi, as x).
+        from scipy.spatial import cKDTree
+        hi_of = -np.ones(len(P), np.int64)
+        hi_of[hi_src] = np.arange(len(hi_src))
+        hi_tree = cKDTree(P[hi_src])
+
+        def roots_in_hi(srcv):
+            r = hi_of[srcv]
+            miss = r < 0
+            if miss.any():
+                r[miss] = hi_tree.query(P[srcv[miss]])[1]
+            return r
+
+        def card_entry(name, V, N, UV, T, srcv):
+            c.mesh(name, V, N, UV, [(0, T)])
+            r = roots_in_hi(srcv).astype(float)
+            c.mesh(name + "_src", np.stack([r, np.zeros_like(r), np.zeros_like(r)], 1), np.zeros((len(r), 3)), np.zeros((len(r), 2)), [])
+
+        for style in BEARD_CARDS:
+            card_entry(f"beardc_{style}_f{f}_hi", *STR.beard_cards(head, style, female))
+        for k, th in enumerate(BROW_THICK):
+            card_entry(f"brows_{k}_f{f}_hi", *STR.brow_cards(head, female, th))
+        log(f"heads f{f}: beard and brow cards")
         for style in BEARDS:
             pc = HR.beard_piece(head, style, female)
             S = HR.beard_shell(head, pc, style)
@@ -268,7 +324,7 @@ def build_heads(frames):
                 # shapes: positions follow the face; normals approximately
                 c.mesh(f"beard_{style}_f{f}_{lod}", S[used], N[used], uv, [(0, remap[Tl])], (idx, w), shape_list(Wl))
         log(f"heads f{f}: beards")
-        for name, fn in (("beanie", HR.beanie), ("cap", HR.cap)):
+        for name, fn in (("beanie", HR.beanie), ("cap", HR.cap), ("bucket", lambda h, fe: HR.brimmed(h, fe, False)), ("sunhat", lambda h, fe: HR.brimmed(h, fe, True))):
             V, T = fn(head, female)
             N = O.vertex_normals(V, T, len(V))
             res = [T] + O.decimate(V, T, [max(60, int(len(T) * 0.45)), max(40, int(len(T) * 0.2))], normals=N)
@@ -302,6 +358,13 @@ def main():
     quick = "--quick" in sys.argv
     os.makedirs(OUT, exist_ok=True)
     frames = {}
+    if "--heads" in sys.argv:
+        # heads only (the body files are left as they are)
+        for f in (0, 1):
+            frames[f] = (B.Frame(f), None)
+        build_heads(frames)
+        log("done (heads)")
+        return
     for f in (0, 1):
         frames[f] = build_frame_bodies(f, quick)
     build_heads(frames)
@@ -329,7 +392,10 @@ def write_third_party():
               "\"license\" field) states the CC0 release. Names of the source project are used here only",
               "to credit the data; nothing in the game is named after it or any other product.", "",
               "No third-party textures are shipped: all skin, cloth, hair and eye textures are painted at",
-              "runtime by the game's own code (HumanTextures/HumanDetail) from masks this pipeline bakes."]
+              "runtime by the game's own code (HumanTextures/HumanDetail) from masks this pipeline bakes.", "",
+              "Round 5 (hair/beard/brow cards, braids, shoes' soles and laces, new garments and hats, fold",
+              "maps) adds no third-party files: everything is generated by our own code (strands.py,",
+              "shoes.py, clothes.py, hair.py) from the same CC0 head and body surfaces listed above."]
     with open(os.path.join(os.path.dirname(__file__), "THIRD_PARTY.md"), "w") as fh:
         fh.write("\n".join(lines) + "\n")
 

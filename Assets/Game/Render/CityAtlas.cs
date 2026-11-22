@@ -96,6 +96,7 @@ namespace NeonGateway
             {
                 if (water != null) return water;
                 water = Mats.WaterMat("city.water");
+                if (water.HasProperty("_NormalTex")) { water.SetTexture("_NormalTex", Textures.WaterNormal()); water.SetFloat("_Ripple", 0.45f); }
                 return water;
             }
         }

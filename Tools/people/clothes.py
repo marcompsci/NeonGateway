@@ -40,8 +40,10 @@ def bottom_field(F, P, waist, hem):
 
 
 class Spec:
-    def __init__(self, kind, field, ease, gap=None, tubes=(), source="body", hem_depth=0.03, extra=None, budgets=(1500, 650, 300), post=None, relax=12):
+    def __init__(self, kind, field, ease, gap=None, tubes=(), source="body", hem_depth=0.03, extra=None, budgets=(1500, 650, 300), post=None, relax=12, hem_thick=None):
         self.kind, self.field, self.ease, self.gap, self.tubes = kind, field, ease, gap, tubes
+        # round 5: thicker turned edges (cuffs, hems, collars read as cloth with body)
+        self.hem_thick = hem_thick if hem_thick is not None else {"jacket": 0.008, "hoodie": 0.007, "shirt": 0.005, "trousers": 0.005}.get(kind, 0.0045)
         self.post, self.relax = post, relax
         self.source, self.hem_depth, self.extra, self.budgets = source, hem_depth, extra, budgets
 
@@ -79,6 +81,15 @@ def specs(F, female):
     sp["shorts"] = Spec("shorts", bottom_field(F, P, F.waist_y + 0.012, knee + G.SHORTS_HEM),
                         ease=lambda Pb, Fv: 0.006 + 0.008 * S01(F.waist_y, F.waist_y - 0.1, Pb[:, 1]),
                         tubes=[("leg", F.crotch_y, 0.085, 0.09)], budgets=(800, 400, 190), relax=40)
+    # round 5: knee-length board shorts (beachwear), a work vest and a quilted puffer jacket
+    sp["boardshorts"] = Spec("boardshorts", bottom_field(F, P, F.waist_y + 0.012, knee + 0.035),
+                             ease=lambda Pb, Fv: 0.010 + 0.012 * S01(F.waist_y, F.waist_y - 0.1, Pb[:, 1]),
+                             tubes=[("leg", F.crotch_y, 0.095, 0.1)], budgets=(850, 420, 200), relax=40, hem_thick=0.004)
+    sp["vest"] = Spec("vest", top_field(F, P, (0.06, 0.012), 0, hem_top - 0.1, armhole=0.1), post=hem_top - 0.03,
+                      ease=lambda Pb, Fv: 0.02 + 0.008 * S01(F.chest_y + 0.12, F.waist_y, Pb[:, 1]), budgets=(900, 420, 200), hem_thick=0.006)
+    sp["puffer"] = Spec("puffer", top_field(F, P, (0.035, 0.0), F.wrist_a + 0.004, hem_top - 0.1), post=hem_top - 0.03,
+                        ease=lambda Pb, Fv: 0.045 + 0.012 * S01(F.chest_y + 0.12, F.waist_y, Pb[:, 1]) + 0.014 * Fv.arm_t,
+                        tubes=[("arm", F.wrist_a, 0.1, 0.07)], extra="stand", hem_depth=0.035, budgets=(1400, 650, 300), hem_thick=0.012)
     sp["skirt"] = Spec("skirt", None, ease=lambda Pb, Fv: 0.004 + 0.03 * S01(F.waist_y - 0.08, knee + 0.05, Pb[:, 1]) ** 1.5, source="skirt",
                        budgets=(700, 360, 180))
     sp["dress"] = Spec("dress", top_field(F, P, (0.085, 0.04), 0, F.waist_y - 0.04, armhole=0.088, strap=0.066),
@@ -292,6 +303,7 @@ def garment_lods(fr, F, labels, spec, builds, female):
     for k, (which, pc, S, Fv) in enumerate(shells[1][0]):
         n = len(pc.T)
         bud = [min(n, x) for x in spec.budgets]
+        bud[1] = min(n, int(spec.budgets[1] * 0.8))            # round 5: crowd budget
         if which == "skirt" and spec.source == "dress":
             bud = [min(n, int(x * 0.4)) for x in spec.budgets]
         elif spec.source == "dress":
@@ -315,8 +327,8 @@ def garment_lods(fr, F, labels, spec, builds, female):
                 Wl = pc.eval(G_full)[used]
                 surf = pc.eval(Pb)[used]
                 lab = labels[pc.I[used]]
-                if lod != "lo":
-                    Sl2, Tl2, src = G.add_hems(Sl, Tl, Nl, depth=spec.hem_depth, thick=0.003)
+                if lod == "hi":
+                    Sl2, Tl2, src = G.add_hems(Sl, Tl, Nl, depth=spec.hem_depth, thick=spec.hem_thick)
                     Nl2 = np.concatenate([Nl, O.vertex_normals(Sl2, Tl2, len(Sl2))[len(Sl):]])
                     n0 = len(Sl)
                     Sl, Tl, Nl = Sl2, Tl2, Nl2

@@ -167,6 +167,7 @@ namespace NeonGateway
                 {
                     // The accent panels are painted into the atlas (heel counter, stitching) instead of a flat inlay.
                     bool accent = false;
+                    int gid = d.GroupIds[g];                // 0 upper, 1 pump heel, 2 sole/welt/heel block, 3 laces
                     var tris = d.Groups[g];
                     for (int t = 0; t < tris.Length; t += 3)
                     {
@@ -176,6 +177,8 @@ namespace NeonGateway
                         fn = -fn.normalized;
                         if (Vector3.Dot(fn, d.N[a] + d.N[b] + d.N[c]) < 0f) fn = -fn;
                         int mode = accent ? 3 : fn.y < -0.55f ? 2 : fn.y > 0.5f ? 0 : 1;
+                        if (gid == 2 && mode == 0) mode = 2;             // sole parts: tops are sole too
+                        if (gid == 3) mode = 4;                          // laces: the cord strip
                         foreach (int k in new[] { a, b, c })
                         {
                             var p = d.V[k];
@@ -188,8 +191,13 @@ namespace NeonGateway
                             {
                                 case 0: uv = new Vector2(xx * 0.5f, zz); break;
                                 case 2: uv = new Vector2(0.5f + xx * 0.25f, zz * 0.5f); break;
-                                case 3: uv = new Vector2(0.75f + zz * 0.25f, yy * 0.5f); break;
-                                default: uv = new Vector2(0.5f + zz * 0.5f, 0.5f + yy * 0.5f); break;
+                                case 3: uv = new Vector2(0.75f + zz * 0.125f, yy * 0.5f); break;
+                                case 4: uv = new Vector2(0.875f + xx * 0.125f, zz * 0.5f); break;
+                                default:
+                                    // sole sidewalls stay inside the painted sole band (stacked heels
+                                    // and welts are taller than the band of the old flat shoes)
+                                    if (gid == 2) yy = Mathf.Min(yy, SoleBand(kind) * 0.95f / 0.22f);
+                                    uv = new Vector2(0.5f + zz * 0.5f, 0.5f + yy * 0.5f); break;
                             }
                             // Toe spring: the front of the shoe rises a little (shoes are not flat slippers).
                             float toe = Mathf.Max(0f, p.z - 0.12f);
@@ -213,6 +221,9 @@ namespace NeonGateway
                 return m;
             });
         }
+
+        /// <summary>Height (m) of the painted sole band on the shoe atlas's side view (HumanDetail.Shoe).</summary>
+        public static float SoleBand(ShoeKind kind) => kind == ShoeKind.Sneaker ? 0.03f : kind == ShoeKind.Boot ? 0.026f : kind == ShoeKind.Dress ? 0.016f : 0.012f;
 
         // ------------------------------------------------------------ lashes
 
@@ -373,9 +384,49 @@ namespace NeonGateway
         /// straight out for curly hair), bending under gravity, so the outline breaks into wisps.
         /// UV v runs root (0) to tip (1); u picks one of four strand clumps in the texture.
         /// </summary>
+        /// <summary>The baked strand cards for a hair entry ("hair_crop_f0_hi" -> "hairc_crop_f0_hi"), or null.</summary>
+        public static string BakedCards(string entry)
+        {
+            if (!entry.StartsWith("hair_")) return null;
+            string k = "hairc_" + entry.Substring(5);
+            return HumanLibrary.Has(HumanLibrary.Heads, k) ? k : null;
+        }
+
+        /// <summary>True when a style has baked close-up strand cards (round 5: every style).</summary>
+        public static bool HasCards(int frame, HairStyle s)
+        {
+            if (s == HairStyle.Bald) return false;
+            return BakedCards($"hair_{s.ToString().ToLowerInvariant()}_f{frame}_hi") != null || CardsFor(s) != CardStyle.None;
+        }
+
+        /// <summary>
+        /// Whether the hair shell is still drawn under the close-up cards. Short cuts (buzz, fade,
+        /// crop) are cards over the painted scalp only - a shell there reads as a helmet; volume
+        /// styles keep it as the dense under-layer (or it carries the braids / locs / rows).
+        /// </summary>
+        public static bool ShellUnderCards(HairStyle s) => s != HairStyle.Buzz && s != HairStyle.Fade && s != HairStyle.Crop;
+
         public static Mesh HairCards(string entry, Vector3 origin, HairStyle style)
         {
             var cs = CardsFor(style);
+            string baked = BakedCards(entry);
+            if (baked != null)
+                return HumanLibrary.Cached(HumanLibrary.Heads + "/" + entry + "#cards", () =>
+                {
+                    // Grown in Tools/people/strands.py: layered, clumped, collided cards (u >= 16).
+                    var d = HumanLibrary.GetData(HumanLibrary.Heads, baked);
+                    var v = new Vector3[d.V.Length];
+                    for (int i = 0; i < v.Length; i++) v[i] = d.V[i] - origin;
+                    var m = new Mesh { name = baked };
+                    m.indexFormat = v.Length > 65000 ? IndexFormat.UInt32 : IndexFormat.UInt16;
+                    m.vertices = v; m.normals = d.N; m.uv = d.UV;
+                    m.uv2 = new Vector2[v.Length];          // explicit zero border/hanging channel (see HumanLibrary.Personal)
+                    m.SetTriangles(d.Groups[0], 0);
+                    m.RecalculateBounds();
+                    m.RecalculateTangents();
+                    m.UploadMeshData(false);
+                    return m;
+                });
             return HumanLibrary.Cached(HumanLibrary.Heads + "/" + entry + "#cards", () =>
             {
                 var d = HumanLibrary.GetData(HumanLibrary.Heads, entry);
@@ -516,12 +567,15 @@ namespace NeonGateway
                 for (int i = 0; i < v.Length; i++)
                     w[i] = HumanLibrary.AddInfluence(new BoneWeight { boneIndex0 = head, weight0 = 1f }, spring, fn != null ? fn(v[i]) : 0f);
                 var m = new Mesh { name = entry + "#skinned" };
+                m.indexFormat = v.Length > 65000 ? IndexFormat.UInt32 : IndexFormat.UInt16;
                 m.SetVertices(v); m.SetNormals(n); m.SetUVs(0, uv);
                 if (cards == null) m.uv2 = HumanLibrary.BorderFade(HumanLibrary.GetData(HumanLibrary.Heads, entry), 0.014f);
+                else m.uv2 = new Vector2[v.Length];
                 m.boneWeights = w;
                 m.bindposes = skel.BindPoses;
                 m.SetTriangles(tris, 0);
                 m.RecalculateBounds();
+                if (cards != null) m.RecalculateTangents();     // strand direction = the cards' v
                 m.UploadMeshData(false);
                 return m;
             });

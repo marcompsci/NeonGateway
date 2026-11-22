@@ -112,6 +112,16 @@ namespace NeonGateway
                 containers[i] = Mats.Mapped("c.cont" + i, Textures.Ribbed(cols[i]), black, Color.black, 0.35f);
         }
 
+        /// <summary>Car wash bays (world bounds, the apron included) for the dust-and-wash effect.</summary>
+        public static readonly List<Bounds> CarWashes = new List<Bounds>();
+
+        public static bool AtCarWash(Vector3 p)
+        {
+            p.y = 2f;
+            for (int i = 0; i < CarWashes.Count; i++) if (CarWashes[i].Contains(p)) return true;
+            return false;
+        }
+
         /// <summary>The city built most recently (preview shots reach it for wet roads).</summary>
         public static CityBuilder Last { get; private set; }
 
@@ -119,7 +129,12 @@ namespace NeonGateway
         {
             var clock = System.Diagnostics.Stopwatch.StartNew();
             Last = this;
+            CarWashes.Clear();
+            // A new city starts dry: the wet-road global (_NGWet) outlives the city that set it (a rainy session, or
+            // the rain preview shot), and SetWet skips unchanged values, so reset both here. Round 5 fix for the
+            // pale "frost" blotches (stale puddles) on dry asphalt.
             MakeMaterials();
+            ResetWet();
             MakeDressingMaterials();
             MakeWorldMaterials();
             float w = Width, h = Depth;
@@ -457,6 +472,9 @@ namespace NeonGateway
 
         // MARK: Baking
 
+        /// <summary>Screen height (fraction) above which a chunk shows everything (dressing and parked cars included).</summary>
+        public const float LodFull = 1.0f;
+
         void BakeChunks()
         {
             int n = ground.Count;
@@ -468,9 +486,10 @@ namespace NeonGateway
             }
             var lod0 = new List<Renderer>();
             var lod1 = new List<Renderer>();
+            var lodMid = new List<Renderer>();
             for (int i = 0; i < n; i++)
             {
-                lod0.Clear(); lod1.Clear();
+                lod0.Clear(); lod1.Clear(); lodMid.Clear();
                 Renderer Bake(Chunks layer, bool shadows, bool receive = true)
                 {
                     var mb = layer[i];
@@ -489,13 +508,16 @@ namespace NeonGateway
                 var fr = Bake(far, false);
                 var fv = Bake(farVeg, false);
                 foreach (var r in new[] { mk, bl, pr, dr, vg, cr }) if (r != null) lod0.Add(r);
+                foreach (var r in new[] { mk, bl, pr, vg }) if (r != null) lodMid.Add(r);
                 foreach (var r in new[] { fr, fv, mk }) if (r != null) lod1.Add(r);
                 if (lod0.Count == 0 && lod1.Count == 0) continue;
                 var lg = roots[i].gameObject.AddComponent<LODGroup>();
                 lg.localReferencePoint = new Vector3((i % ground.NX + 0.5f) * Chunks.Size, 20f, (i / ground.NX + 0.5f) * Chunks.Size);
                 lg.size = Chunks.Size;
                 // Full detail within roughly 230 m of the chunk's centre (60° view), the merged far version to the fog.
-                lg.SetLODs(new[] { new LOD(0.6f, lod0.ToArray()), new LOD(0.02f, lod1.ToArray()) });
+                // Round 5 (performance): full detail within ~145 m of the chunk's centre; out to ~240 m without the
+                // small dressing and the parked scenery cars; then the merged far version to the fog.
+                lg.SetLODs(new[] { new LOD(LodFull, lod0.ToArray()), new LOD(0.6f, lodMid.ToArray()), new LOD(0.02f, lod1.ToArray()) });
                 ChunkCount++;
             }
             solids.Bake(roots);

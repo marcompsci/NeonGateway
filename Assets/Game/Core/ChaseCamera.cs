@@ -14,6 +14,10 @@ namespace NeonGateway
     /// braking; a sprint widens the view a touch; getting in or out of a car glides between the
     /// two framings instead of snapping. With reduced motion on there is no drift, no shake and
     /// no speed zoom.
+    ///
+    /// Round 5: two first-person views while driving - Cockpit (the driver's eyes: dashboard, live gauges, mirrors,
+    /// the road through the windshield; a drag looks around) and Bonnet (low on the hood) - cycled by CycleView()
+    /// (the HUD's camera button). A bike's cockpit view falls back to the bonnet view. On foot it is always the chase.
     /// </summary>
     public sealed class ChaseCamera
     {
@@ -26,6 +30,21 @@ namespace NeonGateway
         public float Trauma => trauma;
         static bool Reduced => Fader.ReducedMotion;
 
+        public enum DriveView { Chase, Cockpit, Bonnet }
+        /// <summary>The view used while driving (kept across cars and new cameras).</summary>
+        public static DriveView View { get; set; } = DriveView.Chase;
+        /// <summary>The car the player is in (StreetFx sets it each frame; null on foot).</summary>
+        public static VehicleView PlayerVehicle { get; set; }
+        /// <summary>Chase → cockpit → bonnet → chase. Returns the new view.</summary>
+        public static DriveView CycleView()
+        {
+            View = View == DriveView.Chase ? DriveView.Cockpit : View == DriveView.Cockpit ? DriveView.Bonnet : DriveView.Chase;
+            return View;
+        }
+        public static string ViewLabel => View == DriveView.Chase ? "CHASE" : View == DriveView.Cockpit ? "COCKPIT" : "BONNET";
+        /// <summary>The first-person view is what the camera showed last frame.</summary>
+        public bool InFirstPerson { get; private set; }
+
         /// <summary>A hit: amount 0..1 (a bump ~0.2, a big crash ~0.8+).</summary>
         public void Impact(float amount)
         {
@@ -35,6 +54,7 @@ namespace NeonGateway
 
         public ChaseCamera(Transform parent)
         {
+            RenderStats.BootStarted();
             var go = new GameObject("Camera");
             go.transform.SetParent(parent, false);
             go.tag = "MainCamera";
@@ -62,6 +82,15 @@ namespace NeonGateway
 
         public void Follow(Vector3 target, float targetYaw, float speed, bool onFoot, float vehicleLength, float dt)
         {
+            RenderStats.FirstFrame();
+            VehicleView.CameraPosition = Cam.transform.position;
+            var v = PlayerVehicle;
+            if (!onFoot && View != DriveView.Chase && v != null && v.Root.activeInHierarchy && (v.Root.transform.position - target).sqrMagnitude < 4f)
+            {
+                FirstPerson(v, speed, dt);
+                return;
+            }
+            if (InFirstPerson) { InFirstPerson = false; Cam.nearClipPlane = 0.2f; first = true; }
             if (first) { yaw = targetYaw; modeBlend = 1f; stretch = stretchV = 0f; }
             else if (haveMode && onFoot != lastOnFoot) modeBlend = 0f;      // in or out of a car: glide over
             lastOnFoot = onFoot; haveMode = true;
@@ -132,6 +161,52 @@ namespace NeonGateway
                 Cam.fieldOfView = Mathf.Lerp(Cam.fieldOfView, onFoot ? 55f : 58f, k);
             }
             Cam.transform.SetPositionAndRotation(shown, view);
+        }
+
+        /// <summary>Inside the car (or on its bonnet): fixed to the body, so the cabin moves with the suspension.</summary>
+        void FirstPerson(VehicleView v, float speed, float dt)
+        {
+            bool cockpit = View == DriveView.Cockpit && v.HasCockpit;
+            if (!InFirstPerson) { InFirstPerson = true; orbit = 0f; pitchOffset = 0f; trauma = 0f; }
+            orbitHold -= dt;
+            if (orbitHold <= 0f) { orbit = Mathf.Lerp(orbit, 0f, 1f - Mathf.Exp(-dt * 3f)); pitchOffset = Mathf.Lerp(pitchOffset, 0f, 1f - Mathf.Exp(-dt * 3f)); }
+            Quaternion rot;
+            Vector3 at;
+            if (cockpit)
+            {
+                // A touch ahead of the eyes (clear of the driver's own face), pitched a little down to take in the gauges.
+                rot = v.BodyRotation * Quaternion.Euler(5f + pitchOffset * 0.6f, Mathf.Clamp(orbit, -120f, 120f), 0f);
+                at = v.CockpitEyeWorld + v.BodyForward * 0.1f;
+                Cam.nearClipPlane = 0.06f;
+            }
+            else
+            {
+                // Bonnet: level with the road (no body roll), following the car's pitch a little.
+                var e = v.BodyRotation.eulerAngles;
+                rot = Quaternion.Euler(e.x * 0.5f + 2f + pitchOffset * 0.6f, e.y + Mathf.Clamp(orbit, -90f, 90f), 0f);
+                at = v.BonnetWorld;
+                Cam.nearClipPlane = 0.1f;
+            }
+            float s = Mathf.Clamp01(Mathf.Abs(speed) / 45f);
+            var shown = at;
+            if (!Reduced)
+            {
+                noiseT += dt;
+                float buzz = (0.03f + 0.1f * s) * (cockpit ? 1f : 1.6f);
+                float sh = trauma * trauma;
+                rot *= Quaternion.Euler((Mathf.PerlinNoise(noiseT * 6f, 1.3f) - 0.5f) * buzz + (Mathf.PerlinNoise(noiseT * 17f, 51.2f) - 0.5f) * 3f * sh,
+                                        (Mathf.PerlinNoise(2.1f, noiseT * 6f) - 0.5f) * buzz + (Mathf.PerlinNoise(77.7f, noiseT * 17f) - 0.5f) * 3f * sh, 0f);
+                trauma = Mathf.MoveTowards(trauma, 0f, dt * 1.4f);
+                Cam.fieldOfView = Mathf.Lerp(Cam.fieldOfView, (cockpit ? 66f : 60f) + 8f * s, 1f - Mathf.Exp(-dt * 6f));
+            }
+            else
+            {
+                trauma = 0f;
+                Cam.fieldOfView = cockpit ? 66f : 60f;
+            }
+            Cam.transform.SetPositionAndRotation(shown, rot);
+            // The chase view picks up smoothly from here when switched back.
+            pos = shown; look = shown + rot * Vector3.forward * 6f; yaw = v.Root.transform.eulerAngles.y;
         }
     }
 }

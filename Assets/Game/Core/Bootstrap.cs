@@ -182,7 +182,7 @@ namespace NeonGateway
         // MARK: Modes and overlays
 
         /// <summary>The street waits: paused, phone or results open, a settings panel, or making a character.</summary>
-        public bool Frozen => State == Mode.Creating || Pause.IsOpen || Phone.IsOpen || Results.IsOpen || Settings.IsOpen || Photo.IsOpen || JobCam.Active;
+        public bool Frozen => State == Mode.Creating || Pause.IsOpen || Phone.IsOpen || Results.IsOpen || Settings.IsOpen || Photo.IsOpen || JobCam.Active || TaxiRiding;
         public bool Paused => Pause.IsOpen;
 
         void EnterTitle()
@@ -330,6 +330,9 @@ namespace NeonGateway
             var p = Session.Progress;
             City = new City(District.PortAurora, GameCoreSpawns.SafehouseRoad, p.SelectedModel, p.Upgrades, seed: 7,
                             parked: District.RegionParked, pickups: District.RegionPickups, dealer: District.RegionDealer, traffic: 14);
+            // Round 5: signals, crosswalks, kerbside parking, buses and Harbor Patrol tactics (Meta/StreetLifeFeatures.cs).
+            City.EnableStreetLife();
+            CityBuiltRound5();
             ownedSlot[0] = p.SelectedVehicle;
             PrepareOwned(0);
             Missions.Attach(City);
@@ -448,7 +451,9 @@ namespace NeonGateway
         void Step()
         {
             bool input = State == Mode.Playing;
-            var actions = input ? new CityActions(enterExit: wantEnterExit, strike: wantStrike) : new CityActions();
+            // On the board (the skate plaza) the punch button pops a trick instead.
+            var actions = input ? new CityActions(enterExit: wantEnterExit, strike: City.OnBoard ? null : wantStrike,
+                                                  trick: City.OnBoard && wantStrike != null ? NextTrick() : (SkateSession.Trick?)null) : new CityActions();
             wantEnterExit = false;
             wantStrike = null;
             VehicleInput vin;
@@ -555,6 +560,7 @@ namespace NeonGateway
                 PrepareOwned(i);
                 return i;
             });
+            Round5JobStarted(def);
             Camera.Snap();
             Controls.SetVisible(true);
             Audio.MenuCue(Cue.Checkpoint);
@@ -675,6 +681,14 @@ namespace NeonGateway
                 case VehicleID.Ridgeback: return "haulmark";
                 case VehicleID.Flicker: return "vexa";
                 case VehicleID.Hauler: return "atlas";
+                // Round 5 models (vehicles agent): city service vehicles and the dealer cars that now have their own body.
+                case VehicleID.Bus: return "tidebus";
+                case VehicleID.TowTruck: return "hookline";
+                case VehicleID.Scooter: return "zipp";
+                case VehicleID.Summit: return "bastion";
+                case VehicleID.Arc: return "aerin";
+                case VehicleID.Seabreeze: return "seabreeze";
+                case VehicleID.Vandal: return "vexa";
                 default:
                     var n = VehicleLibrary.Names;
                     return n[((int)id * 7 + 3) % (n.Length - 2)];
@@ -691,6 +705,10 @@ namespace NeonGateway
         static Color ColourFor(CityVehicle v)
         {
             if (v.Model == VehicleID.HarborPatrol) return new Color(0.92f, 0.93f, 0.95f);
+            // Round 5 service liveries: Harbor Loop teal, Hookline orange, a red delivery scooter.
+            if (v.Model == VehicleID.Bus) return new Color(0.05f, 0.55f, 0.58f);
+            if (v.Model == VehicleID.TowTruck) return new Color(0.95f, 0.62f, 0.08f);
+            if (v.Model == VehicleID.Scooter) return new Color(0.9f, 0.2f, 0.3f);
             if (v.Owned) return new Color(0.55f, 0.04f, 0.08f);
             return Palette[(int)(unchecked((uint)v.Id * 2654435761u) % (uint)Palette.Length)];
         }
@@ -829,6 +847,7 @@ namespace NeonGateway
             }
             else if (car != null && cityCar != null)
             {
+                player.AirLift = 0f;
                 PosePlayerInVehicle(cityCar, dt);
                 lastSteer = Mathf.Lerp(lastSteer, inputSteer, 0.3f);
                 if (State == Mode.Title) TitleCamera(cityCar.Root.transform.position, realDt);
@@ -843,6 +862,7 @@ namespace NeonGateway
                 var motion = speed > 2.6f ? HumanMotion.Run : speed > 0.2f ? HumanMotion.Walk : HumanMotion.Stand;
                 if (punchTimer > 0) motion = HumanMotion.Punch;
                 var pos = Units.ToWorld(f.Position, CityBuilder.Kerb * KerbAt(f.Position));
+                player.AirLift = SkateAirHeight;   // the rider leaves the ground with the board
                 var focus = PosePlayerOnFoot(pos, Units.Yaw(f.Heading), speed, motion, dt);
                 if (State == Mode.Title) TitleCamera(pos, realDt);
                 else Camera.Follow(focus, Units.Yaw(f.Heading), speed, true, 0, Mathf.Max(dt, 0.0001f));

@@ -16,6 +16,15 @@ namespace NeonCore
         TaxiFare,
         /// <summary>Unity: a short courier run from the phone's job board.</summary>
         Courier,
+        // Round 5: story chapter 2 (Juno Calder's jobs across the new city).
+        DinerRun, HillCourier, TerminalTail, LookoutDrop, BoardwalkLights, FuelStopSetup, LastCall,
+        // Round 5 street work.
+        /// <summary>Food delivery on a lent scooter: pick up at a kitchen, drop at the doors.</summary>
+        FoodDelivery,
+        /// <summary>Tow job: hook a broken-down car and haul it to the Ironside tow yard.</summary>
+        TowJob,
+        /// <summary>One race of the Port Aurora street race series (checkpoints across the neighbourhoods).</summary>
+        StreetRace,
     }
 
     public static class MissionIDExtensions
@@ -51,6 +60,12 @@ namespace NeonCore
         Double,
         /// <summary>Unity: pick a passenger up, then drop them off on the clock.</summary>
         Taxi,
+        /// <summary>Round 5: food delivery (a kitchen, then the doors).</summary>
+        Delivery,
+        /// <summary>Round 5: tow a broken-down car to the yard.</summary>
+        Tow,
+        /// <summary>Round 5: checkpoints in order, against a rival.</summary>
+        Race,
     }
 
     public static class MissionKindExtensions
@@ -63,6 +78,9 @@ namespace NeonCore
                 case MissionKind.Escape: return "Escape";
                 case MissionKind.PickupRun: return "Pickup run";
                 case MissionKind.Double: return "Delivery + escape";
+                case MissionKind.Delivery: return "Food delivery";
+                case MissionKind.Tow: return "Tow job";
+                case MissionKind.Race: return "Street race";
                 default: return "Taxi fare";
             }
         }
@@ -132,12 +150,15 @@ namespace NeonCore
         public readonly string CollectLabel;
         /// <summary>Unity: begins wherever the player is (street work), instead of at `Start`.</summary>
         public readonly bool StartsHere;
+        /// <summary>Round 5: the job lends this vehicle (a delivery scooter, a tow truck) instead of the player's car.</summary>
+        public readonly VehicleID? Vehicle;
 
         public MissionDef(MissionID id, string title, string brief, MissionKind kind, int requiredRepLevel,
                           SpawnPoint start, IReadOnlyList<Objective> objectives, double? timeLimit, int baseReward,
                           int baseRepXP, IReadOnlyList<string> objectiveLines, double startingHeat = 0,
                           double pickupHeat = 0, int? clockedObjectives = null, MissionAlarm? alarm = null,
-                          bool startsOnFoot = false, string collectLabel = "LANTERN", bool startsHere = false)
+                          bool startsOnFoot = false, string collectLabel = "LANTERN", bool startsHere = false,
+                          VehicleID? vehicle = null)
         {
             if (objectives.Count != objectiveLines.Count) throw new ArgumentException("one HUD line per objective");
             if (clockedObjectives is int c && (c < 1 || c > objectives.Count)) throw new ArgumentException("clock covers 1...count");
@@ -146,7 +167,7 @@ namespace NeonCore
             Objectives = objectives; TimeLimit = timeLimit; BaseReward = baseReward; BaseRepXP = baseRepXP;
             ObjectiveLines = objectiveLines; StartingHeat = startingHeat; PickupHeat = pickupHeat;
             ClockedObjectives = clockedObjectives; Alarm = alarm; StartsOnFoot = startsOnFoot;
-            CollectLabel = collectLabel; StartsHere = startsHere;
+            CollectLabel = collectLabel; StartsHere = startsHere; Vehicle = vehicle;
         }
 
         /// <summary>True while the clock is still running for this objective index.</summary>

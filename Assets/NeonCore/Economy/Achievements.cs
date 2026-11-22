@@ -72,6 +72,17 @@ namespace NeonCore
             new Achievement("speedDemon", "Speed demon", "Hit 160 km/h.", 160, 500, p => (int)(p.Career.TopSpeed / M * 3.6)),
             new Achievement("drifter", "Sideways", "Hold a drift for 3 seconds.", 30, 300, p => (int)(p.Career.LongestDrift * 10)),
             new Achievement("ghostBuster", "Faster than Nova", "Beat Nova for a Street Challenge gold.", 1, 400, p => p.Challenge.Golds),
+            // Round 5 trophies.
+            new Achievement("explorer", "Local", "Find every neighbourhood in Port Aurora.", Discovery.Areas(District.PortAurora).Count, 800,
+                p => Discovery.AreasFound(p, District.PortAurora)),
+            new Achievement("sightseer", "Sightseer", "See every landmark in Port Aurora.", Discovery.Landmarks.Count, 600, p => Discovery.LandmarksFound(p)),
+            new Achievement("chapterTwo", "Family", "Finish Juno Calder's chapter.", ChapterTwo.All.Count, 1_200, p => ChapterTwo.Finished(p)),
+            new Achievement("raceChampion", "Street royalty", "Beat all three rivals in the street race series.", RaceSeries.Ids.Length, 1_000, p => p.Log.RaceWins.Count),
+            new Achievement("plazaLegend", "Plaza legend", "Score 3,000 in one line at the Sundial skate plaza.", 3_000, 500, p => p.Log.SkateBest),
+            new Achievement("foodRunner", "Hot food, happy tips", "Finish 10 food deliveries.", 10, 400, p => p.Log.Deliveries),
+            new Achievement("hookline", "Hook, line and haul", "Finish 5 tow jobs.", 5, 400, p => p.Log.Tows),
+            new Achievement("cabRegular", "Cab regular", "Take 5 cab rides.", 5, 150, p => p.Log.TaxiRides),
+            new Achievement("vanished", "Now you see me", "Shake the heat with a respray or a quiet car swap.", 1, 250, p => p.Log.Resprays + p.Log.CarSwitches),
         };
 
         public static Achievement Find(string id)

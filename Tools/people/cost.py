@@ -49,6 +49,8 @@ HIDE = {
     "jacket": ["chest", "belly", "shoulderL", "shoulderR", "upperArmL", "upperArmR", "elbowL", "elbowR", "forearmL", "forearmR"],
     "trousers": ["pelvis", "hipL", "hipR", "thighL", "thighR", "kneeL", "kneeR", "shinL", "shinR"],
     "dress": ["belly", "pelvis", "hipL", "hipR", "thighL", "thighR"],
+    "vest": ["chest", "belly"],
+    "boardshorts": ["pelvis", "hipL", "hipR", "thighL", "thighR"],
     "shoes": ["feet"],
 }
 
@@ -56,6 +58,8 @@ OUTFITS = [
     ("tee + jeans + sneakers, crop, short beard (male)", 0, ["tee", "trousers"], "sneaker", "crop", "short"),
     ("tee + jacket + jeans + sneakers, fade (male)", 0, ["tee", "jacket", "trousers"], "sneaker", "fade", None),
     ("dress + heels, long hair (female)", 1, ["dress"], "heel", "long", None),
+    ("work vest + tee + canvas trousers + boots, crop, full beard (male)", 0, ["tee", "vest", "trousers"], "boot", "crop", "full"),
+    ("rash guard + board shorts + sneakers, ponytail (female, beach)", 1, ["tee", "boardshorts"], "sneaker", "ponytail", None),
 ]
 
 
@@ -84,17 +88,32 @@ def main():
             parts["head"] = sum(gg.values()); verts += v
             v, gg = info(hd, he[f"hair_{hair}_f{f}_{lod}"])
             parts["hair"] = sum(gg.values())
+            # draw calls: body, head, each garment, shoes, hair, contact shadow
+            draws = 3 + len(clothes) + 1 + 1
             if beard:
-                v, gg = info(hd, he[f"beard_{beard}_f{f}_{lod}"])
-                parts["beard"] = sum(gg.values()); verts += v
+                key = f"beardc_{beard}_f{f}_hi" if lod == "hi" and f"beardc_{beard}_f{f}_hi" in he else f"beard_{beard}_f{f}_{lod}"
+                v, gg = info(hd, he[key])
+                parts["beard cards" if key.startswith("beardc") else "beard"] = sum(gg.values()); verts += v
+                draws += 1
             if lod == "hi":
                 v, gg = info(hd, he[f"lashes_f{f}_hi"])
                 parts["lashes"] = sum(gg.values())
                 v, gg = info(hd, he["eye"])
                 parts["eyes"] = 2 * sum(gg.values()) + 2 * 240
-                parts["hair cards (approx.)"] = 2 * 250 * 2
+                if f"brows_1_f{f}_hi" in he:
+                    v, gg = info(hd, he[f"brows_1_f{f}_hi"])
+                    parts["brow cards"] = sum(gg.values()); verts += v
+                    draws += 1
+                if f"hairc_{hair}_f{f}_hi" in he:
+                    v, gg = info(hd, he[f"hairc_{hair}_f{f}_hi"])
+                    parts["hair cards"] = sum(gg.values())
+                    draws += 1
+                    if hair in ("buzz", "fade", "crop"):
+                        draws -= 1
+                        parts.pop("hair")          # no shell under the short-cut cards
+                draws += 1 + 4 + 2                 # lashes, eyeballs + corneas, two foot shadows
             total = sum(parts.values())
-            print(f"  {lod:3s} {total:6d} tris drawn, {verts:6d} skinned verts  " + ", ".join(f"{k} {v}" for k, v in parts.items()))
+            print(f"  {lod:3s} {total:6d} tris drawn, {verts:6d} skinned verts, ~{draws} draws  " + ", ".join(f"{k} {v}" for k, v in parts.items()))
     sizes = sum(os.path.getsize(os.path.join(R, x)) for x in os.listdir(R) if x.endswith(".bytes"))
     print(f"people .bytes on disk: {sizes / 1e6:.1f} MB")
 

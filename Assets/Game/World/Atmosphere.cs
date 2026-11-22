@@ -13,6 +13,9 @@ namespace NeonGateway
     /// a saturated golden hour and a warm evening haze; a morning marine layer that rolls in thick over the bay and
     /// the beach (thinner up on the hills) and burns off by late morning; a realtime reflection probe that follows
     /// the camera for the cars' paint and the towers' glass. The night neon and the rain look are unchanged.
+    /// Round 5 (sky): a cloud dome over the skybox (NeonGetaway/SkyDome) - fair-weather cumulus by day that turn gold
+    /// and pink at sunset and close into a grey deck in the rain, stars and a moon at night, and lightning in heavy
+    /// rain (the clouds flash from inside, a cold light washes the street for a moment).
     /// </summary>
     public sealed class Atmosphere
     {
@@ -30,6 +33,19 @@ namespace NeonGateway
         /// <summary>The marine layer now, 0…1 (also drives the fog banks through CityBuilder.MarineLayer).</summary>
         public float Marine { get; private set; }
         ReflectionProbe probe;
+        Material dome;
+        Light lightning;
+        float nextFlash = -1f, flashStart = -10f, flashForced;
+        /// <summary>Lightning brightness now (0 = none).</summary>
+        public float Flash { get; private set; }
+        /// <summary>Preview renders: keep a forced flash at its peak (there is no frame loop to time it).</summary>
+        public bool HoldLightning { get; set; }
+        /// <summary>Flashes so far (for the smoke test).</summary>
+        public int Flashes { get; private set; }
+        /// <summary>The sky dome is in use (its shader was found).</summary>
+        public bool HasDome => dome != null;
+        /// <summary>Cloud cover shown now, 0..1.</summary>
+        public float CloudCover { get; private set; }
         Vector3 probeAt = new Vector3(1e6f, 0, 0);
         float probeHour = -10f, probeClock;
         Vector3 focus = new Vector3(400f, 0f, 300f);
@@ -148,6 +164,8 @@ namespace NeonGateway
             probe.intensity = 1f;
             probe.boxProjection = false;
 
+            MakeDome(parent);
+
             // A few real lights on the nearest lamps (mobile URP keeps a small per-object budget).
             for (int i = 0; i < 6; i++)
             {
@@ -252,9 +270,183 @@ namespace NeonGateway
             if (balance != null) balance.temperature.value = Mathf.Lerp(Mathf.Lerp(2f, evening ? 14f : 8f, golden), -10f, Night) - 6f * Overcast * (1f - Night) - 5f * Marine + gradeTemp;
             if (grain != null) grain.intensity.value = Mathf.Lerp(0.1f, 0.22f, Night);
             currentHour = hour;
+            UpdateSky(hour);
         }
 
         float currentHour;
+
+        // MARK: Sky dome, clouds, stars, lightning (round 5)
+
+        void MakeDome(Transform parent)
+        {
+            var mat = Resources.Load<Material>("Materials/NGSkyDome");
+            Shader sh = mat != null ? mat.shader : Shader.Find("NeonGetaway/SkyDome");
+            if (sh == null || !sh.isSupported) return;
+            dome = mat != null ? new Material(mat) : new Material(sh);
+            dome.SetTexture("_Noise", CloudNoise());
+            var go = new GameObject("SkyDome");
+            go.transform.SetParent(parent, false);
+            go.AddComponent<MeshFilter>().sharedMesh = DomeMesh();
+            var r = go.AddComponent<MeshRenderer>();
+            r.sharedMaterial = dome;
+            r.shadowCastingMode = ShadowCastingMode.Off;
+            r.receiveShadows = false;
+            r.lightProbeUsage = LightProbeUsage.Off;
+            r.reflectionProbeUsage = ReflectionProbeUsage.Off;
+            var lg = new GameObject("Lightning");
+            lg.transform.SetParent(parent, false);
+            lg.transform.rotation = Quaternion.Euler(70f, 30f, 0f);
+            lightning = lg.AddComponent<Light>();
+            lightning.type = LightType.Directional;
+            lightning.color = new Color(0.75f, 0.82f, 1f);
+            lightning.shadows = LightShadows.None;
+            lightning.intensity = 0f;
+            lightning.enabled = false;
+        }
+
+        /// <summary>A unit sphere (upper half and a skirt below the horizon); the shader projects it round the camera.</summary>
+        static Mesh DomeMesh()
+        {
+            const int rings = 10, segs = 32;
+            var v = new List<Vector3>();
+            var t = new List<int>();
+            for (int i = 0; i <= rings; i++)
+            {
+                float el = Mathf.Lerp(-0.25f, Mathf.PI / 2f, i / (float)rings);
+                for (int k = 0; k <= segs; k++)
+                {
+                    float az = k * Mathf.PI * 2f / segs;
+                    v.Add(new Vector3(Mathf.Cos(el) * Mathf.Cos(az), Mathf.Sin(el), Mathf.Cos(el) * Mathf.Sin(az)));
+                }
+            }
+            for (int i = 0; i < rings; i++)
+                for (int k = 0; k < segs; k++)
+                {
+                    int a = i * (segs + 1) + k, b = a + segs + 1;
+                    t.Add(a); t.Add(b); t.Add(a + 1); t.Add(a + 1); t.Add(b); t.Add(b + 1);
+                }
+            var m = new Mesh { name = "SkyDome" };
+            m.SetVertices(v);
+            m.SetTriangles(t, 0);
+            // Never culled: it is drawn round whatever camera renders it.
+            m.bounds = new Bounds(Vector3.zero, Vector3.one * 1e6f);
+            return m;
+        }
+
+        static Texture2D cloudTex;
+
+        /// <summary>Tileable fractal value noise (256², five octaves) for the clouds.</summary>
+        static Texture2D CloudNoise()
+        {
+            if (cloudTex != null) return cloudTex;
+            const int N = 256;
+            cloudTex = new Texture2D(N, N, TextureFormat.R8, true) { name = "fx.clouds", wrapMode = TextureWrapMode.Repeat, filterMode = FilterMode.Bilinear };
+            var px = new byte[N * N];
+            float Lattice(int x, int y, int period, int seed)
+            {
+                x = ((x % period) + period) % period; y = ((y % period) + period) % period;
+                uint h = (uint)(x * 374761393 + y * 668265263 + seed * 982451653);
+                h = (h ^ (h >> 13)) * 1274126177u;
+                return ((h ^ (h >> 16)) & 0xFFFF) / 65535f;
+            }
+            float Value(float u, float w, int period, int seed)
+            {
+                float x = u * period, y = w * period;
+                int x0 = Mathf.FloorToInt(x), y0 = Mathf.FloorToInt(y);
+                float fx = x - x0, fy = y - y0;
+                fx = fx * fx * (3f - 2f * fx); fy = fy * fy * (3f - 2f * fy);
+                float a = Mathf.Lerp(Lattice(x0, y0, period, seed), Lattice(x0 + 1, y0, period, seed), fx);
+                float b = Mathf.Lerp(Lattice(x0, y0 + 1, period, seed), Lattice(x0 + 1, y0 + 1, period, seed), fx);
+                return Mathf.Lerp(a, b, fy);
+            }
+            var vals = new float[N * N];
+            for (int y = 0; y < N; y++)
+                for (int x = 0; x < N; x++)
+                {
+                    float u = x / (float)N, w = y / (float)N;
+                    float n = 0f, amp = 0.5f;
+                    int period = 4;
+                    for (int o = 0; o < 5; o++) { n += Value(u, w, period, o + 1) * amp; amp *= 0.5f; period *= 2; }
+                    vals[y * N + x] = n;
+                }
+            // Rank-equalise: the texture's values are spread evenly over 0..1, so a cover of 0.35 really covers about
+            // 35% of the sky (raw fBm bunches round the middle and the threshold misses it).
+            var order = new int[N * N];
+            for (int i = 0; i < order.Length; i++) order[i] = i;
+            System.Array.Sort((float[])vals.Clone(), order);
+            for (int r = 0; r < order.Length; r++) px[order[r]] = (byte)(r * 255 / (order.Length - 1));
+            cloudTex.SetPixelData(px, 0);
+            cloudTex.Apply(true, true);
+            return cloudTex;
+        }
+
+        /// <summary>A lightning flash now (strength 0..1.5) - previews and the smoke test.</summary>
+        public void ForceLightning(float strength = 1f)
+        {
+            flashForced = strength;
+            flashStart = Time.realtimeSinceStartup;
+            Flashes++;
+            UpdateSky(currentHour);
+        }
+
+        /// <summary>Clouds, sunset colours, stars and the moon, and lightning in heavy rain. Called from SetHour.</summary>
+        void UpdateSky(float hour)
+        {
+            if (dome == null) return;
+            float now = Time.realtimeSinceStartup;
+            // Lightning: in heavy rain, every 6-20 s a double flicker (a bright strike, a dimmer echo).
+            if (Overcast > 0.85f && flashForced <= 0f)
+            {
+                if (nextFlash < 0f || nextFlash > now + 30f) nextFlash = now + Random.Range(4f, 14f);
+                if (now >= nextFlash) { flashStart = now; nextFlash = now + Random.Range(6f, 20f); Flashes++; }
+            }
+            float since = now - flashStart;
+            float strength = flashForced > 0f ? flashForced : 1f;
+            float f = since < 0f || since > 0.6f ? 0f
+                    : since < 0.08f ? 1f : since < 0.16f ? 0.15f : since < 0.26f ? 0.7f : Mathf.Lerp(0.5f, 0f, (since - 0.26f) / 0.34f);
+            if (HoldLightning) f = 1f;
+            else if (since > 0.6f) flashForced = 0f;
+            Flash = f * strength;
+            if (lightning != null)
+            {
+                lightning.enabled = Flash > 0.01f;
+                lightning.intensity = Flash * 2.2f;
+            }
+
+            var sunDir = -Sun.transform.forward;
+            float golden = Mathf.Clamp01(1f - Mathf.Max(0f, sunDir.y) * 2.6f);
+            float day = Mathf.Clamp01(sunDir.y * 5f + 0.4f) * (1f - Night);
+            // Cover: a few fair-weather clouds most of the time (more in the afternoon), a closed deck in the rain.
+            float fair = 0.32f + 0.12f * Mathf.Sin((hour - 9f) / 24f * Mathf.PI * 2f);
+            CloudCover = Mathf.Clamp01(Mathf.Lerp(fair, 0.95f, Overcast) + Marine * 0.25f);
+            dome.SetFloat("_Cover", CloudCover);
+            // Colours: white tops and blue-grey bases by day; gold/salmon/pink at sunset; blue-black at night
+            // (lit faintly by the city glow from below); grey-on-grey under rain.
+            var dayLit = new Color(1.05f, 1.03f, 1f); var dayShade = new Color(0.62f, 0.67f, 0.76f);
+            var sunsetLit = new Color(1.25f, 0.62f, 0.38f); var sunsetShade = new Color(0.55f, 0.36f, 0.46f);
+            var nightLit = new Color(0.1f, 0.1f, 0.14f); var nightShade = new Color(0.05f, 0.05f, 0.08f);
+            var rainLit = new Color(0.55f, 0.57f, 0.6f); var rainShade = new Color(0.3f, 0.32f, 0.35f);
+            var lit = Color.Lerp(Color.Lerp(dayLit, sunsetLit, golden), nightLit, Night);
+            var shade = Color.Lerp(Color.Lerp(dayShade, sunsetShade, golden), nightShade, Night);
+            lit = Color.Lerp(lit, rainLit * (1f - 0.8f * Night), Overcast);
+            shade = Color.Lerp(shade, rainShade * (1f - 0.8f * Night), Overcast);
+            dome.SetColor("_CloudLit", lit);
+            dome.SetColor("_CloudShade", shade);
+            dome.SetColor("_SunCol", Sun.color * (day * (1f - Overcast)));
+            dome.SetVector("_SunDir", sunDir);
+            // The moon: up at night, opposite-ish the sun and a little south.
+            var moonDir = Quaternion.Euler(0f, 160f, 0f) * new Vector3(-sunDir.x, Mathf.Abs(sunDir.y) * 0.8f + 0.25f, -sunDir.z);
+            dome.SetVector("_MoonDir", moonDir.normalized);
+            dome.SetFloat("_Stars", Night * (1f - Overcast) * (1f - Marine));
+            dome.SetFloat("_Moon", Night * (1f - Overcast * 0.9f));
+            dome.SetFloat("_Flash", Flash * 2.5f);
+            dome.SetFloat("_Speed", 1f + 2.5f * Overcast);
+            if (Flash > 0.01f)
+            {
+                RenderSettings.ambientSkyColor += new Color(0.5f, 0.55f, 0.7f) * Flash;
+                RenderSettings.ambientEquatorColor += new Color(0.25f, 0.28f, 0.35f) * Flash;
+            }
+        }
 
         /// <summary>Turns the real point lights on for the lamps nearest the camera at night.</summary>
         public void UpdateLamps(Vector3 focus)
