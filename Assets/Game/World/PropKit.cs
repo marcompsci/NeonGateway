@@ -95,8 +95,8 @@ namespace NeonGateway
                     new TextBoards.Board { Key = "ad.shelter", Lines = new[] { "SUNDIAL", "SODA", "ICE COLD" }, Scales = new[] { 4, 4, 2 }, Top = new Color32(250, 150, 60, 255), Bottom = new Color32(230, 60, 90, 255), Text = white, Accent = new Color32(255, 230, 120, 255), W = 120, H = 220, Motif = 0 },
                     new TextBoards.Board { Key = "harbor", Lines = new[] { "POLICE LINE" }, Scales = new[] { 3 }, Top = new Color32(20, 30, 60, 255), Bottom = new Color32(20, 30, 60, 255), Text = white, W = 140, H = 30 },
                     // interiors (Interiors.cs)
-                    new TextBoards.Board { Key = "store", Lines = new[] { "TIDELINE", "SUPPLY CO" }, Scales = new[] { 4, 2 }, Top = new Color32(30, 30, 34, 255), Bottom = new Color32(30, 30, 34, 255), Text = white, W = 200, H = 70, Motif = 0 },
-                    new TextBoards.Board { Key = "barber", Lines = new[] { "SHARP CORNER", "CUTS & SHAVES" }, Scales = new[] { 3, 2 }, Top = new Color32(120, 20, 24, 255), Bottom = new Color32(90, 14, 18, 255), Text = white, Accent = new Color32(245, 220, 150, 255), W = 220, H = 70, Motif = 1 },
+                    new TextBoards.Board { Key = "store", Lines = new[] { "LOOM & LANTERN", "CLOTHING" }, Scales = new[] { 4, 2 }, Top = new Color32(30, 30, 34, 255), Bottom = new Color32(30, 30, 34, 255), Text = white, W = 200, H = 70, Motif = 0 },
+                    new TextBoards.Board { Key = "barber", Lines = new[] { "GULL POINT", "CLIPPERS" }, Scales = new[] { 3, 2 }, Top = new Color32(120, 20, 24, 255), Bottom = new Color32(90, 14, 18, 255), Text = white, Accent = new Color32(245, 220, 150, 255), W = 220, H = 70, Motif = 1 },
                 };
                 foreach (var stop in StopNames)
                     list.Add(new TextBoards.Board
