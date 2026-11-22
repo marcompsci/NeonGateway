@@ -38,10 +38,11 @@ namespace NeonGateway
             var b = cars.At(at);
             var xf = Matrix4x4.TRS(new Vector3(at.x, Kerb + 0.02f, at.z), Quaternion.Euler(0, yaw, 0), Vector3.one);
             // Scenery copies: opaque glass and no interior (seats, dash, gauges) - nobody looks in, and it keeps the chunk light.
-            var mats = new Material[model.Slots.Length];
-            VehicleLibrary.Fill(mats, model.Slots, paint, default, false, false, null, model, true);
-            for (int s = 0; s < model.Mesh.subMeshCount && s < mats.Length; s++)
-                if (!VehicleLibrary.IsInterior(model.Slots[s])) b.Append(model.Mesh, s, mats[s], xf, sv, sn, suv, st);
+            // Round 6: the exterior copy (interior left out, plain parts merged into the shared atlas material).
+            var mats = new Material[model.ExteriorSlots.Length];
+            VehicleLibrary.Fill(mats, model.ExteriorSlots, paint, default, false, false, null, model, true);
+            for (int s = 0; s < model.ExteriorMesh.subMeshCount && s < mats.Length; s++)
+                b.Append(model.ExteriorMesh, s, mats[s], xf, sv, sn, suv, st);
             foreach (var p in model.Rig)
             {
                 if (p.Kind != 0 || model.Wheels.Length == 0) continue;
@@ -50,9 +51,12 @@ namespace NeonGateway
                 var wm = VehicleLibrary.Materials(model.WheelSlots[wi], paint);
                 for (int s = 0; s < model.Wheels[wi].subMeshCount && s < wm.Length; s++) b.Append(model.Wheels[wi], s, wm[s], wxf, sv, sn, suv, st);
             }
-            // The far layer gets a painted box.
+            // The far layer gets a painted box (round 6: a matte copy of the paint, so it folds into the chunk's
+            // shared plain-colour material instead of costing a draw per paint colour per far chunk).
             var bounds = model.Mesh.bounds;
-            far.At(at).OrientedBox(paint, paint, new Vector3(at.x, Kerb, at.z), new Vector3(bounds.size.x, bounds.size.y * 0.8f, bounds.size.z), yaw);
+            int pi = Mathf.Abs(seed * 7 + 3) % StaticPaints.Length;
+            var farPaint = Mats.Lit("car.static.far" + pi, StaticPaints[pi], 0.5f);
+            far.At(at).OrientedBox(farPaint, farPaint, new Vector3(at.x, Kerb, at.z), new Vector3(bounds.size.x, bounds.size.y * 0.8f, bounds.size.z), yaw);
             StaticCars++;
         }
 

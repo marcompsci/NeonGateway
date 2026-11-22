@@ -7,9 +7,9 @@ Run this before every TestFlight upload. A failing or skipped step never counts 
 1. Close the project in the Unity Editor. Make sure `Tools/unity_check_watch.command` is running in Terminal.
 2. Full check: `touch Logs/check_request`, then wait for `DONE.` in `Logs/check/SUMMARY.txt`:
    - 0 compile errors
-   - EditMode tests: `failed="0"` (the 129 NeonCore tests)
+   - EditMode tests: `failed="0"` (the NeonCore tests: 330 in the cloud run of 21 Nov)
    - renders OK
-   - smoke test `OK`, including `knockout ... recovered=True`
+   - smoke test `OK`, including `knockout ... recovered=True` and the nine round-6 lines (`messages`, `map filters`, `retry`, `difficulty`, `spatial audio`, `stations`, `replay`, `save slots`, `help` ... `ok`)
 3. Build, archive and gate without installing:
    `touch Logs/ios_noinstall Logs/ios_archive Logs/ios_request Logs/check_request`
    and wait for `DONE.` in `Logs/ios/SUMMARY.txt`.

@@ -135,11 +135,12 @@ namespace NeonGateway
             Missions.Sound += c => { Audio.Sfx(c); CaptionFor(c); };
 
             NewCity();
-            player = new HumanView(Looks.FromProfile(Session.Progress.Profile), world, true);
+            player = new HumanView(PlayerLook(), world, true);
             InitAnimation();
             sky.SetHour(hour);
             Session.SettingsChanged += ApplySettings;
             ApplySettings();
+            InitUx();   // Round 6 (UI/UxFeatures.cs)
             Application.lowMemory -= OnLowMemory;
             Application.lowMemory += OnLowMemory;
 
@@ -166,7 +167,7 @@ namespace NeonGateway
             Creator.Done += p =>
             {
                 Session.CreatePlayer(p);
-                player.SetLook(Looks.FromProfile(Session.Progress.Profile));
+                player.SetLook(PlayerLook());
                 EnterPlaying();
                 Hud.Toast($"Welcome to Port Aurora, {Session.Progress.Profile.Name}");
             };
@@ -182,7 +183,7 @@ namespace NeonGateway
         // MARK: Modes and overlays
 
         /// <summary>The street waits: paused, phone or results open, a settings panel, or making a character.</summary>
-        public bool Frozen => State == Mode.Creating || Pause.IsOpen || Phone.IsOpen || Results.IsOpen || Settings.IsOpen || Photo.IsOpen || JobCam.Active || TaxiRiding;
+        public bool Frozen => State == Mode.Creating || Pause.IsOpen || Phone.IsOpen || Results.IsOpen || Settings.IsOpen || Photo.IsOpen || JobCam.Active || TaxiRiding || ReplayActive || LifeFrozen;
         public bool Paused => Pause.IsOpen;
 
         void EnterTitle()
@@ -218,7 +219,7 @@ namespace NeonGateway
 
         public void OpenPause()
         {
-            if (State != Mode.Playing || Pause.IsOpen || Photo.IsOpen) return;
+            if (State != Mode.Playing || Pause.IsOpen || Photo.IsOpen || ReplayActive) return;
             Phone.Close();
             var zone = City.District.NeighborhoodName(City.PlayerPosition);
             Pause.Open($"{zone ?? "Port Aurora"}  ·  {Ui.Credits(Session.Progress.Credits)}  ·  rep level {Session.Progress.RepLevel}");
@@ -238,7 +239,7 @@ namespace NeonGateway
 
         public void OpenPhone(PhoneUI.App app = PhoneUI.App.Home)
         {
-            if (State != Mode.Playing || Pause.IsOpen || Results.IsOpen || Photo.IsOpen || JobCam.Active) return;
+            if (State != Mode.Playing || Pause.IsOpen || Results.IsOpen || Photo.IsOpen || JobCam.Active || ReplayActive) return;
             Phone.Show(app);
             Controls.SetVisible(false);
         }
@@ -355,7 +356,7 @@ namespace NeonGateway
             accumulator = 0;
             ResetFeatures();
             NewCity();
-            player.SetLook(Looks.FromProfile(Session.Progress.Profile));
+            player.SetLook(PlayerLook());
             Hud.ResetCounters();
         }
 
@@ -400,6 +401,7 @@ namespace NeonGateway
             FeaturesTick(dt);
             Sync(frozen ? 0f : dt, dt);
             FeaturesLateTick(frozen ? 0f : dt, dt);
+            UxLateTick(frozen ? 0f : dt, dt);
             lampTimer -= dt;
             if (lampTimer <= 0) { lampTimer = 0.5f; sky.UpdateLamps(Camera.Cam.transform.position); }
             Audio.Tick(dt, City, !frozen && State == Mode.Playing && Recovering <= 0, State == Mode.Title);
@@ -472,7 +474,9 @@ namespace NeonGateway
             var before = car != null ? car.State.Position : City.Foot.Position;
             var velBefore = car != null ? car.State.Velocity : Vec2.Zero;
             int carIndex = City.CurrentVehicleIndex ?? -1;
+            UxBeforeStep();
             var events = City.Step(vin, actions, VehicleDynamics.FixedStep);
+            UxAfterStep();
             AfterStep(carIndex, velBefore, events);
             AnimEvents(events);
             if (City.CurrentVehicle != null && car != null) tutorialDriven += (City.CurrentVehicle.State.Position - before).Length;
@@ -845,6 +849,7 @@ namespace NeonGateway
                 Camera.Cam.fieldOfView = 42f;
                 Camera.Snap();
             }
+            else if (State == Mode.Playing && PoseLife(realDt)) { }   // Round 6: inside a room, or a street activity
             else if (car != null && cityCar != null)
             {
                 player.AirLift = 0f;

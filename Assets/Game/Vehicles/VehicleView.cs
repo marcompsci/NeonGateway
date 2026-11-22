@@ -141,14 +141,17 @@ namespace NeonGateway
             mesh = Object.Instantiate(m.Mesh);
             mesh.name = m.Mesh.name + " (lhd)";
             var v = mesh.vertices;
+            var uvs = mesh.uv;
             var moved = new bool[v.Length];
             for (int k = 0; k < mesh.subMeshCount; k++)
             {
-                if (m.Slots[k] != VehicleLibrary.Slot.Trim) continue;
+                bool atlas = m.Slots[k] == VehicleLibrary.Slot.Atlas;
+                if (m.Slots[k] != VehicleLibrary.Slot.Trim && !atlas) continue;
                 var idx = mesh.GetTriangles(k);
                 for (int t = 0; t < idx.Length; t += 3)
                 {
                     int a = idx[t], b = idx[t + 1], c = idx[t + 2];
+                    if (atlas && VehicleLibrary.AtlasSlotOf(uvs[a]) != VehicleLibrary.Slot.Trim) continue;
                     if ((v[a] - sw).sqrMagnitude < 0.04f && (v[b] - sw).sqrMagnitude < 0.04f && (v[c] - sw).sqrMagnitude < 0.04f)
                     { moved[a] = moved[b] = moved[c] = true; }
                 }
@@ -399,8 +402,7 @@ namespace NeonGateway
                 bodyRenderer.sharedMaterials = farMats;
             }
             else bodyRenderer.sharedMaterials = bodyMats;
-            if (doorRenderer != null) doorRenderer.sharedMaterials = bodyMats;
-            if (swRenderer != null) swRenderer.sharedMaterials = bodyMats;
+            PartMaterials(bodyMats);
             if (needleRenderers != null) foreach (var r in needleRenderers) if (r != null) r.sharedMaterial = NeedleMat(lamps.Night);
         }
 
@@ -563,8 +565,7 @@ namespace NeonGateway
             ghost = m;
             bodyRenderer.sharedMaterials = Fill(model.Slots.Length, m);
             if (needleRenderers != null) foreach (var r in needleRenderers) if (r != null) r.enabled = false;
-            if (doorRenderer != null) doorRenderer.sharedMaterials = bodyRenderer.sharedMaterials;
-            if (swRenderer != null) swRenderer.sharedMaterials = bodyRenderer.sharedMaterials;
+            PartMaterials(bodyRenderer.sharedMaterials);
             bodyRenderer.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
             foreach (var (wr, slots) in wheelRenderers)
             {
@@ -851,8 +852,11 @@ namespace NeonGateway
 
         sealed class Split
         {
-            public Mesh Body, Door, Wheel;
+            public Mesh Body, Door, Wheel, Jamb;
             public int[][] BodyTris;
+            /// <summary>Round 6: the body sub-mesh (material) each sub-mesh of the door, wheel and jamb parts uses -
+            /// the parts carry only the sub-meshes they need (fewer draw calls).</summary>
+            public int[] DoorSubs, WheelSubs, JambSubs;
             public Vector3 Hinge, WheelCentre;
             public float Side, DoorRear, DoorTop, DoorFront;
         }
@@ -860,8 +864,24 @@ namespace NeonGateway
         static readonly Dictionary<string, Split> splits = new Dictionary<string, Split>();
         Split split;
         Transform doorPivot, swPivot;
-        MeshRenderer doorRenderer, swRenderer;
+        MeshRenderer doorRenderer, swRenderer, jambRenderer;
+        Material[] doorMats, swMats, jambMats;
         float doorOpen;
+
+        /// <summary>The door, wheel and jamb parts take their materials from the body's (by sub-mesh), no allocation.</summary>
+        void PartMaterials(Material[] from)
+        {
+            if (split == null) return;
+            void Set(MeshRenderer r, Material[] mats, int[] subs)
+            {
+                if (r == null || mats == null) return;
+                for (int i = 0; i < subs.Length; i++) mats[i] = subs[i] < from.Length ? from[subs[i]] : from[0];
+                r.sharedMaterials = mats;
+            }
+            Set(doorRenderer, doorMats, split.DoorSubs);
+            Set(swRenderer, swMats, split.WheelSubs);
+            Set(jambRenderer, jambMats, split.JambSubs);
+        }
 
         /// <summary>Driver's door: 0 shut .. 1 open (about 68 degrees on its front hinge).</summary>
         public float DoorOpen
@@ -949,7 +969,7 @@ namespace NeonGateway
             dgo.transform.SetParent(doorPivot, false);
             dgo.AddComponent<MeshFilter>().sharedMesh = split.Door;
             doorRenderer = dgo.AddComponent<MeshRenderer>();
-            doorRenderer.sharedMaterials = bodyRenderer.sharedMaterials;
+            doorMats = new Material[split.DoorSubs.Length];
             if (split.Wheel != null)
             {
                 swPivot = new GameObject("SteeringWheel").transform;
@@ -959,9 +979,20 @@ namespace NeonGateway
                 sgo.transform.SetParent(swPivot, false);
                 sgo.AddComponent<MeshFilter>().sharedMesh = split.Wheel;
                 swRenderer = sgo.AddComponent<MeshRenderer>();
-                swRenderer.sharedMaterials = bodyRenderer.sharedMaterials;
+                swMats = new Material[split.WheelSubs.Length];
                 swRenderer.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
             }
+            if (split.Jamb != null)
+            {
+                // Round 6: the door opening's jambs, sill, header and floor (solid with the door open).
+                var jgo = new GameObject("Jamb");
+                jgo.transform.SetParent(body, false);
+                jgo.AddComponent<MeshFilter>().sharedMesh = split.Jamb;
+                jambRenderer = jgo.AddComponent<MeshRenderer>();
+                jambMats = new Material[split.JambSubs.Length];
+                jambRenderer.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
+            }
+            PartMaterials(bodyRenderer.sharedMaterials);
             if (ghost != null) SetGhost(ghost);
         }
 
@@ -997,21 +1028,25 @@ namespace NeonGateway
             var wheelTris = new List<int>[subs];
             float doorTop = 0f, hingeX = 0f;
             int doorCount = 0;
+            var uvs = mesh.uv;
             for (int k = 0; k < subs; k++)
             {
                 var idx = mesh.GetTriangles(k);
                 var keep = new List<int>(idx.Length);
                 doorTris[k] = new List<int>();
                 wheelTris[k] = new List<int>();
-                var slot = m.Slots[k];
-                bool doorSlot = slot == VehicleLibrary.Slot.Paint || slot == VehicleLibrary.Slot.Glass || slot == VehicleLibrary.Slot.Trim || slot == VehicleLibrary.Slot.Chrome
-                                || slot == VehicleLibrary.Slot.Livery || slot == VehicleLibrary.Slot.Livery2;
-                // The door card (the body's inner skin, facing in) swings with the door too.
-                bool cardSlot = slot == VehicleLibrary.Slot.Dash;
+                var subSlot = m.Slots[k];
+                bool atlas = subSlot == VehicleLibrary.Slot.Atlas;
                 for (int t = 0; t < idx.Length; t += 3)
                 {
                     int i0 = idx[t], i1 = idx[t + 1], i2 = idx[t + 2];
                     Vector3 a = verts[i0], c1 = verts[i1], c2 = verts[i2];
+                    // Round 6: inside the merged atlas sub-mesh the UV tells which part a triangle was.
+                    var slot = atlas ? VehicleLibrary.AtlasSlotOf(uvs[i0]) : subSlot;
+                    bool doorSlot = slot == VehicleLibrary.Slot.Paint || slot == VehicleLibrary.Slot.Glass || slot == VehicleLibrary.Slot.Trim || slot == VehicleLibrary.Slot.Chrome
+                                    || slot == VehicleLibrary.Slot.Livery || slot == VehicleLibrary.Slot.Livery2;
+                    // The door card (the body's inner skin, facing in) swings with the door too.
+                    bool cardSlot = slot == VehicleLibrary.Slot.Dash;
                     if (hasWheel && slot == VehicleLibrary.Slot.Trim
                         && (a - sw).sqrMagnitude < 0.04f && (c1 - sw).sqrMagnitude < 0.04f && (c2 - sw).sqrMagnitude < 0.04f)
                     {
@@ -1050,39 +1085,232 @@ namespace NeonGateway
             split.Body = Object.Instantiate(mesh);
             split.Body.name = mesh.name + " (doorless)";
             for (int k = 0; k < subs; k++) split.Body.SetTriangles(bodyTris[k], k, false);
-            split.Door = Part(mesh.name + " door", verts, norms, mesh.uv, doorTris, split.Hinge);
+            var door = new PartMesh(verts, norms, uvs, split.Hinge);
+            for (int k = 0; k < subs; k++) door.Copy(k, doorTris[k]);
+            int paintSub = System.Array.IndexOf(m.Slots, VehicleLibrary.Slot.Paint);
+            if (paintSub < 0) paintSub = System.Array.IndexOf(m.Slots, VehicleLibrary.Slot.Livery);
+            int atlasSub = System.Array.IndexOf(m.Slots, VehicleLibrary.Slot.Atlas);
+            int glassSub = System.Array.IndexOf(m.Slots, VehicleLibrary.Slot.Glass);
+            Mesh jamb = null;
+            int[] jambSubs = null;
+            if (paintSub >= 0 && atlasSub >= 0)
+                jamb = Openings(verts, doorTris, glassSub, paintSub, atlasSub, side, doorRear, doorFront, doorTop, seat, b, split.Hinge, door, out jambSubs);
+            split.Door = door.Bake(mesh.name + " door", out split.DoorSubs);
+            split.Jamb = jamb;
+            split.JambSubs = jambSubs;
             bool anyWheel = false;
             foreach (var l in wheelTris) anyWheel |= l.Count > 0;
-            split.Wheel = anyWheel ? Part(mesh.name + " wheel", verts, norms, mesh.uv, wheelTris, sw) : null;
+            if (anyWheel)
+            {
+                var wheel = new PartMesh(verts, norms, uvs, sw);
+                for (int k = 0; k < subs; k++) wheel.Copy(k, wheelTris[k]);
+                split.Wheel = wheel.Bake(mesh.name + " wheel", out split.WheelSubs);
+            }
             return split;
         }
 
-        /// <summary>A compact mesh of some triangles of the body, positioned relative to `origin`.</summary>
-        static Mesh Part(string name, Vector3[] verts, Vector3[] norms, Vector2[] uvs, List<int>[] tris, Vector3 origin)
+        /// <summary>
+        /// Round 6: what the cut-out door leaves behind, so the opening looks solid from outside and in. The body gets
+        /// the hinge-pillar and lock-pillar faces (painted, the door's depth deep), the header over the window, a sill
+        /// with a dark scuff plate and a carpeted floor across to the tunnel; the door gets its own depth - front, rear
+        /// and bottom edges, the window ledge (rubber) and an inner card - all following the door skin's measured
+        /// profile (outer half-width per height). Returns the jamb mesh (body space, two sub-meshes: paint, atlas).
+        /// </summary>
+        static Mesh Openings(Vector3[] verts, List<int>[] doorTris, int glassSub, int paintSub, int atlasSub, float side,
+                             float rear, float front, float top, Vector3 seat, Bounds b, Vector3 hinge, PartMesh door, out int[] jambSubs)
         {
-            var map = new Dictionary<int, int>();
-            var v = new List<Vector3>(); var n = new List<Vector3>(); var u = new List<Vector2>();
-            var subs = new List<int>[tris.Length];
-            for (int k = 0; k < tris.Length; k++)
+            // The door skin's outer half-width per height (14 bands), from its own vertices.
+            const int Bands = 14;
+            float yBot = float.MaxValue, belt = float.MaxValue;
+            for (int k = 0; k < doorTris.Length; k++)
+                foreach (int i in doorTris[k])
+                {
+                    yBot = Mathf.Min(yBot, verts[i].y);
+                    if (k == glassSub) belt = Mathf.Min(belt, verts[i].y);
+                }
+            if (yBot >= top) { jambSubs = null; return null; }
+            if (belt == float.MaxValue || belt < yBot + 0.2f) belt = Mathf.Lerp(yBot, top, 0.55f);
+            float band = (top - yBot) / Bands;
+            // per height band: the outermost door-skin vertex within a slice of z (the edge being modelled), gaps
+            // filled from the neighbours, then a 3-band median (a mirror housing or a handle doesn't spike it)
+            float[] Profile(float z0, float z1)
             {
-                subs[k] = new List<int>(tris[k].Count);
-                foreach (int i in tris[k])
+                var xo = new float[Bands + 1];
+                var has = new bool[Bands + 1];
+                for (int k = 0; k < doorTris.Length; k++)
+                    foreach (int i in doorTris[k])
+                    {
+                        var v = verts[i];
+                        if (v.z < z0 || v.z > z1) continue;
+                        int bi = Mathf.Clamp(Mathf.RoundToInt((v.y - yBot) / band), 0, Bands);
+                        float x = v.x * side;
+                        if (!has[bi] || x > xo[bi]) { xo[bi] = x; has[bi] = true; }
+                    }
+                for (int i = 0; i <= Bands; i++)
+                {
+                    if (has[i]) continue;
+                    int lo = i - 1, hi = i + 1;
+                    while (lo >= 0 && !has[lo]) lo--;
+                    while (hi <= Bands && !has[hi]) hi++;
+                    xo[i] = lo >= 0 && hi <= Bands ? Mathf.Lerp(xo[lo], xo[hi], (i - lo) / (float)(hi - lo)) : lo >= 0 ? xo[lo] : hi <= Bands ? xo[hi] : b.extents.x;
+                }
+                var med = new float[Bands + 1];
+                for (int i = 0; i <= Bands; i++)
+                {
+                    float a0 = xo[Mathf.Max(0, i - 1)], a1 = xo[i], a2 = xo[Mathf.Min(Bands, i + 1)];
+                    med[i] = Mathf.Max(Mathf.Min(a0, a1), Mathf.Min(Mathf.Max(a0, a1), a2));
+                }
+                return med;
+            }
+            var xRear = Profile(rear - 0.05f, rear + 0.25f);
+            var xFront = Profile(front - 0.25f, front + 0.05f);
+            var xAll = Profile(rear - 0.05f, front + 0.05f);
+            float XP(float[] xo, float y)
+            {
+                float f = Mathf.Clamp((y - yBot) / band, 0f, Bands);
+                int i = Mathf.Min((int)f, Bands - 1);
+                return Mathf.Lerp(xo[i], xo[i + 1], f - i);
+            }
+            float X(float y) => XP(xAll, y);
+            const float Depth = 0.085f;           // door and pillar depth
+            var trim = VehicleLibrary.AtlasUv(VehicleLibrary.Slot.Trim);
+            var carpet = VehicleLibrary.AtlasUv(VehicleLibrary.Slot.Seat);
+            var card = VehicleLibrary.AtlasUv(VehicleLibrary.Slot.Dash);
+            var plate = VehicleLibrary.AtlasUv(VehicleLibrary.Slot.Carbon);      // dark scuff plate
+            Vector3 P(float x, float y, float z) => new Vector3(side * x, y, z);
+            var outward = new Vector3(side, 0f, 0f);
+
+            // --- the body: pillars, header, sill, floor
+            var j = new PartMesh(null, null, null, Vector3.zero);
+            float sill = Mathf.Clamp(seat.y - 0.24f, yBot + 0.07f, belt - 0.15f);
+            float floorY = Mathf.Max(yBot + 0.02f, sill - 0.09f);
+            float zf = front - 0.004f, zr = rear + 0.004f;
+            for (int i = 0; i < Bands; i++)
+            {
+                float y0 = yBot + band * i, y1 = y0 + band;
+                if (y1 <= sill) continue;
+                y0 = Mathf.Max(y0, sill);
+                float f0 = XP(xFront, y0) - 0.006f, f1 = XP(xFront, y1) - 0.006f;
+                float r0 = XP(xRear, y0) - 0.006f, r1 = XP(xRear, y1) - 0.006f;
+                // hinge pillar (faces the rear) and lock pillar (faces the front), painted like the car
+                j.Quad(paintSub, P(f0, y0, zf), P(f0 - Depth, y0, zf), P(f1 - Depth, y1, zf), P(f1, y1, zf), Vector3.back, Vector2.zero);
+                j.Quad(paintSub, P(r0, y0, zr), P(r0 - Depth, y0, zr), P(r1 - Depth, y1, zr), P(r1, y1, zr), Vector3.forward, Vector2.zero);
+                // rubber seal strip along the inner edge of both pillars
+                j.Quad(atlasSub, P(f0 - Depth, y0, zf), P(f0 - Depth, y0, zf + 0.02f), P(f1 - Depth, y1, zf + 0.02f), P(f1 - Depth, y1, zf), -outward, trim);
+                j.Quad(atlasSub, P(r0 - Depth, y0, zr), P(r0 - Depth, y0, zr - 0.02f), P(r1 - Depth, y1, zr - 0.02f), P(r1 - Depth, y1, zr), -outward, trim);
+            }
+            // header over the opening (faces down)
+            float ht = X(top) - 0.006f;
+            j.Quad(paintSub, P(ht, top - 0.002f, zr), P(ht - Depth, top - 0.002f, zr), P(ht - Depth, top - 0.002f, zf), P(ht, top - 0.002f, zf), Vector3.down, Vector2.zero);
+            // sill: painted outer face (behind the shut door), scuff plate on top, inner face down to the floor
+            float sx = X(sill) - 0.012f;
+            j.Quad(paintSub, P(sx, yBot + 0.01f, zr), P(sx, sill, zr), P(sx, sill, zf), P(sx, yBot + 0.01f, zf), outward, Vector2.zero);
+            j.Quad(atlasSub, P(sx, sill, zr), P(sx - Depth - 0.05f, sill, zr), P(sx - Depth - 0.05f, sill, zf), P(sx, sill, zf), Vector3.up, plate);
+            j.Quad(atlasSub, P(sx - Depth - 0.05f, sill, zr), P(sx - Depth - 0.05f, floorY, zr), P(sx - Depth - 0.05f, floorY, zf), P(sx - Depth - 0.05f, sill, zf), -outward, carpet);
+            // sill ends (closing the box against the pillars)
+            j.Quad(paintSub, P(sx, yBot + 0.01f, zf), P(sx, sill, zf), P(sx - Depth - 0.05f, sill, zf), P(sx - Depth - 0.05f, yBot + 0.01f, zf), Vector3.back, Vector2.zero);
+            j.Quad(paintSub, P(sx, yBot + 0.01f, zr), P(sx, sill, zr), P(sx - Depth - 0.05f, sill, zr), P(sx - Depth - 0.05f, yBot + 0.01f, zr), Vector3.forward, Vector2.zero);
+            // floor: carpet from the sill across to the middle of the car, the length of the opening
+            float fx = sx - Depth - 0.05f;
+            j.Quad(atlasSub, P(fx, floorY, zr - 0.1f), P(0.02f, floorY, zr - 0.1f), P(0.02f, floorY, zf + 0.15f), P(fx, floorY, zf + 0.15f), Vector3.up, carpet);
+            var jamb = j.Bake("jamb", out jambSubs);
+
+            // --- the door: its depth and inner card (door space = body space minus the hinge)
+            var o = -hinge;
+            float dr = rear + 0.006f, df = front - 0.006f;
+            for (int i = 0; i < Bands; i++)
+            {
+                float y0 = yBot + band * i, y1 = y0 + band;
+                float a0 = X(y0), a1 = X(y1);
+                bool glass = y0 >= belt;
+                // rear (lock) and front (hinge) edges: painted below the window; above it only a thin rubber
+                // channel round the glass
+                float d0 = glass ? 0.02f : Depth, d1 = glass ? 0.02f : Depth;
+                int edgeSub = glass ? atlasSub : paintSub;
+                var edgeUv = glass ? trim : Vector2.zero;
+                float er0 = XP(xRear, y0), er1 = XP(xRear, y1), ef0 = XP(xFront, y0), ef1 = XP(xFront, y1);
+                door.Quad(edgeSub, P(er0, y0, dr) + o, P(er0 - d0, y0, dr) + o, P(er1 - d1, y1, dr) + o, P(er1, y1, dr) + o, Vector3.back, edgeUv);
+                door.Quad(edgeSub, P(ef0, y0, df) + o, P(ef0 - d0, y0, df) + o, P(ef1 - d1, y1, df) + o, P(ef1, y1, df) + o, Vector3.forward, edgeUv);
+                if (glass) continue;
+                // inner card, below the window
+                float c1 = Mathf.Min(y1, belt);
+                door.Quad(atlasSub, P(a0 - Depth, y0, dr) + o, P(a0 - Depth, y0, df) + o, P(X(c1) - Depth, c1, df) + o, P(X(c1) - Depth, c1, dr) + o, -outward, card);
+            }
+            // bottom edge (faces down) and the window ledge (faces up, rubber)
+            float xb = X(yBot);
+            door.Quad(paintSub, P(xb, yBot, dr) + o, P(xb - Depth, yBot, dr) + o, P(xb - Depth, yBot, df) + o, P(xb, yBot, df) + o, Vector3.down, Vector2.zero);
+            float xl = X(belt);
+            door.Quad(atlasSub, P(xl, belt, dr) + o, P(xl - Depth, belt, dr) + o, P(xl - Depth, belt, df) + o, P(xl, belt, df) + o, Vector3.up, trim);
+            return jamb;
+        }
+
+        /// <summary>A compact mesh from some triangles of the body plus extra quads: only the sub-meshes that have
+        /// triangles, positioned relative to `origin`. `Src` keeps each sub-mesh's body sub-mesh (its material).</summary>
+        sealed class PartMesh
+        {
+            readonly Vector3[] verts, norms;
+            readonly Vector2[] uvs;
+            readonly Vector3 origin;
+            readonly Dictionary<int, int> map = new Dictionary<int, int>();
+            readonly List<Vector3> v = new List<Vector3>(), n = new List<Vector3>();
+            readonly List<Vector2> u = new List<Vector2>();
+            readonly List<List<int>> t = new List<List<int>>();
+            readonly List<int> src = new List<int>();
+
+            public PartMesh(Vector3[] verts, Vector3[] norms, Vector2[] uvs, Vector3 origin)
+            {
+                this.verts = verts; this.norms = norms; this.uvs = uvs; this.origin = origin;
+            }
+
+            List<int> Sub(int s)
+            {
+                int i = src.IndexOf(s);
+                if (i < 0) { src.Add(s); t.Add(new List<int>()); i = src.Count - 1; }
+                return t[i];
+            }
+
+            public void Copy(int sub, List<int> tris)
+            {
+                if (tris.Count == 0) return;
+                var l = Sub(sub);
+                foreach (int i in tris)
                 {
                     if (!map.TryGetValue(i, out int j))
                     {
                         j = v.Count; map[i] = j;
                         v.Add(verts[i] - origin); n.Add(norms[i]); u.Add(uvs != null && i < uvs.Length ? uvs[i] : Vector2.zero);
                     }
-                    subs[k].Add(j);
+                    l.Add(j);
                 }
             }
-            var mesh = new Mesh { name = name, indexFormat = v.Count > 65000 ? UnityEngine.Rendering.IndexFormat.UInt32 : UnityEngine.Rendering.IndexFormat.UInt16 };
-            mesh.SetVertices(v); mesh.SetNormals(n); mesh.SetUVs(0, u);
-            mesh.subMeshCount = tris.Length;
-            for (int k = 0; k < tris.Length; k++) mesh.SetTriangles(subs[k], k);
-            mesh.RecalculateBounds();
-            mesh.RecalculateTangents();
-            return mesh;
+
+            /// <summary>A flat quad facing `normal` (the winding is fixed up to face it), one UV for all corners.</summary>
+            public void Quad(int sub, Vector3 a, Vector3 b, Vector3 c, Vector3 d, Vector3 normal, Vector2 uv)
+            {
+                if ((b - a).sqrMagnitude < 1e-8f && (c - b).sqrMagnitude < 1e-8f) return;
+                var l = Sub(sub);
+                int s = v.Count;
+                v.Add(a); v.Add(b); v.Add(c); v.Add(d);
+                var nn = normal.normalized;
+                n.Add(nn); n.Add(nn); n.Add(nn); n.Add(nn);
+                u.Add(uv); u.Add(uv); u.Add(uv); u.Add(uv);
+                // Unity's front faces wind clockwise seen from the front: Cross(b - a, c - a) points at the viewer.
+                bool flip = Vector3.Dot(Vector3.Cross(b - a, c - a) + Vector3.Cross(c - a, d - a), nn) < 0f;
+                if (!flip) { l.Add(s); l.Add(s + 1); l.Add(s + 2); l.Add(s); l.Add(s + 2); l.Add(s + 3); }
+                else { l.Add(s); l.Add(s + 2); l.Add(s + 1); l.Add(s); l.Add(s + 3); l.Add(s + 2); }
+            }
+
+            public Mesh Bake(string name, out int[] subs)
+            {
+                var mesh = new Mesh { name = name, indexFormat = v.Count > 65000 ? UnityEngine.Rendering.IndexFormat.UInt32 : UnityEngine.Rendering.IndexFormat.UInt16 };
+                mesh.SetVertices(v); mesh.SetNormals(n); mesh.SetUVs(0, u);
+                mesh.subMeshCount = t.Count;
+                for (int k = 0; k < t.Count; k++) mesh.SetTriangles(t[k], k);
+                mesh.RecalculateBounds();
+                mesh.RecalculateTangents();
+                subs = src.ToArray();
+                return mesh;
+            }
         }
     }
 }

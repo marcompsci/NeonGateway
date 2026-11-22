@@ -78,9 +78,14 @@ namespace NeonGateway
         /// <summary>The hint line for the current context, or null while touch is in use.</summary>
         public string Prompts(bool inCar, bool inMenu) => !Active ? null : inMenu ? menus : inCar ? driving : onFoot;
 
+        /// <summary>Round 6: an open screen that should hold the controller focus instead (null = the usual menu).</summary>
+        public Fader Override;
+
         /// <summary>Keeps a button selected inside the open menu so the d-pad has somewhere to start.</summary>
         public void KeepFocus(Fader menu, float dt)
         {
+            // Round 6: a screen the game's menu order doesn't know about (replay, save slots) takes the focus.
+            if (Override != null && Override.Shown) menu = Override;
             if (!Active || menu == null) return;
             focusClock -= dt;
             if (focusClock > 0) return;

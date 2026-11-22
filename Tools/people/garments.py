@@ -294,6 +294,10 @@ def add_hems(S, T, N, depth=0.045, thick=0.0035):
             continue
         a1, b1 = copy[a], copy[b]
         lip += [[b, a, a1], [b, a1, b1]]
+    # round 6: a rolled edge - the outer surface swells a little near the edge (the hem's own thickness shows in
+    # silhouette instead of a knife edge), most at the edge itself
+    roll = np.where(near, np.clip(1.0 - dist / max(depth * 0.5, 1e-6), 0, 1), 0.0)
+    S = S + N * (thick * 0.45 * roll)[:, None]
     S2 = np.concatenate([S, S_in])
     T2 = np.concatenate([T, facing, np.array(lip, np.int64).reshape(-1, 3)])
     src = np.concatenate([np.arange(n), fv])

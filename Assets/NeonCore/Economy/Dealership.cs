@@ -4,7 +4,7 @@ using System.Collections.Generic;
 namespace NeonCore
 {
     /// <summary>Why the dealership said no (Swift `CarLineup.Refusal`).</summary>
-    public enum CarRefusalKind { NotForSale, NeedsRep, NeedsGolds, NotEnoughCredits, GarageFull, AlreadyOwned }
+    public enum CarRefusalKind { NotForSale, NeedsRep, NeedsGolds, NotEnoughCredits, GarageFull, AlreadyOwned, NeedsMeetRep }
 
     public readonly struct CarRefusal : IEquatable<CarRefusal>
     {
@@ -26,6 +26,7 @@ namespace NeonCore
                 case CarRefusalKind.NeedsGolds: return $"Win {Amount} more Street Challenge gold{(Amount == 1 ? "" : "s")}.";
                 case CarRefusalKind.NotEnoughCredits: return $"You're ¢{Amount:N0} short.";
                 case CarRefusalKind.GarageFull: return "Your garage is full. Sell a car first.";
+                case CarRefusalKind.NeedsMeetRep: return $"Needs {Amount} rep at the Ironside Night Meet.";
                 default: return "You already have one.";
             }
         }
@@ -53,6 +54,7 @@ namespace NeonCore
             if (p.Garage.Count >= GarageRules.Slots) return new CarRefusal(CarRefusalKind.GarageFull);
             if (e.Tier == CarTier.Legendary)
                 return p.Challenge.Golds >= e.Golds ? (CarRefusal?)null : new CarRefusal(CarRefusalKind.NeedsGolds, e.Golds - p.Challenge.Golds);
+            if (model == CarMeet.RareCar && p.Life.MeetRep < CarMeet.RareCarRep) return new CarRefusal(CarRefusalKind.NeedsMeetRep, CarMeet.RareCarRep);
             if (ProgressionRules.Level(p.ReputationXP) < e.RepLevel) return new CarRefusal(CarRefusalKind.NeedsRep, e.RepLevel);
             if (p.Credits < e.Price) return new CarRefusal(CarRefusalKind.NotEnoughCredits, e.Price - p.Credits);
             return null;
@@ -69,7 +71,15 @@ namespace NeonCore
                 p.Books.Record(-e.Price, LedgerCategory.Investments, $"Bought a {model.Spec().DisplayName}", now);
                 p.Career.CarsBought += 1;
             }
-            p.Garage.Add(new OwnedVehicle(model));
+            var bought = new OwnedVehicle(model);
+            if (model == CarMeet.RareCar)
+            {
+                // The meet build: Aurora Pearl matte on gold rims.
+                bought.Colour = PaintShop.BaseColourCount + 2;
+                bought.Finish = PaintFinish.Matte;
+                bought.Rims = new RimSetup(RimStyle.Turbofan, 3);
+            }
+            p.Garage.Add(bought);
             p.SelectedVehicle = p.Garage.Count - 1;
             return null;
         }

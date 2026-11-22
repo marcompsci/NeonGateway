@@ -8,12 +8,16 @@ namespace NeonGateway
 {
     /// <summary>
     /// The end of a job (Swift MissionCompleteView): the verdict, then the pay slip line by line (base, time
-    /// bonus, drift bonus, damage, total), reputation, records, unlocks and the Street Challenge medal.
+    /// bonus, drift bonus, damage, total), reputation, records, unlocks and the Street Challenge medal. Round 6: a
+    /// failed job offers RETRY FROM CHECKPOINT (long jobs) and RETRY FROM START, both free; the intro camera is skipped.
     /// </summary>
     public sealed class ResultsPanel
     {
         public readonly Fader Fader;
         public event Action Continue;
+        /// <summary>Round 6: retry the failed job (true = from the last checkpoint).</summary>
+        public event Action<bool> Retry;
+        readonly NeonButton continueButton, retryStart, retryCheckpoint;
         readonly Text verdict, jobTitle, tip;
         readonly RectTransform lines;
         readonly List<CanvasGroup> rows = new List<CanvasGroup>();
@@ -39,8 +43,13 @@ namespace NeonGateway
             Ui.Column(lines, 4);
             tip = Ui.Label(panel.rectTransform, "", 22, Ui.Dim, TextAnchor.LowerCenter, false);
             Ui.Stretch(tip.rectTransform, 60, 60, 520, 112);
-            var b = Ui.Button(panel.rectTransform, "CONTINUE", Ui.Teal, () => Continue?.Invoke(), 34);
-            Ui.Place(b.Rt, new Vector2(0.5f, 0), new Vector2(0, 26), new Vector2(420, 80));
+            continueButton = Ui.Button(panel.rectTransform, "CONTINUE", Ui.Teal, () => Continue?.Invoke(), 34);
+            Ui.Place(continueButton.Rt, new Vector2(0.5f, 0), new Vector2(0, 26), new Vector2(420, 80));
+            retryCheckpoint = Ui.Button(panel.rectTransform, "RETRY FROM CHECKPOINT", Ui.Gold, () => Retry?.Invoke(true), 24);
+            Ui.Place(retryCheckpoint.Rt, new Vector2(0, 0), new Vector2(30, 26), new Vector2(270, 80));
+            retryStart = Ui.Button(panel.rectTransform, "RETRY FROM START", Ui.Sunset, () => Retry?.Invoke(false), 24);
+            Ui.Place(retryStart.Rt, new Vector2(1, 0), new Vector2(-30, 26), new Vector2(270, 80));
+            retryCheckpoint.Active = retryStart.Active = false;
         }
 
         static string Title(MissionOutcome o)
@@ -127,12 +136,20 @@ namespace NeonGateway
                 if (r.CreditsAfter != r.CreditsBefore) Line("Fees", Ui.Signed(r.CreditsAfter - r.CreditsBefore), Ui.Danger);
             }
             tip.text = Tip(r);
+            // Round 6: retries (free) for a failed job; the continue button moves to the middle between them.
+            retryStart.Active = r.CanRetry;
+            retryCheckpoint.Active = r.CanRetry && r.HasCheckpoint;
+            continueButton.Rt.sizeDelta = new Vector2(r.CanRetry ? 260 : 420, 80);
+            if (r.CanRetry) tip.text += "\nRetrying is free.";
             reveal = 0;
             Fader.Rt.SetAsLastSibling();
             Fader.Show(true);
         }
 
         public void Close() => Fader.Show(false);
+
+        public bool OffersCheckpoint => retryCheckpoint.Rt.gameObject.activeSelf;
+        public void ScriptRetry(bool fromCheckpoint) => Retry?.Invoke(fromCheckpoint);
         public bool IsOpen => Fader.Shown;
 
         public void Tick(float dt)

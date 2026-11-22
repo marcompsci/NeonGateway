@@ -26,7 +26,7 @@ namespace NeonCore
     /// </summary>
     public sealed class RadioHost
     {
-        public static readonly string[] Hosts = { "Kai Nightjar", "Della Moon" };
+        public static readonly string[] Hosts = { "Kai Nightjar", "Della Moon", "Sable Monroe", "Pip Arlo" };
 
         static readonly string[][] Ids =
         {
@@ -43,6 +43,20 @@ namespace NeonCore
                 "Della Moon here, Low Tide 88.1. Slow it down a little.",
                 "Low Tide 88.1: music for the long way home.",
                 "You found Low Tide. Windows down, voices low.",
+            },
+            new[]
+            {
+                "Velvet Hour, 94.7. Slow songs for fast nights.",
+                "Sable Monroe on Velvet Hour. Lean back, I've got the wheel.",
+                "Velvet Hour 94.7: soul for the long way round.",
+                "You're on Velvet Hour. Lights low, heart steady.",
+            },
+            new[]
+            {
+                "Driftwood Lo-Fi. Dusty beats, no hurry.",
+                "Pip Arlo here, Driftwood Lo-Fi. Study, drive, or just stare at the bay.",
+                "Driftwood Lo-Fi: the station that never raises its voice.",
+                "Still with me? Good. This is Driftwood Lo-Fi.",
             },
         };
 
@@ -70,37 +84,67 @@ namespace NeonCore
                 "Breathe in. Breathe out. Red lights are free meditation.",
                 "This next one's for anyone still at their desk in Aurora Center. Go home.",
             },
+            new[]
+            {
+                "That one's for the couple slow dancing in the Wharf Market lot. I see you.",
+                "Ember Hill, somebody up there is singing along. Louder.",
+                "If you're driving someone home tonight, take the scenic route.",
+                "Shout out to Benny's food truck on the boardwalk. Save me a dumpling.",
+                "Velvet Hour is brought to you by nobody. It's just me and the records.",
+                "Dedication from the night nurses to the night bus drivers. Love goes both ways.",
+            },
+            new[]
+            {
+                "That beat was made on a phone in a parked car. Probably yours.",
+                "If you're studying: drink some water. If you're driving: eyes on the road.",
+                "The fog's in at Gull Point. Perfect weather for this next one.",
+                "Somewhere on Calle Lucero a cat is asleep on a warm bonnet. Be that cat.",
+                "Lo-fi tip: turn it down a little. Now a little more. There.",
+                "This loop goes out to everyone waiting at a red light right now.",
+            },
         };
 
         static readonly string[][] Rain =
         {
             new[] { "Rain rolling in off the bay. Roads get slick, so do I.", "It's coming down. Wipers on, bass up." },
             new[] { "Here comes the rain. Perfect. Leave it on.", "Wet roads, soft keys. Take it easy out there." },
+            new[] { "Rain on the windshield. Velvet Hour sounds better wet.", "Here comes the rain. Slow down, sing along." },
+            new[] { "Rain sounds and dusty drums. Can't beat it.", "It's raining. Wipers keep time with the hi-hats." },
         };
         static readonly string[][] Chase =
         {
             new[] { "Scanner's lit up: somebody's got Harbor Patrol on their bumper. Not you, right?", "Sirens on the east side. Whoever you are: this one's for you." },
             new[] { "Lot of sirens tonight. Stay out of trouble, sweethearts.", "Someone's having a busy night with Harbor Patrol. Deep breaths." },
+            new[] { "Sirens on the scanner. Whoever you are, slow your heart down.", "Somebody's being chased tonight. Hope they find a quiet street." },
+            new[] { "Scanner's busy. Lo-fi stays calm so you don't have to.", "Lots of flashing lights out there. Deep breath, then take an alley." },
         };
         static readonly string[][] Roadblock =
         {
             new[] { "Heads up: word is Harbor Patrol's blocking streets ahead. Plan a detour." },
             new[] { "Listeners say there's a roadblock up. The long way round is prettier anyway." },
+            new[] { "Roadblock reported. Take the long way, it's prettier." },
+            new[] { "Listeners say Patrol's blocking a street. Detour and enjoy the loop." },
         };
         static readonly string[][] Cooled =
         {
             new[] { "Scanner's gone quiet. Whatever that was, it's over." },
             new[] { "And the sirens fade. Peace returns to Port Aurora. For now." },
+            new[] { "The sirens are gone. Back to the slow songs." },
+            new[] { "Quiet again. Good. Back to the beats." },
         };
         static readonly string[][] Night =
         {
             new[] { "Sun's down, neon's up. This is the good part." },
             new[] { "Night shift, this hour's yours. Low Tide's got you." },
+            new[] { "The sun's gone down. This is when Velvet Hour comes alive." },
+            new[] { "Night's here. Dim the dash lights and let the loop ride." },
         };
         static readonly string[][] Morning =
         {
             new[] { "Sunrise over the harbour. Still awake? Same." },
             new[] { "Morning, Port Aurora. Coffee first, then everything else." },
+            new[] { "Morning, lovers. Sunrise over the harbour, coffee in the cup holder." },
+            new[] { "Sunrise. The beats get sleepy, and so do I." },
         };
 
         /// <summary>Seconds between event lines (the first one waits too).</summary>

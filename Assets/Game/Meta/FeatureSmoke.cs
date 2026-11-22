@@ -290,6 +290,8 @@ namespace NeonGateway
             Debug.Log("[NG Smoke] accessibility ok: reduced motion, subtitles, high contrast, colour-blind markers, text size");
             // Round 5: signals, crossings, parking, buses, police tactics, getaways, jobs, skate, GPS, taxi, discovery, radio.
             StreetLifeSmoke.Run(game, dt);
+            UxSmoke.Run(game, dt);   // Round 6: messages, map filters, retries, difficulty, spatial audio, stations, replay, save slots, help
+            LifeSimSmoke.Run(game, dt);   // Round 6: homes, clothes, barber, food, gym, court, pier, car meet, street events, business weeks, news
             Animation(game, dt);
             game.Weather.Release();
         }

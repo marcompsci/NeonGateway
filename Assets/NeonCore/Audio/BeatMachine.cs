@@ -7,7 +7,9 @@ namespace NeonCore
     /// with a click), snare or clap (tone + filtered noise), hats (high-passed noise, with rolls), a sliding,
     /// saturated 808, chords (electric piano, dark pad, pluck or bells), a whistle-ish lead on the hook, and
     /// vinyl hiss on the chill tracks. An eight-bar arrangement (intro, verse, hook, verse, break, hook, outro)
-    /// drops parts in and out.
+    /// drops parts in and out. Round 6: soul tracks get tremolo keys and a sung-sounding lead with a wider vibrato;
+    /// lo-fi tracks get tape wobble on the keys, low-passed (dusty) drums and the vinyl bed. One extra sine per sample
+    /// at most for those two moods.
     ///
     /// `Render` runs on the audio thread: no allocations, no locks, no LINQ. Load a track from the main thread
     /// only between renders (the game swaps a whole machine instead).
@@ -39,6 +41,7 @@ namespace NeonCore
         float leadT = 9, leadPhase, leadFreq;
         bool leadOn;
         float vinylLp, crackle;
+        float lfoPhase, drumLp;
         float master = 0.9f;
 
         public RadioTrack Track => track;
@@ -171,7 +174,12 @@ namespace NeonCore
                 return;
             }
             var t = track;
-            bool chill = t.Mood == TrackMood.Chill;
+            bool lofi = t.Mood == TrackMood.LoFi, soul = t.Mood == TrackMood.Soul;
+            bool chill = t.Mood == TrackMood.Chill || lofi;
+            float lfoRate = lofi ? 0.45f : soul ? 5.2f : 0f;
+            float kickDecay = t.Mood == TrackMood.Heavy ? 5f : soul ? 6.2f : 7f;
+            float hatGain = lofi ? 0.075f : chill ? 0.1f : soul ? 0.11f : 0.14f;
+            float vibDepth = soul ? 0.012f : 0.006f, leadGain = t.Mood == TrackMood.Bay ? 0.09f : soul ? 0.075f : lofi ? 0.05f : 0.06f;
             float drive = (float)t.BassDrive;
             float driveNorm = (float)Math.Tanh(drive);
             float bassDecay = (float)t.BassDecay;
@@ -187,6 +195,15 @@ namespace NeonCore
                 }
                 sample++;
                 float s = 0;
+                // Round 6: one slow LFO (lo-fi tape wobble) or a fast one (soul tremolo).
+                float lfo = 0;
+                if (lfoRate > 0)
+                {
+                    lfoPhase += lfoRate * dt;
+                    if (lfoPhase > 1) lfoPhase -= 1;
+                    lfo = (float)Math.Sin(lfoPhase * TwoPi);
+                }
+                float kdt = lofi ? dt * (1f + 0.0045f * lfo) : dt;
 
                 // Kick.
                 if (kickT < 0.6f)
@@ -194,7 +211,7 @@ namespace NeonCore
                     float freq = 46f + 90f * (float)Math.Exp(-kickT * 30f);
                     kickPhase += freq * dt;
                     if (kickPhase > 1) kickPhase -= 1;
-                    float amp = (float)Math.Exp(-kickT * (t.Mood == TrackMood.Heavy ? 5f : 7f));
+                    float amp = (float)Math.Exp(-kickT * kickDecay);
                     s += (float)Math.Sin(kickPhase * TwoPi) * amp * 0.85f;
                     if (kickT < 0.004f) s += Noise() * 0.25f;
                     kickT += dt;
@@ -228,11 +245,14 @@ namespace NeonCore
                     hpPrev = n;
                     if (hatT < 0.5f)
                     {
-                        s += hpOut * (float)Math.Exp(-hatT * hatDecay) * (chill ? 0.1f : 0.14f);
+                        s += hpOut * (float)Math.Exp(-hatT * hatDecay) * hatGain;
                         hatT += dt;
                         if (hatRollLeft > 0 && hatT >= hatRollEvery) { hatT = 0; hatRollLeft--; }
                     }
                 }
+
+                // Lo-fi: the drums (everything so far) through a dusty one-pole low-pass.
+                if (lofi) { drumLp += (s - drumLp) * 0.22f; s = drumLp * 1.15f; }
 
                 // 808.
                 if (bassOn || bassAmp > 0.0005f)
@@ -259,7 +279,7 @@ namespace NeonCore
                             float env = (float)Math.Exp(-chordT * 1.6f) * Math.Min(1f, chordT * 200f);
                             for (int k = 0; k < 4; k++)
                             {
-                                chordPhase[k] += chordFreq[k] * dt;
+                                chordPhase[k] += chordFreq[k] * kdt;
                                 if (chordPhase[k] > 1) chordPhase[k] -= 1;
                                 float ph = chordPhase[k] * TwoPi;
                                 keys += (float)Math.Sin(ph + 1.1f * env * (float)Math.Sin(ph * 2));
@@ -289,7 +309,7 @@ namespace NeonCore
                         {
                             float env = (float)Math.Exp(-chordT * 9f);
                             int k = (int)(step & 3);
-                            chordPhase[k] += chordFreq[k] * dt;
+                            chordPhase[k] += chordFreq[k] * kdt;
                             if (chordPhase[k] > 1) chordPhase[k] -= 1;
                             float sq = chordPhase[k] < 0.5f ? 1f : -1f;
                             padLp += (sq - padLp) * (0.05f + 0.25f * env);
@@ -301,7 +321,7 @@ namespace NeonCore
                             float env = (float)Math.Exp(-chordT * 2.4f) * Math.Min(1f, chordT * 300f);
                             for (int k = 0; k < 3; k++)
                             {
-                                chordPhase[k] += chordFreq[k] * 2 * dt;
+                                chordPhase[k] += chordFreq[k] * 2 * kdt;
                                 if (chordPhase[k] > 1) chordPhase[k] -= 1;
                                 float ph = chordPhase[k] * TwoPi;
                                 keys += (float)Math.Sin(ph) + 0.3f * (float)Math.Sin(ph * 3.01f);
@@ -310,6 +330,7 @@ namespace NeonCore
                             break;
                         }
                     }
+                    if (soul) keys *= 0.82f + 0.18f * lfo;
                     s += keys;
                     chordT += dt;
                 }
@@ -317,11 +338,11 @@ namespace NeonCore
                 // Lead: a sine with vibrato, soft attack.
                 if (leadOn || leadT < 0.3f)
                 {
-                    float vib = 1f + 0.006f * (float)Math.Sin(leadT * 34f);
+                    float vib = 1f + vibDepth * (float)Math.Sin(leadT * 34f);
                     leadPhase += leadFreq * vib * dt;
                     if (leadPhase > 1) leadPhase -= 1;
                     float env = Math.Min(1f, leadT * 40f) * (leadOn ? 1f : Math.Max(0f, 1f - leadT / 0.3f));
-                    s += (float)Math.Sin(leadPhase * TwoPi) * env * (t.Mood == TrackMood.Bay ? 0.09f : 0.06f);
+                    s += (float)Math.Sin(leadPhase * TwoPi) * env * leadGain;
                     leadT += dt;
                 }
 

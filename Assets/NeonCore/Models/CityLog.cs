@@ -89,8 +89,9 @@ namespace NeonCore
             {
                 var car = p.Garage[garageSlot];
                 int current = car.Colour < 0 ? 0 : car.Colour;
-                colour = ((colour % PaintShop.Colours.Count) + PaintShop.Colours.Count) % PaintShop.Colours.Count;
-                if (colour == current && car.Finish == PaintFinish.Gloss) colour = (colour + 1) % PaintShop.Colours.Count;
+                int n = PaintShop.BaseColourCount;
+                colour = ((colour % n) + n) % n;
+                if (colour == current && car.Finish == PaintFinish.Gloss) colour = (colour + 1) % n;
                 var pr = PaintShop.Respray(p, garageSlot, colour, PaintFinish.Gloss, now);
                 if (pr != null) return Refusal.NoCash;
             }

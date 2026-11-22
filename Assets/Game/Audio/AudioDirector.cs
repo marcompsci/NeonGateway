@@ -23,9 +23,11 @@ namespace NeonGateway
 
     /// <summary>
     /// All the game's sound, synthesized on the device (no audio files): the street (engine, tyres, siren,
-    /// ambience, one-shots) from NeonCore.StreetSynth, the radio (Aurora FM and Low Tide 88.1) from
-    /// NeonCore.BeatMachine, and the menu clicks on their own source so they still play while the game is
-    /// paused. Volumes come from the settings; the master volume is the AudioListener's.
+    /// ambience, one-shots) from NeonCore.StreetSynth, the radio (Aurora FM, Low Tide 88.1 and, since round 6, Velvet
+    /// Hour 94.7 and Driftwood Lo-Fi) from NeonCore.BeatMachine, and the menu clicks on their own source so they still
+    /// play while the game is paused. Round 6: positional voices (other cars, sirens with doppler, people, other cars'
+    /// radios; Audio/SpatialAudio.cs) and an echo on the street sound in tunnels, garages and under the bridge.
+    /// Volumes come from the settings; the master volume is the AudioListener's.
     /// </summary>
     public sealed class AudioDirector
     {
@@ -42,6 +44,11 @@ namespace NeonGateway
         public bool RadioAudible { get; private set; }
         float footAccum, punchCooldown;
         bool paused;
+        /// <summary>Round 6: the positional street voices and the street echo. `Listener` is the camera.</summary>
+        public readonly SpatialAudio Spatial;
+        public readonly StreetEcho Echo;
+        public Transform Listener;
+        public int SampleRate => rate;
 
         public AudioDirector(Transform parent)
         {
@@ -50,13 +57,15 @@ namespace NeonGateway
             Menu = new StreetSynth(rate) { Ambience = 0 };
             var root = new GameObject("Audio");
             root.transform.SetParent(parent, false);
-            streetSource = MakeSource(root.transform, "Street", (d, c) => Street.Render(d, c, sfxGain), false);
+            Echo = new StreetEcho(rate);
+            streetSource = MakeSource(root.transform, "Street", (d, c) => { Street.Render(d, c, sfxGain); Echo.Process(d, c); }, false);
             musicSource = MakeSource(root.transform, "Radio", RenderMusic, false);
             menuSource = MakeSource(root.transform, "Menu", (d, c) => Menu.Render(d, c, Mathf.Max(0.35f, sfxGain)), true);
             queues = new RadioQueue[AuroraFM.Stations.Count];
             ulong seed = (ulong)DateTime.UtcNow.Ticks;
             for (int i = 0; i < queues.Length; i++) queues[i] = new RadioQueue(AuroraFM.Stations[i].Tracks.Length, seed + (ulong)i * 977);
             Ui.Clicked = () => Menu.Trigger(Cue.UiClick);
+            Spatial = new SpatialAudio(root.transform, rate);
         }
 
         AudioSource MakeSource(Transform parent, string name, Action<float[], int> render, bool ignorePause)
@@ -130,7 +139,15 @@ namespace NeonGateway
             }
         }
 
-        /// <summary>The HUD's station button: Aurora FM → Low Tide → off → Aurora FM. Returns the new state.</summary>
+        /// <summary>Round 6: tunes straight to a station (the Radio app's station picker).</summary>
+        public void SetStation(int station)
+        {
+            Station = Mathf.Clamp(station, 0, AuroraFM.Stations.Count - 1);
+            RadioOn = true;
+            Load(TrackAt(Station, queues[Station].Current));
+        }
+
+        /// <summary>The HUD's station button: through every station, then off, then the first again. Returns the new state.</summary>
         public void CycleStation(out bool on, out int station)
         {
             if (!RadioOn) { RadioOn = true; Station = 0; }
@@ -171,13 +188,14 @@ namespace NeonGateway
             }
             else Street.Slip = 0;
             float siren = 0;
+            bool spatialSirens = Listener != null;
             if (city != null && live)
             {
                 var me = city.PlayerPosition;
                 for (int i = 0; i < city.Pursuit.Patrols.Count; i++)
                 {
                     var p = city.Pursuit.Patrols[i];
-                    if (p.Mode != PatrolMode.Chase) continue;
+                    if (p.Mode != PatrolMode.Chase || spatialSirens) continue;
                     double d = (p.Car.Position - me).Length / Units.PointsPerMetre;
                     siren = Mathf.Max(siren, Mathf.Clamp01(1f - (float)d / 140f));
                 }
@@ -188,6 +206,9 @@ namespace NeonGateway
                 Street.Ambience = 1;
             }
             Street.Siren = siren;
+            // Round 6: positional voices (sirens among them, when there's a listener) and the street's echo space.
+            Spatial.Tick(dt, city, Listener, live, sfxGain, musicVolume);
+            Echo.Space = live ? (int)Spatial.Space : 0;
 
             // Footsteps from the distance walked.
             if (city != null && live && city.IsOnFoot)
@@ -269,6 +290,7 @@ namespace NeonGateway
             if (!streetSource.isPlaying) streetSource.Play();
             if (!musicSource.isPlaying) musicSource.Play();
             if (!menuSource.isPlaying) menuSource.Play();
+            Spatial.EnsurePlaying();
         }
     }
 }

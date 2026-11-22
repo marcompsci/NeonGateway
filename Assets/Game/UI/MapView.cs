@@ -16,9 +16,10 @@ namespace NeonGateway
     /// sand, the expressway); the phone's map names the neighbourhoods; driving into a neighbourhood shows its name
     /// across the top of the screen for a few seconds (the minimap does this, as it sees the player every frame).
     /// Round 5: the GPS route as a dotted line, the waypoint flag, Harbor Patrol's search cones (units sweeping the last
-    /// place they saw you), and on the phone's map a tap sets the waypoint.
+    /// place they saw you), and on the phone's map a tap sets the waypoint. Round 6 (MapView.Places.cs): icons for every
+    /// kind of place, filtered, tappable on the phone's map.
     /// </summary>
-    public sealed class MapView
+    public sealed partial class MapView
     {
         public const int PixelsPerTile = 4;
         static Texture2D texture;
@@ -524,6 +525,7 @@ namespace NeonGateway
                 jobImages[i].color = Ui.MarkerTarget;
             }
             UpdateRound5(city, me, cos, sin, cameraYaw);
+            UpdatePlaces(me, cos, sin);
             var list = city.Pursuit.Patrols;
             bool red = (blink % 0.5f) < 0.25f;
             float r = size * 0.5f;

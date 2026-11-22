@@ -61,6 +61,14 @@ namespace NeonGateway
             icon.sizeDelta = new Vector2(30, 46);
             var ii = icon.gameObject.AddComponent<Image>();
             ii.sprite = Ui.Ring; ii.type = Image.Type.Sliced; ii.color = Ui.Teal; ii.raycastTarget = false;
+            // Round 6: unread texts on the phone button.
+            var badgeRt = Ui.Rect("Unread", phone);
+            Ui.Place(badgeRt, new Vector2(1, 1), new Vector2(6, 6), new Vector2(36, 36));
+            unreadBadge = badgeRt.gameObject.AddComponent<Image>();
+            unreadBadge.sprite = Ui.Circle; unreadBadge.color = Ui.Danger; unreadBadge.raycastTarget = false;
+            unreadText = Ui.Label(badgeRt, "", 20, Color.white, TextAnchor.MiddleCenter);
+            Ui.Stretch(unreadText.rectTransform);
+            badgeRt.gameObject.SetActive(false);
             var radio = RoundButton("Radio", new Vector2(-220, -20), "FM", Ui.Magenta, () => RadioTapped?.Invoke());
             radioLabel = radio.GetComponentInChildren<Text>();
             // Camera view: chase -> cockpit -> bonnet while driving.
@@ -161,6 +169,22 @@ namespace NeonGateway
         }
 
         public void SetVisible(bool on) { if (Root.gameObject.activeSelf != on) Root.gameObject.SetActive(on); }
+
+        // Round 6.
+        Image unreadBadge;
+        Text unreadText;
+        int unreadShown;
+
+        /// <summary>Unread texts on the phone button (0 hides the badge). Cheap to call every frame.</summary>
+        public void SetUnread(int n)
+        {
+            if (n == unreadShown) return;
+            unreadShown = n;
+            unreadBadge.gameObject.SetActive(n > 0);
+            unreadText.text = n > 9 ? "9+" : n.ToString();
+        }
+
+        public int UnreadShown => unreadShown;
 
         /// <summary>A new game or a rebuilt city: the credit counter snaps instead of rolling a huge delta.</summary>
         public void ResetCounters()

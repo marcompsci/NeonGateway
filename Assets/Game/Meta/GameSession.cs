@@ -20,6 +20,16 @@ namespace NeonGateway
         public event Action SettingsChanged;
         public int Saves { get; private set; }
 
+        // Round 6: difficulty, densities, map filters and the active save slot (settings-type, kept in the settings key
+        // under "round6"), and the slot's own extras (texts received and read).
+        public UxPrefs Ux { get; private set; } = new UxPrefs();
+        public SlotState Slot { get; private set; } = new SlotState();
+        /// <summary>The neighbourhood the player was in at the last save (the slot picker shows it).</summary>
+        public string LastArea = "";
+        public event Action UxChanged;
+        /// <summary>A save slot was loaded, copied over or deleted (the game rebuilds the street).</summary>
+        public event Action SlotLoaded;
+
         public double Now => Progress.PlaytimeSeconds;
 
         GameSession() { }
@@ -27,9 +37,21 @@ namespace NeonGateway
         public static GameSession Load()
         {
             var s = new GameSession();
-            var json = SaveBridge.Read(SaveCodec.UnityProgressKey);
-            var progress = SaveCodec.Decode(json);
+            var settingsJson = SaveBridge.Read(SaveCodec.UnitySettingsKey);
+            s.Ux = UxPrefs.FromSettings(settingsJson);
+            // Round 6: the active save slot is the truth once the single save has been moved into slot 1.
+            PlayerProgress progress = null;
+            bool fromSlot = false;
+            if (s.Ux.SlotsReady)
+            {
+                var env = SaveSlots.Decode(SaveBridge.Read(SaveSlots.Key(s.Ux.ActiveSlot)));
+                progress = env != null ? SaveCodec.Decode(env.Progress) : null;
+                if (env != null) { s.Slot = env.State ?? new SlotState(); s.LastArea = env.Area ?? ""; }
+                fromSlot = true;
+            }
+            if (!fromSlot) progress = SaveCodec.Decode(SaveBridge.Read(SaveCodec.UnityProgressKey));
             if (progress != null) s.HasSave = true;
+            else if (fromSlot) progress = new PlayerProgress();
             else
             {
                 // First Unity launch: bring the Swift player's progress across, once.
@@ -43,11 +65,20 @@ namespace NeonGateway
                 else progress = new PlayerProgress();
             }
             s.Progress = progress;
-            s.Settings = SaveCodec.DecodeSettings(SaveBridge.Read(SaveCodec.UnitySettingsKey))
+            s.Settings = SaveCodec.DecodeSettings(settingsJson)
                          ?? progress.Settings?.Normalized()
                          ?? SaveCodec.ImportSwiftSettings(SaveBridge.Read(SaveCodec.SwiftSettingsKey))
                          ?? new GameSettings();
-            if (s.Imported) s.Save();
+            if (!s.Ux.SlotsReady)
+            {
+                // Round 6 migration: the existing save (or the Swift import) becomes slot 1. The Swift keys are only read.
+                s.Ux.SlotsReady = true;
+                s.Ux.ActiveSlot = 1;
+                if (s.HasSave) s.Save();
+                else s.SaveSettings();
+                Debug.Log($"[NG Save] save slots ready: {(s.HasSave ? "the existing save is slot 1" : "no save yet")}");
+            }
+            else if (s.Imported) s.Save();
             return s;
         }
 
@@ -55,15 +86,81 @@ namespace NeonGateway
         public void Save()
         {
             Progress.Settings = Settings.Clone();
-            SaveBridge.Write(SaveCodec.UnityProgressKey, SaveCodec.Encode(Progress));
-            SaveBridge.Write(SaveCodec.UnitySettingsKey, SaveCodec.EncodeSettings(Settings));
+            var json = SaveCodec.Encode(Progress);
+            SaveBridge.Write(SaveCodec.UnityProgressKey, json);
+            SaveSettings();
+            // Round 6: the same save, with its summary and extras, in the active slot (not a blank game nobody has
+            // played yet, e.g. a save while the title is up after the slot was deleted).
+            if (Progress.Profile != null || Progress.PlaytimeSeconds > 1)
+                SaveBridge.Write(SaveSlots.Key(Ux.ActiveSlot), SaveSlots.Encode(SaveSlots.Make(Progress, json, LastArea, Slot, DateTime.Now)));
             HasSave = true;
             Saves++;
         }
 
         public void SaveSettings()
         {
-            SaveBridge.Write(SaveCodec.UnitySettingsKey, SaveCodec.EncodeSettings(Settings));
+            SaveBridge.Write(SaveCodec.UnitySettingsKey, UxPrefs.Merge(SaveCodec.EncodeSettings(Settings), Ux));
+        }
+
+        // MARK: Round 6 prefs and save slots
+
+        public void ChangeUx(Action<UxPrefs> change)
+        {
+            var next = Ux.Clone();
+            change(next);
+            Ux = next.Normalized();
+            SaveSettings();
+            UxChanged?.Invoke();
+        }
+
+        public SlotEnvelope SlotInfo(int slot) => SaveSlots.Decode(SaveBridge.Read(SaveSlots.Key(slot)));
+
+        /// <summary>Switches to `slot` (an empty slot starts a fresh game there). Returns true if it held a save.</summary>
+        public bool LoadSlot(int slot)
+        {
+            slot = Math.Max(1, Math.Min(SaveSlots.Count, slot));
+            var env = SlotInfo(slot);
+            var progress = env != null ? SaveCodec.Decode(env.Progress) : null;
+            Ux = Ux.Clone();
+            Ux.ActiveSlot = slot;
+            Ux.SlotsReady = true;
+            Ux = Ux.Normalized();
+            Progress = progress ?? new PlayerProgress { Settings = Settings.Clone() };
+            Slot = progress != null ? env.State ?? new SlotState() : new SlotState();
+            LastArea = progress != null ? env.Area ?? "" : "";
+            HasSave = progress != null;
+            if (HasSave) Save(); else { SaveBridge.Write(SaveCodec.UnityProgressKey, ""); SaveSettings(); }
+            SlotLoaded?.Invoke();
+            return HasSave;
+        }
+
+        /// <summary>Copies slot `from` over slot `to` (the active slot is saved first so the copy is current).</summary>
+        public bool CopySlot(int from, int to)
+        {
+            if (from == to || from < 1 || to < 1 || from > SaveSlots.Count || to > SaveSlots.Count) return false;
+            if (from == Ux.ActiveSlot && HasSave) Save();
+            var raw = SaveBridge.Read(SaveSlots.Key(from));
+            if (SaveSlots.Decode(raw) == null) return false;
+            if (!SaveBridge.Write(SaveSlots.Key(to), raw)) return false;
+            if (to == Ux.ActiveSlot) LoadSlot(to);
+            return true;
+        }
+
+        /// <summary>Empties a slot. Deleting the slot in use leaves a fresh game in it.</summary>
+        public bool DeleteSlot(int slot)
+        {
+            if (slot < 1 || slot > SaveSlots.Count) return false;
+            if (!SaveBridge.Write(SaveSlots.Key(slot), "")) return false;
+            if (slot == Ux.ActiveSlot)
+            {
+                Progress = new PlayerProgress { Settings = Settings.Clone() };
+                Slot = new SlotState();
+                LastArea = "";
+                HasSave = false;
+                SaveBridge.Write(SaveCodec.UnityProgressKey, "");
+                SlotLoaded?.Invoke();
+            }
+            return true;
         }
 
         public void ChangeSettings(Action<GameSettings> change)
@@ -79,6 +176,10 @@ namespace NeonGateway
         public void NewGame()
         {
             Progress = new PlayerProgress { Settings = Settings.Clone() };
+            Slot = new SlotState();
+            LastArea = "";
+            // Round 6: the slot's old game is replaced (it fills again once the new player is made).
+            SaveBridge.Write(SaveSlots.Key(Ux.ActiveSlot), "");
             Save();
         }
 

@@ -176,3 +176,18 @@ Still skipped:
 New vehicle ids `Bus`, `TowTruck`, `Scooter` (`IsService`, not for sale, not keepable); new events `RanRedLight`,
 `BusStopped`, `PitManeuver`, `Roadblock`, `SwitchedRide`; ledger category `Travel` (cab fares). Tests:
 `Round5StreetTests`, `Round5LiveCityTests`, `Round5JobTests`, `Round5SystemTests`.
+
+## Round 6 life sim (phases 9-20; Unity-only, in `LifeSim/`)
+
+| Area | NeonCore | Unity |
+|---|---|---|
+| Clothes, barber | `Style.cs`: `Wardrobe` (Loom & Lantern catalogue, own "itemId/colour", `Buy`, `Wear`, `Seed`, `Clean`), `Barber` (pay per change) | interiors from `World/Interiors.cs`; `Meta/LifeSimFeatures.cs` rooms, `LifeLooks.Dress`, `Bootstrap.PlayerLook()` |
+| Food, stats, gym | `Body.cs`: `Food` (3 vendors, heal + sprint boost, no hunger), `LifeStats` (Stamina/Strength/Driving/Riding, levels 0-5, capped bonuses; `RefundStamina`, `Tune`, `PunchPower` → `City.PunchPower`), `Workout` (16-beat tap rhythm) | `UI/LifeSimPanels.cs` |
+| Court, pier | `Pastimes.cs`: `Court` / `ShootAround` (timing meter, daily best, capped prizes), `Fishing` / `FishingSession` (5 species, cast-bite-reel, bag, catch log, bait shop) | `Meta/LifeSimViews.cs` props, ball, line |
+| Car meet | `CarMeet.cs` (score = build + paint + clean + rarity; rep once a night; unlocks the meet paints `PaintShop.Colours[12..14]` and the Flicker at the dealer, `CarRefusalKind.NeedsMeetRep`) | bays, crowd |
+| Street events | `StreetEvents.cs` (stalled car, bag snatcher, lost tourist, vendor delivery; cooldowns, time limits, `Step` on plain inputs) | placement, beacon, minimap ping |
+| Business weeks | `BusinessWeek.cs` (market calendar, price elasticity, helper wages, marketing; `Properties.Collect`/`Waiting`/`TillFor` apply it, identical in a neutral week) | Business app card |
+| News | `News.cs` (The Tidewire) | NEWS app, home TV |
+| Save | schema 4: `PlayerProgress.Life` (`LifeState`), `LifeCodec` (`Migrate` for schema ≤ 3 and the Swift import) | — |
+
+New ledger categories `Lifestyle` and `SideHustle` (income). Tests: `Round6LifeTests`.

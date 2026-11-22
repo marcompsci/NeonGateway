@@ -34,6 +34,12 @@ else
     grep -q "\[NG Smoke\] $area ok" "$S" || missing="$missing $area"
   done
   [ -z "$missing" ] && PASS "smoke test: rain, damage + repair, tyres, night lights, dealer, homes, upgrades, photo + gallery, trophies, touch path, ghosts, adaptive quality, accessibility" || FAIL "smoke areas missing from $S:$missing"
+  # Round 6: one smoke line per feature area (Assets/Game/Meta/UxSmoke.cs).
+  missing=""
+  for area in messages "map filters" retry difficulty "spatial audio" stations replay "save slots" help; do
+    grep -q "\[NG Smoke\] $area ok" "$S" || missing="$missing [$area]"
+  done
+  [ -z "$missing" ] && PASS "smoke test round 6: texts + job links, map filters + GPS, checkpoint retry, difficulty + density, 3D voices + doppler + echo, new stations, instant replay, save slots, help" || FAIL "round-6 smoke areas missing from $S:$missing"
 fi
 
 # --- 2. Exported Xcode project -----------------------------------------------------------------
@@ -45,6 +51,11 @@ else
   # Photo mode keeps pictures inside the app: no Photos-library, camera or microphone permission may appear.
   media=$(grep -oE "NS(PhotoLibrary|PhotoLibraryAdd|Camera|Microphone)UsageDescription" "$PLIST" | sort -u | tr '\n' ' ')
   [ -z "$media" ] && PASS "no Photos, camera or microphone permission keys (photo mode saves in the app only)" || FAIL "media permission keys present: $media"
+  # Round 6: still no notifications, no background modes, no tracking prompt, no iCloud.
+  extra=$(grep -oE "UIBackgroundModes|NSUserTrackingUsageDescription|aps-environment|NSUbiquitousContainers|NSSpeechRecognitionUsageDescription" "$PLIST" | sort -u | tr '\n' ' ')
+  [ -z "$extra" ] && PASS "no notification, background-mode, tracking, speech or iCloud keys in Info.plist" || FAIL "unexpected capability keys: $extra"
+  ent=$(find "$X" -name '*.entitlements' -maxdepth 3 2>/dev/null | xargs grep -lE "aps-environment|icloud|ubiquity" 2>/dev/null)
+  [ -z "$ent" ] && PASS "no push-notification or iCloud entitlements" || FAIL "entitlements ask for push/iCloud: $ent"
   usage=$(grep -oE "NS[A-Za-z]+UsageDescription" "$PLIST" | sort -u | tr '\n' ' ')
   [ -z "$usage" ] && PASS "no permission prompts declared (the game asks for none)" || MANUAL "permission strings present, check each is used and explained: $usage"
   ver=$(pl CFBundleShortVersionString); build=$(pl CFBundleVersion)
@@ -95,6 +106,24 @@ net=$(grep -rIlE "UnityWebRequest|\bWWW\(|HttpClient|TcpClient|Socket\(|NSURLSes
 [ -z "$net" ] && PASS "no networking code (offline game, nothing sent anywhere)" || FAIL "networking code found, privacy answers and docs must change: $net"
 photos=$(grep -rIlE "UIImageWriteToSavedPhotosAlbum|PHPhotoLibrary|PHAssetChangeRequest|ALAssetsLibrary|NSPhotoLibrary|ScreenCapture\.CaptureScreenshot|UIActivityViewController|AVCaptureDevice|Microphone\.Start|WebCamTexture" Assets/Game Assets/NeonCore Assets/Plugins 2>/dev/null)
 [ -z "$photos" ] && PASS "no Photos-library, share-sheet, camera or microphone code" || FAIL "media/sharing code found (would need permission strings and privacy answers): $photos"
+# Round 6: no notifications (local or push), no microphone, no permission strings written by the build scripts.
+notif=$(grep -rIlE "UNUserNotificationCenter|UNNotificationRequest|NotificationServices|Unity\.Notifications|LocalNotification|RegisterForRemoteNotifications|requestAuthorization" Assets/Game Assets/NeonCore Assets/Plugins Assets/Editor 2>/dev/null)
+[ -z "$notif" ] && PASS "no notification code (no local or push notifications, no permission prompt)" || FAIL "notification code found (needs a permission prompt and review notes): $notif"
+mic=$(grep -rIlE "Microphone\.|AVAudioRecorder|AVAudioSessionCategoryRecord|AVAudioSessionCategoryPlayAndRecord|SFSpeechRecognizer" Assets/Game Assets/NeonCore Assets/Plugins 2>/dev/null)
+[ -z "$mic" ] && PASS "no microphone or speech code (all sound is synthesized output)" || FAIL "microphone/speech code found: $mic"
+keys=$(grep -rIoE "NS(PhotoLibrary|PhotoLibraryAdd|Camera|Microphone|UserTracking|SpeechRecognition|Location[A-Za-z]*|Contacts|Calendars|Motion|Bluetooth[A-Za-z]*)UsageDescription" Assets/Editor Assets/Plugins 2>/dev/null | sort -u | tr '\n' ' ')
+[ -z "$keys" ] && PASS "build scripts add no permission strings to Info.plist" || FAIL "build scripts write permission strings: $keys"
+# Saves stay in the app: UserDefaults keys through SaveBridge (the Swift keys refused), files only in persistentDataPath.
+grep -q "IsSwiftKey(key)) return false" Assets/Game/Save/SaveBridge.cs 2>/dev/null && PASS "SaveBridge refuses to write the old Swift app's keys" || FAIL "SaveBridge no longer refuses the Swift keys"
+grep -q 'neon.unity.slot{slot}.v1' Assets/Game/UI/UxCore.cs 2>/dev/null && PASS "save slots use the app's own keys (neon.unity.slot1-3.v1)" || FAIL "save slot keys changed: check Assets/Game/UI/UxCore.cs"
+bad=""
+for f in $(grep -rIlE "File\.(WriteAll|AppendAll|Create|Open|Move|Copy)|FileStream|StreamWriter|Directory\.CreateDirectory" Assets/Game Assets/NeonCore Assets/Plugins 2>/dev/null); do
+  head -1 "$f" | grep -q "^#if UNITY_EDITOR" && continue
+  grep -q "persistentDataPath" "$f" || bad="$bad $f"
+done
+[ -z "$bad" ] && PASS "files are written only under the app's own data folder (persistentDataPath) or by Editor-only code" || FAIL "file writes outside persistentDataPath: $bad"
+icl=$(grep -rIlE "NSUbiquitous|iCloud|CloudKit|NSFileManager.*ubiquity|UIDocument" Assets/Game Assets/NeonCore Assets/Plugins 2>/dev/null)
+[ -z "$icl" ] && PASS "no iCloud or document-sharing code (saves stay on this device)" || FAIL "iCloud/document code found: $icl"
 iap=$(grep -rIlE "StoreKit|UnityEngine\.Purchasing|SKPaymentQueue|SKProduct" Assets/Game Assets/NeonCore Assets/Plugins 2>/dev/null)
 [ -z "$iap" ] && PASS "no in-app purchase code (the shops take in-game credits only)" || FAIL "purchase code found: $iap"
 grep -q 'Path.Combine(Application.persistentDataPath, "Photos")' Assets/Game/Meta/PhotoGallery.cs 2>/dev/null \
@@ -108,6 +137,7 @@ on=$(grep -E "m_EngineDiagnosticsEnabled: 1|m_EnableCloudDiagnosticsReporting: 1
 # --- 4. Things only a person can confirm ------------------------------------------------------
 MANUAL "fresh install on an iPhone: cold start, drive, get out, walk, punch, get busted, background/foreground"
 MANUAL "on an iPhone: rain at night, photo mode capture/delete, a game controller (connect, drive, menus, disconnect), text size at 1.4x"
+MANUAL "on an iPhone (round 6): sirens and passing cars pan and pitch past you, echo in a garage, all four stations, instant replay + snapshot, three save slots after a relaunch, Help search with the keyboard"
 MANUAL "App Store Connect: Paid Applications / beta agreement active (external testing needs it)"
 MANUAL "App Store Connect: age rating questionnaire matches docs/app-review-notes.md"
 MANUAL "App Store Connect: App Privacy = Data Not Collected; privacy policy URL works"

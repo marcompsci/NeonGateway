@@ -204,8 +204,10 @@ namespace NeonCore
     {
         /// <summary>1: the first Unity save format. 2: career and records, trophies, the bank, homes, designs,
         /// per-car wear, rims and damage, the saved Street Challenge ghost. 3 (Round 5): the city log (neighbourhoods
-        /// and landmarks found, races, skate plaza, deliveries, tows, taxi rides, getaways, chapter 2 unlocks, waypoint).</summary>
-        public const int CurrentSchema = 3;
+        /// and landmarks found, races, skate plaza, deliveries, tows, taxi rides, getaways, chapter 2 unlocks, waypoint).
+        /// 4 (Round 6): life in the city (`Life`: clothes owned and worn, stats, food boost, home and gym, court, pier,
+        /// car meets, street events, business weeks, news).</summary>
+        public const int CurrentSchema = 4;
 
         public int SchemaVersion = CurrentSchema;
         public int Credits;
@@ -252,6 +254,8 @@ namespace NeonCore
         public int DesignSerial;
         /// <summary>Round 5: the city log.</summary>
         public CityLog Log = new CityLog();
+        /// <summary>Round 6: life in the city (clothes, stats, court, pier, meets, street events, business weeks, news).</summary>
+        public LifeState Life = new LifeState();
 
         public VehicleID SelectedModel => SelectedVehicle >= 0 && SelectedVehicle < Garage.Count ? Garage[SelectedVehicle].Model : VehicleID.Vesper;
         public OwnedVehicle SelectedCar => SelectedVehicle >= 0 && SelectedVehicle < Garage.Count ? Garage[SelectedVehicle] : Garage[0];
@@ -283,6 +287,7 @@ namespace NeonCore
             c.Homes = new List<string>(Homes);
             c.Designs = Designs.ConvertAll(d => d.Clone());
             c.Log = Log.Clone();
+            c.Life = Life.Clone();
             return c;
         }
 

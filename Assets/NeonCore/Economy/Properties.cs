@@ -185,7 +185,8 @@ namespace NeonCore
             var o = Owned(id, p);
             if (o == null) return null;
             int hustle = p.Skills.Level(Skill.Hustle);
-            var till = TillOf(o, hustle, now);
+            // Round 6: this week's market and the owner's decisions (identical to TillOf in a neutral week).
+            var till = BusinessWeek.TillOf(o, hustle, now, BusinessWeek.Effect(p.Life, id));
             o.LastCollected = now;
             if (till.Revenue <= 0) return null;
             var name = id.Spec().Name;
@@ -215,9 +216,13 @@ namespace NeonCore
         public static int Waiting(PlayerProgress p, double now)
         {
             int hustle = p.Skills.Level(Skill.Hustle), sum = 0;
-            for (int i = 0; i < p.Properties.Count; i++) sum += TillOf(p.Properties[i], hustle, now).Profit;
+            for (int i = 0; i < p.Properties.Count; i++) sum += TillFor(p, p.Properties[i], now).Profit;
             return sum;
         }
+
+        /// <summary>Round 6: a till with this week's market and decisions applied.</summary>
+        public static Till TillFor(PlayerProgress p, OwnedProperty o, double now) =>
+            BusinessWeek.TillOf(o, p.Skills.Level(Skill.Hustle), now, BusinessWeek.Effect(p.Life, o.Kind));
 
         public static int? Sell(PropertyID id, PlayerProgress p, double now)
         {

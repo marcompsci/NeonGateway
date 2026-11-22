@@ -522,7 +522,7 @@ namespace NeonCore.Tests
             var old = new PlayerProgress { Credits = 500 };
             old.Homes.Add(HomeID.SundialCottage.RawValue());
             old.MissionBests[MissionID.DeepFreeze.RawValue()] = new MissionBest(900, 40, 1);
-            var oldJson = SaveCodec.Encode(old).Replace("\"schemaVersion\":3", "\"schemaVersion\":2");
+            var oldJson = SaveCodec.Encode(old).Replace("\"schemaVersion\":" + PlayerProgress.CurrentSchema, "\"schemaVersion\":2");
             int cut = oldJson.IndexOf(",\"cityLog\"", StringComparison.Ordinal);
             Check.True(cut > 0, "test fixture has a city log to remove");
             oldJson = oldJson.Substring(0, cut) + "}";
@@ -530,7 +530,7 @@ namespace NeonCore.Tests
             var migrated = SaveCodec.Decode(oldJson);
             Check.NotNull(migrated);
             Check.Equal(500, migrated.Credits);
-            Check.Equal(3, migrated.SchemaVersion);
+            Check.Equal(PlayerProgress.CurrentSchema, migrated.SchemaVersion);
             foreach (var n in District.PortAuroraDocks.Neighborhoods) Check.True(migrated.Log.Areas.Contains(n.Name), n.Name);
             Check.True(migrated.Log.Areas.Contains("Sundial Beach"), "the cottage's neighbourhood");
             Check.True(migrated.Log.Areas.Contains("Paloma Hills"), "Deep Freeze's drop (the Satellite Diner)");

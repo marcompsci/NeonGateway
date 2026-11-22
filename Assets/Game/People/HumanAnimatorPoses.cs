@@ -77,6 +77,11 @@ namespace NeonGateway
                     // Fingers round the rim towards the hub, the wrist following the forearm half way.
                     var grip = Quaternion.LookRotation(ax, rim - Drive.WheelCentre);
                     bones[hand[s]].rotation = Quaternion.Slerp(bones[hand[s]].rotation, grip, 0.5f);
+                    // Round 6: keep the wrist within 35 degrees of the forearm's line (bend and twist together): past
+                    // that, linear skinning pinches the wrist into spikes of skin - what showed round the hands on the
+                    // wheel in the cockpit view. The palm still faces the rim; the forearm takes the rest.
+                    ClampTwist(hand[s], 30f);
+                    ClampBend(hand[s], 35f);
                     if (!Cheap) Curl(s, 1.25f);
                 }
             }
@@ -92,6 +97,38 @@ namespace NeonGateway
                     if (!Cheap) Curl(s, 1.2f);
                 }
             }
+        }
+
+        /// <summary>Limits a bone's twist about its own length (the axis from its parent joint to it) to ±maxDeg,
+        /// keeping the swing (round 6).</summary>
+        void ClampTwist(int bone, float maxDeg)
+        {
+            var t = bones[bone];
+            var axis = t.localPosition;
+            if (axis.sqrMagnitude < 1e-10f) return;
+            axis.Normalize();
+            var q = t.localRotation;
+            var v = new Vector3(q.x, q.y, q.z);
+            var proj = axis * Vector3.Dot(v, axis);
+            var twist = new Quaternion(proj.x, proj.y, proj.z, q.w);
+            float mag = Mathf.Sqrt(twist.x * twist.x + twist.y * twist.y + twist.z * twist.z + twist.w * twist.w);
+            if (mag < 1e-6f) return;
+            twist = new Quaternion(twist.x / mag, twist.y / mag, twist.z / mag, twist.w / mag);
+            twist.ToAngleAxis(out float ang, out var tAxis);
+            if (ang > 180f) ang -= 360f;
+            if (Mathf.Abs(ang) <= maxDeg) return;
+            var swing = q * Quaternion.Inverse(twist);
+            t.localRotation = swing * Quaternion.AngleAxis(Mathf.Sign(ang) * maxDeg, tAxis);
+        }
+
+        /// <summary>Limits a bone's whole rotation relative to its parent to maxDeg (round 6).</summary>
+        void ClampBend(int bone, float maxDeg)
+        {
+            var t = bones[bone];
+            var q = t.localRotation;
+            float ang = Quaternion.Angle(Quaternion.identity, q);
+            if (ang <= maxDeg) return;
+            t.localRotation = Quaternion.Slerp(Quaternion.identity, q, maxDeg / ang);
         }
 
         float lastDt = 1f / 60f;

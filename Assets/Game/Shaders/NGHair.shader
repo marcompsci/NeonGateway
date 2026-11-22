@@ -28,6 +28,7 @@ Shader "NeonGetaway/Hair"
         _Wrap ("Diffuse Wrap", Range(0,1)) = 0.45
         _Occlusion ("Root Occlusion", Range(0,1)) = 0.5
         _EdgeFade ("Silhouette Fade (shells)", Range(0,1)) = 0
+        _Solid ("Solid on top (shell under cards)", Range(0,1)) = 0
     }
 
     SubShader
@@ -53,6 +54,7 @@ Shader "NeonGetaway/Hair"
             half _Wrap;
             half _Occlusion;
             half _EdgeFade;
+            half _Solid;
         CBUFFER_END
         TEXTURE2D(_BaseMap); SAMPLER(sampler_BaseMap);
         ENDHLSL
@@ -170,6 +172,9 @@ Shader "NeonGetaway/Hair"
                 half edgeFade = _EdgeFade * (1.0h - i.border.y);
                 // hanging hair is a dense mass away from its edges (strands show in the colour)
                 half core = i.border.y * saturate(1.0h - i.border.x * 1.4h) * 0.9h;
+                // round 6: a shell under close-up cards is solid away from the hairline (the strand UVs converge at
+                // the crown, the mip-averaged alpha faded there and the scalp showed through as a bare patch)
+                core = max(core, _Solid * saturate(1.0h - i.border.x * 1.6h));
                 {
                     half nvC = saturate(abs(dot(normalize(i.normalWS), GetWorldSpaceNormalizeViewDir(i.positionWS))));
                     half edgeC = saturate(nvC * 3.0h - 0.15h + (tex.r - 0.5h) * 0.8h);

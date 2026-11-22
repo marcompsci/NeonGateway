@@ -84,6 +84,7 @@ namespace NeonCore
                 ["importedFromSwift"] = p.ImportedFromSwift,
                 ["settings"] = p.Settings == null ? null : EncodeSettingsObject(p.Settings),
                 ["cityLog"] = EncodeLog(p.Log),
+                ["life"] = LifeCodec.Encode(p.Life),
             };
             return Json.Write(root);
         }
@@ -147,6 +148,9 @@ namespace NeonCore
             // Round 5 (schema 3): the city log. Older saves start one, seeded from what they've evidently seen.
             p.Log = DecodeLog(d.Obj("cityLog")) ?? new CityLog();
             if (schema < 3) MigrateLog(p);
+            // Round 6 (schema 4): life in the city. Older saves start one, seeded from the clothes on and the career.
+            p.Life = LifeCodec.Decode(d.Obj("life")) ?? new LifeState();
+            if (schema < 4 || d.Obj("life") == null) LifeCodec.Migrate(p);
             p.SchemaVersion = PlayerProgress.CurrentSchema;
             // A save from before trophies were announced: don't toast everything at once.
             if (d.Arr("notifiedAchievements") == null || schema < 3) Achievements.MarkAllAnnounced(p);
@@ -212,6 +216,7 @@ namespace NeonCore
             // A Swift player who made a character already knows the controls.
             if (p.Profile != null) { p.TutorialDone = true; p.TutorialStep = Tutorial.StepCount; }
             MigrateLog(p);
+            LifeCodec.Migrate(p);
             Achievements.MarkAllAnnounced(p);
             return p;
         }

@@ -18,6 +18,9 @@ namespace NeonGateway
         NeonSlider master, music, sfx, sensitivity, textSize;
         NeonSwitch haptics, invert, radio, clearWeather, colourBlind, reducedMotion, highContrast, subtitles, adaptive, perfOverlay;
         Segmented graphics, fps, units, hand;
+        // Round 6: difficulty and street density (kept with the settings, applied live).
+        Segmented difficulty;
+        NeonSlider trafficDensity, peopleDensity;
 
         public SettingsPanel(RectTransform parent, GameSession session)
         {
@@ -43,6 +46,13 @@ namespace NeonGateway
             sfx = Ui.Slider(list, "Effects volume", s.SfxVolume, v => session.ChangeSettings(x => x.SfxVolume = v));
             radio = Ui.Switch(list, "Radio in cars", s.RadioOn, v => session.ChangeSettings(x => x.RadioOn = v));
             haptics = Ui.Switch(list, "Haptics (vibration)", s.Haptics, v => session.ChangeSettings(x => x.Haptics = v));
+
+            Ui.Heading(list, "Difficulty", Ui.Magenta, 32);
+            var u = session.Ux;
+            difficulty = Ui.Choice(list, "Difficulty", DifficultyRules.Labels, (int)u.Difficulty, i => session.ChangeUx(x => x.Difficulty = (Difficulty)i));
+            Ui.Body(list, "Easy: lighter traffic, heat builds slower and fades faster, longer job clocks, less damage. Hard: the opposite. Races and the weekly challenge keep their own clocks.", 22);
+            trafficDensity = Ui.Slider(list, "Traffic", u.TrafficDensity, v => session.ChangeUx(x => x.TrafficDensity = Mathf.Round(v * 20f) / 20f), DifficultyRules.MinTrafficDensity, DifficultyRules.MaxTrafficDensity);
+            peopleDensity = Ui.Slider(list, "Pedestrians", u.PeopleDensity, v => session.ChangeUx(x => x.PeopleDensity = Mathf.Round(v * 20f) / 20f), DifficultyRules.MinPeopleDensity, DifficultyRules.MaxPeopleDensity);
 
             Ui.Heading(list, "Camera and controls", Ui.Magenta, 32);
             sensitivity = Ui.Slider(list, "Camera sensitivity", s.CameraSensitivity, v => session.ChangeSettings(x => x.CameraSensitivity = v), 0.3f, 2f);
@@ -83,6 +93,8 @@ namespace NeonGateway
             graphics.Set((int)s.Graphics); fps.Set(s.FrameRate <= 30 ? 0 : 1); units.Set(s.UseMph ? 1 : 0); hand.Set(s.LeftHanded ? 1 : 0);
             textSize.Set(s.TextScale); clearWeather.Set(s.ClearWeatherOnly); colourBlind.Set(s.ColourBlindMarkers); reducedMotion.Set(s.ReducedMotion);
             highContrast.Set(s.HighContrastHud); subtitles.Set(s.Subtitles); adaptive.Set(s.AdaptiveQuality); perfOverlay.Set(s.PerfOverlay);
+            var u = session.Ux;
+            difficulty.Set((int)u.Difficulty); trafficDensity.Set(u.TrafficDensity); peopleDensity.Set(u.PeopleDensity);
             Fader.Rt.SetAsLastSibling();
             Fader.Show(true);
         }
@@ -105,5 +117,6 @@ namespace NeonGateway
         public void ScriptToggleSubtitles() => subtitles.Toggle();
         public void ScriptToggleHighContrast() => highContrast.Toggle();
         public void ScriptToggleColourBlind() => colourBlind.Toggle();
+        public void ScriptChooseDifficulty(int i) => difficulty.Click(i);
     }
 }

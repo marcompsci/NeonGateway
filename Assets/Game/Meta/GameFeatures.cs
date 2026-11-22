@@ -55,6 +55,7 @@ namespace NeonGateway
             Pad = new GamepadInput();
             Quality = new AdaptiveQuality();
             InitRound5();
+            InitLifeSim();
             Photo.FilterChanged += f => sky.SetGrade(f);
             Photo.CaptureTapped += () => CapturePhoto();
             Photo.Closed += () =>
@@ -76,6 +77,7 @@ namespace NeonGateway
             Ghosts.Hide();
             EndTestDrive(false);
             CloseRound5();
+            CloseLifeSim();
         }
 
         /// <summary>A new game rebuilds the city: forget per-car state and effects.</summary>
@@ -88,6 +90,7 @@ namespace NeonGateway
             Ghosts.Hide();
             JobCam.Cancel();
             ResetRound5();
+            ResetLifeSim();
             RefreshHomes();
         }
 
@@ -132,6 +135,7 @@ namespace NeonGateway
                 if (testDriveLeft <= 0 || City.CurrentVehicleIndex != testDriveIndex) EndTestDrive(true);
             }
             StreetTickRound5(dt);
+            StreetTickLifeSim(dt);
             wearClock += dt;
             if (wearClock >= 5f)
             {
@@ -145,6 +149,7 @@ namespace NeonGateway
         {
             var s = Session.Settings;
             TickRound5(dt);
+            TickLifeSim(dt);
             Weather.Tick(dt, Camera.Cam, Session.Progress.PlaytimeSeconds, s.ClearWeatherOnly, reducedMotion);
             City.Weather = Weather.SimWeather;
             cityBuilder.TickNeon(sky.Night, Time.realtimeSinceStartup);
@@ -169,7 +174,7 @@ namespace NeonGateway
             if (perfClock <= 0)
             {
                 perfClock = 0.5f;
-                Hud.Perf(s.PerfOverlay && playing ? $"{Quality.Fps:0} fps  {Quality.AverageMs:0.0} ms  ·  people {peopleDrawn}  cars {carsDrawn}  ·  quality {Quality.Level}/{AdaptiveQuality.Levels - 1}{(Weather.Raining ? "  ·  rain" : "")}" : null);
+                Hud.Perf(s.PerfOverlay && playing ? $"{Quality.Fps:0} fps  {Quality.AverageMs:0.0} ms  ·  people {peopleDrawn}  cars {carsDrawn}  ·  quality {Quality.Level}/{AdaptiveQuality.Levels - 1}{(Weather.Raining ? "  ·  rain" : "")}\n{PerfLog.Overlay}" : null);
             }
         }
 
@@ -241,6 +246,7 @@ namespace NeonGateway
             if (City.Stats.Knocks != lastKnocks) { if (carIndex >= 0 && ownedSlot.ContainsKey(carIndex)) wearKnocks += City.Stats.Knocks - lastKnocks; lastKnocks = City.Stats.Knocks; }
 
             StepRound5(events);
+            StepLifeSim(events);
             for (int i = 0; i < events.Count; i++)
             {
                 var e = events[i];
@@ -328,6 +334,7 @@ namespace NeonGateway
             var car = garage[slot];
             var v = City.Vehicles[index];
             v.Spec = UpgradeShop.OwnedSpec(v.Model, Session.Progress.Upgrades, car.Wear);
+            TuneOwned(index, v);   // Round 6: the Driving / Riding grip bonus
             v.Rims = car.Rims;
             v.Dirt = car.Wear?.Dirt ?? 0;
             if (!keepHull) v.Damage = Math.Min(car.Damage?.Hull ?? 0, Math.Max(0, v.Spec.MaxIntegrity - 1));

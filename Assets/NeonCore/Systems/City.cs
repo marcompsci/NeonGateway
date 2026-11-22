@@ -204,6 +204,7 @@ namespace NeonCore
                 SurrenderTime = SurrenderTime,
                 SinceShot = SinceShot,
                 PunchCooldown = PunchCooldown,
+                PunchPower = PunchPower,
                 LastTrick = LastTrick,
                 Daze = new Dictionary<int, double>(Daze),
                 impactCooldown = impactCooldown,

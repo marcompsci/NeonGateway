@@ -441,8 +441,12 @@ namespace NeonGateway
                             var dp = p - jp;
                             float s = Vector3.Dot(dp, ax);
                             if (Mathf.Abs(s) > 0.09f) continue;
+                            // Round 6: only the sleeve round this elbow (the torso beside it used to get the elbow's
+                            // ripples - horizontal rings across plain long sleeves and hoodies at the chest and belly).
+                            float radial = (dp - ax * s).magnitude;
+                            if (radial > 0.085f) continue;
                             var rad = (dp - ax * s).normalized;
-                            float inner = 0.35f + 0.65f * Mathf.Clamp01(Vector3.Dot(rad, Vector3.forward) + 0.3f);
+                            float inner = (0.35f + 0.65f * Mathf.Clamp01(Vector3.Dot(rad, Vector3.forward) + 0.3f)) * Smooth(0.085f, 0.06f, radial);
                             float wgt = Mathf.Exp(-s * s / (2f * 0.035f * 0.035f)) * inner;
                             v += Mathf.Sin(s / 0.05f * Mathf.PI * 2f + n1 * 3f + Vector3.Dot(rad, Vector3.right) * 2f) * wgt * 0.35f * (0.4f + n2) * foldK;
                         }
@@ -452,6 +456,8 @@ namespace NeonGateway
                             var dp = p - jp;
                             float s = Vector3.Dot(dp, ax);
                             if (Mathf.Abs(s) > 0.1f) continue;
+                            float radial = (dp - ax * s).magnitude;
+                            if (radial > 0.11f) continue;                 // this leg only
                             var rad = (dp - ax * s).normalized;
                             float back = 0.4f + 0.6f * Mathf.Clamp01(-Vector3.Dot(rad, Vector3.forward) + 0.3f);
                             float wgt = Mathf.Exp(-s * s / (2f * 0.04f * 0.04f)) * back;
@@ -475,18 +481,32 @@ namespace NeonGateway
                     }
                     if (top)
                     {
-                        // Under-arm diagonal drag lines and a little waist bunching.
+                        // Under-arm drag lines: a few straight diagonal folds fanning from the armpit across the side of the
+                        // chest (round 6: they were rings round the shoulder joint - the ring artefacts on plain tops).
                         foreach (var sj in shoulders)
                         {
                             var dp = p - sj;
                             float d = dp.magnitude;
-                            if (d < 0.13f && p.y < sj.y)
+                            if (d < 0.16f && p.y < sj.y - 0.02f)
                             {
-                                float ang = Mathf.Atan2(dp.y, Mathf.Abs(dp.x));
-                                v += Mathf.Sin(ang * 4f + d * 25f + n1 * 2f) * Smooth(0.13f, 0.05f, d) * 0.14f;
+                                float sx = Mathf.Sign(sj.x);
+                                // distance across a fold direction running down and in from the armpit
+                                float across = (dp.x * sx) * 0.8f + dp.y * 0.6f;
+                                float fan = Smooth(0.16f, 0.06f, d) * Smooth(0.0f, 0.04f, -dp.y);
+                                v += Mathf.Sin(across / 0.022f * Mathf.PI + n1 * 1.5f) * fan * 0.16f;
                             }
                         }
-                        v += Mathf.Sin(p.y / 0.05f * Mathf.PI * 2f + n2 * 3f) * Smooth(1.04f, 0.96f, p.y) * Smooth(0.88f, 0.93f, p.y) * 0.1f;
+                        // Waist: soft, broken bunching where the top meets the waistband (not a perfect ring).
+                        float waistAng = Mathf.Atan2(p.x, p.z);
+                        v += Mathf.Sin(p.y / 0.045f * Mathf.PI * 2f + n2 * 4f + Mathf.Sin(waistAng * 3f) * 2f) * Smooth(1.04f, 0.96f, p.y) * Smooth(0.88f, 0.93f, p.y) * 0.07f * (0.5f + n1);
+                        // Round 6: plain jersey has body - long, soft vertical drape folds over the front and back (more
+                        // where the cloth stands off the body), so plain colours don't read as paint.
+                        if (kind != "puffer")
+                        {
+                            float a2 = Mathf.Atan2(p.x, p.z);
+                            float drape = Mathf.Sin(a2 * 7f + n1 * 2.2f + p.y * 3f) * 0.5f + Mathf.Sin(a2 * 13f + n2 * 3f - p.y * 5f) * 0.25f;
+                            v += drape * (0.14f + 0.4f * Smooth(0.1f, 0.7f, loose)) * Smooth(1.42f, 1.25f, p.y) * Smooth(0.9f, 1.0f, p.y);
+                        }
                     }
                     // Round 5: drape - loose cloth hanging below the waist (dresses, skirts, long tops)
                     // falls in soft vertical folds round the body; sleeves and legs of loose
@@ -522,7 +542,8 @@ namespace NeonGateway
                     v += (n1 - 0.5f) * 0.05f;
                     hf[i] = v;
                 }
-            return NormalTex(hf, w, h, hi ? 1.5f : 1.0f, false);
+            // Round 6: stronger relief (folds, seams and hems read on plain colours).
+            return NormalTex(hf, w, h, hi ? 1.75f : 1.2f, false);
         });
 
         /// <summary>Stitch lines along hems and seams for the cloth albedo (same edges as the normal map).</summary>

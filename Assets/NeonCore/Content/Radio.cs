@@ -14,6 +14,10 @@ namespace NeonCore
         Chill,
         /// <summary>Bouncy, whistle lead, the biggest sliding 808 on the dial.</summary>
         Bay,
+        /// <summary>Round 6: smooth R&amp;B and soul: warm tremolo keys, a round clean bass, a sung-sounding lead.</summary>
+        Soul,
+        /// <summary>Round 6: lo-fi jazzy beats: dusty, low-passed drums, tape-wobbled keys, vinyl.</summary>
+        LoFi,
     }
 
     public enum KeysSound { ElectricPiano, DarkPad, Pluck, Bells }
@@ -54,11 +58,14 @@ namespace NeonCore
         public const string Name = "Aurora FM";
         public const string Tagline = "Port Aurora after dark";
 
-        /// <summary>The dial: Aurora FM (heavy and Bay bounce) and its late-night sister (chill and cool).</summary>
+        /// <summary>The dial: Aurora FM (heavy and Bay bounce), its late-night sister (chill and cool), and since round 6
+        /// Velvet Hour (smooth R&amp;B and soul) and Driftwood Lo-Fi (jazzy lo-fi beats).</summary>
         public static readonly IReadOnlyList<RadioStation> Stations = new[]
         {
             new RadioStation { Name = "Aurora FM", Tagline = "Heavy hitters and harbour bounce", Tracks = new[] { 0, 2, 4, 3 } },
             new RadioStation { Name = "Low Tide 88.1", Tagline = "Chill keys for the night shift", Tracks = new[] { 1, 5, 3 } },
+            new RadioStation { Name = "Velvet Hour 94.7", Tagline = "Smooth soul and slow-burn R&B", Tracks = new[] { 6, 7, 8 } },
+            new RadioStation { Name = "Driftwood Lo-Fi", Tagline = "Dusty beats to drive slow to", Tracks = new[] { 9, 10, 11 } },
         };
 
         public static readonly IReadOnlyList<RadioTrack> Tracks = new[]
@@ -104,6 +111,50 @@ namespace NeonCore
                 Kick  = "x.......x.x.....", Snare = "....x.......x...", Hats = "x.x.x.x.x.x.x.xo",
                 Bass  = "0-..2-..3-..4-..", Lead = "2.3.4.......0...2.3.5.....4.3...",
                 Chords = new[] { 0, 5, 2, 6 }, Keys = KeysSound.ElectricPiano, BassDrive = 1.2, BassDecay = 0.6,
+            },
+            // Round 6: Velvet Hour 94.7 (soul / R&B).
+            new RadioTrack
+            {
+                Id = "porchlightPromise", Title = "Porchlight Promise", Artist = "June Avery & the Low Lights", Mood = TrackMood.Soul, Bpm = 82, Root = 46, Swing = 0.16,
+                Kick  = "x......x..x.....", Snare = "....x.......x...", Hats = "x.x.x.x.x.x.x.xo",
+                Bass  = "0-..0.3-4-..3.2-", Lead = "4.5.4.2.0.......2.4.5.7.5.......",
+                Chords = new[] { 0, 3, 6, 4 }, Keys = KeysSound.ElectricPiano, BassDrive = 1.1, BassDecay = 0.8, Clap = true,
+            },
+            new RadioTrack
+            {
+                Id = "slowDanceTideRoad", Title = "Slow Dance on Tide Road", Artist = "Calvin Rue", Mood = TrackMood.Soul, Bpm = 74, Root = 43, Swing = 0.2,
+                Kick  = "x.........x..x..", Snare = "....x.......x...", Hats = "x...x.x.x...x.x.",
+                Bass  = "0---..5.3---..2.", Lead = "7...5.4.3...2...4...5...7.5.4...",
+                Chords = new[] { 0, 5, 3, 4 }, Keys = KeysSound.ElectricPiano, BassDrive = 1.0, BassDecay = 1.0,
+            },
+            new RadioTrack
+            {
+                Id = "sundayGold", Title = "Sunday Gold", Artist = "The Marigold Hours", Mood = TrackMood.Soul, Bpm = 90, Root = 48, Swing = 0.12,
+                Kick  = "x..x....x.x.....", Snare = "....x.......x..x", Hats = "x.xox.x.x.xox.x.",
+                Bass  = "0.0.3.4.5...4.3.", Lead = "0.2.3.5.4...2...0.2.3.2.0.......",
+                Chords = new[] { 0, 6, 5, 3 }, Keys = KeysSound.Bells, BassDrive = 1.2, BassDecay = 0.55, Clap = true,
+            },
+            // Round 6: Driftwood Lo-Fi (jazzy lo-fi beats).
+            new RadioTrack
+            {
+                Id = "rainFerryGlass", Title = "Rain on the Ferry Glass", Artist = "Moss Radio", Mood = TrackMood.LoFi, Bpm = 72, Root = 45, Swing = 0.3,
+                Kick  = "x.......x.x.....", Snare = "....x.......x...", Hats = "x.x.x.x.x.x.x.x.",
+                Bass  = "0--.....3--.2...", Lead = "2...4...3.2.0...5...4...2.......",
+                Chords = new[] { 0, 3, 5, 6 }, Keys = KeysSound.ElectricPiano, BassDrive = 1.1, BassDecay = 0.9,
+            },
+            new RadioTrack
+            {
+                Id = "libraryStepsLoop", Title = "Library Steps", Artist = "Pallet Cat", Mood = TrackMood.LoFi, Bpm = 80, Root = 47, Swing = 0.26,
+                Kick  = "x......x.x......", Snare = "....x.......x...", Hats = "x.xox.x.x.x.x.xo",
+                Bass  = "0-..2-..3-..5-..", Lead = "4.3.2...0.......4.5.4.2.........",
+                Chords = new[] { 0, 2, 5, 4 }, Keys = KeysSound.Pluck, BassDrive = 1.0, BassDecay = 0.6,
+            },
+            new RadioTrack
+            {
+                Id = "cornerStore2am", Title = "Corner Store, 2 AM", Artist = "Kettle & Fern", Mood = TrackMood.LoFi, Bpm = 68, Root = 41, Swing = 0.22,
+                Kick  = "x.....x...x.....", Snare = "....x.......x...", Hats = "x.x.x.x.xrx.x.x.",
+                Bass  = "0---..0.5---3...", Lead = "7.....5.4.......3.....2.0.......",
+                Chords = new[] { 0, 5, 6, 3 }, Keys = KeysSound.Bells, BassDrive = 1.2, BassDecay = 1.1,
             },
         };
     }

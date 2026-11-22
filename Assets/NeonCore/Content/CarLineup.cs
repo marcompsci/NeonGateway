@@ -114,6 +114,9 @@ namespace NeonCore
                          "Kaze's tuned drift build: stiffer, quicker, midnight paint with violet trim."),
             new CarEntry(VehicleID.RazorNoir, CarBrand.Corvane, CarTier.Exclusive, BodyStyle.Supercar, 40_000, 5, 0,
                          "Only a handful built: matte black, gold pinstripe, more power than the Razor."),
+            // Round 6: the car-meet bike (needs CarMeet.RareCarRep meet rep; comes in Aurora Pearl matte on gold rims).
+            new CarEntry(VehicleID.Flicker, CarBrand.Kaze, CarTier.Exclusive, BodyStyle.Bike, 6_500, 0, 0,
+                         "The Nightline Flicker: a light street bike the Ironside meet crew tuned and painted. Earn the meet's respect first."),
             new CarEntry(VehicleID.Stormhawk, CarBrand.Ironside, CarTier.Legendary, BodyStyle.Fastback, 0, 0, 1,
                          "A 1969 fastback legend. Win your first Street Challenge gold."),
             new CarEntry(VehicleID.Seabreeze, CarBrand.Halcyon, CarTier.Legendary, BodyStyle.Finned, 0, 0, 3,

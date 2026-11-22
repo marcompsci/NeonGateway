@@ -43,7 +43,8 @@ class Spec:
     def __init__(self, kind, field, ease, gap=None, tubes=(), source="body", hem_depth=0.03, extra=None, budgets=(1500, 650, 300), post=None, relax=12, hem_thick=None):
         self.kind, self.field, self.ease, self.gap, self.tubes = kind, field, ease, gap, tubes
         # round 5: thicker turned edges (cuffs, hems, collars read as cloth with body)
-        self.hem_thick = hem_thick if hem_thick is not None else {"jacket": 0.008, "hoodie": 0.007, "shirt": 0.005, "trousers": 0.005}.get(kind, 0.0045)
+        # round 6: thicker again (a plain tee's hem, cuffs and neckline had no visible body)
+        self.hem_thick = hem_thick if hem_thick is not None else {"jacket": 0.010, "hoodie": 0.009, "shirt": 0.007, "trousers": 0.007, "puffer": 0.012}.get(kind, 0.0068)
         self.post, self.relax = post, relax
         self.source, self.hem_depth, self.extra, self.budgets = source, hem_depth, extra, budgets
 
@@ -57,19 +58,24 @@ def specs(F, female):
     # ease: torso looser over the belly/back, snug at the shoulders
     def torso_ease(base, loose):
         return lambda Pb: base + loose * S01(F.chest_y + 0.12, F.waist_y, Pb[:, 1])
+    # round 6: tops stand off the body more over the chest, the back and the belly (looser drape: they read as
+    # cloth over a body, not paint on it) - full below the chest line, fading out toward the shoulders and neck
+    def drape(Pb, amount):
+        y = Pb[:, 1]
+        return amount * (0.45 + 0.55 * S01(F.chest_y + 0.1, F.chest_y - 0.06, y)) * S01(F.neck_y - 0.02, F.chest_y + 0.12, y)
     sp["tee"] = Spec("tee", top_field(F, P, G.TEE_NECK, G.TEE_SLEEVE, hem_top - 0.07), post=hem_top,
-                     ease=lambda Pb, Fv: over_band(Pb) + 0.0065 + 0.006 * S01(F.chest_y + 0.12, F.waist_y, Pb[:, 1]) + 0.012 * Fv.arm_t * S01(0.06, G.TEE_SLEEVE, Fv.a),
-                     tubes=[("arm", G.TEE_SLEEVE, 0.068, 0.072)], budgets=(1100, 520, 260))
+                     ease=lambda Pb, Fv: over_band(Pb) + 0.0065 + 0.006 * S01(F.chest_y + 0.12, F.waist_y, Pb[:, 1]) + drape(Pb, 0.011) * (1 - Fv.arm_t) + 0.012 * Fv.arm_t * S01(0.06, G.TEE_SLEEVE, Fv.a),
+                     tubes=[("arm", G.TEE_SLEEVE, 0.068, 0.072)], extra="rib", budgets=(1100, 520, 260))
     sp["longsleeve"] = Spec("longsleeve", top_field(F, P, (0.045, 0.015), F.wrist_a - 0.012, hem_top - 0.07), post=hem_top,
-                            ease=lambda Pb, Fv: over_band(Pb) + 0.006 + 0.005 * S01(F.chest_y + 0.12, F.waist_y, Pb[:, 1]) + 0.004 * Fv.arm_t,
-                            tubes=[("arm", F.wrist_a, 0.05, 0.036)], budgets=(1200, 560, 280))
+                            ease=lambda Pb, Fv: over_band(Pb) + 0.006 + 0.005 * S01(F.chest_y + 0.12, F.waist_y, Pb[:, 1]) + drape(Pb, 0.010) * (1 - Fv.arm_t) + 0.006 * Fv.arm_t,
+                            tubes=[("arm", F.wrist_a, 0.054, 0.040)], extra="rib", budgets=(1200, 560, 280))
     sp["shirt"] = Spec("shirt", top_field(F, P, (0.035, 0.008), F.wrist_a - 0.004, hem_top - 0.11), post=hem_top - 0.04,
-                       ease=lambda Pb, Fv: over_band(Pb) + 0.009 + 0.009 * S01(F.chest_y + 0.12, F.waist_y, Pb[:, 1]) + 0.006 * Fv.arm_t,
+                       ease=lambda Pb, Fv: over_band(Pb) + 0.009 + 0.009 * S01(F.chest_y + 0.12, F.waist_y, Pb[:, 1]) + drape(Pb, 0.008) * (1 - Fv.arm_t) + 0.006 * Fv.arm_t,
                        tubes=[("arm", F.wrist_a, 0.056, 0.04)], extra="collar", budgets=(1300, 600, 300))
     sp["tank"] = Spec("tank", top_field(F, P, (0.10, 0.05), 0, hem_top - 0.06, armhole=0.088, strap=0.064), post=hem_top + 0.01,
-                      ease=lambda Pb, Fv: over_band(Pb) + 0.005 + 0.005 * S01(F.chest_y + 0.12, F.waist_y, Pb[:, 1]), budgets=(800, 400, 190))
+                      ease=lambda Pb, Fv: over_band(Pb) + 0.005 + 0.005 * S01(F.chest_y + 0.12, F.waist_y, Pb[:, 1]) + drape(Pb, 0.007), budgets=(800, 400, 190))
     sp["hoodie"] = Spec("hoodie", top_field(F, P, (0.03, 0.0), F.wrist_a - 0.01, hem_top - 0.1), post=hem_top - 0.03,
-                        ease=lambda Pb, Fv: over_band(Pb) + 0.016 + 0.012 * S01(F.chest_y + 0.12, F.waist_y, Pb[:, 1]) * S01(hem_top - 0.02, hem_top + 0.05, Pb[:, 1]) + 0.012 * Fv.arm_t * S01(F.wrist_a, F.wrist_a - 0.07, Fv.a),
+                        ease=lambda Pb, Fv: over_band(Pb) + 0.016 + 0.012 * S01(F.chest_y + 0.12, F.waist_y, Pb[:, 1]) * S01(hem_top - 0.02, hem_top + 0.05, Pb[:, 1]) + drape(Pb, 0.008) * (1 - Fv.arm_t) + 0.012 * Fv.arm_t * S01(F.wrist_a, F.wrist_a - 0.07, Fv.a),
                         tubes=[("arm", F.wrist_a, 0.062, 0.042)], extra="hood", hem_depth=0.035, budgets=(1300, 620, 300))
     sp["jacket"] = Spec("jacket", top_field(F, P, (0.035, 0.0), F.wrist_a + 0.004, hem_top - 0.105), post=hem_top - 0.035,
                         ease=lambda Pb, Fv: 0.03 + 0.01 * S01(F.chest_y + 0.12, F.waist_y, Pb[:, 1]) + 0.008 * Fv.arm_t,
@@ -223,6 +229,10 @@ def neck_band(S, T, W, F, kind):
     up = np.array([0, 1.0, 0])
     if kind == "stand":
         prof = [(0.003, 0.0), (0.006, 0.03), (0.01, 0.036)]
+        amt = np.ones_like(a)
+    elif kind == "rib":
+        # round 6: a knitted neckband - a rolled rib standing just proud of the neckline (the edge has body)
+        prof = [(0.0, -0.004), (0.0045, 0.002), (0.006, 0.009), (0.0035, 0.0135), (0.0, 0.0135)]
         amt = np.ones_like(a)
     elif kind == "collar":
         prof = [(0.002, 0.0), (0.004, 0.022), (0.011, 0.026), (0.028, 0.002)]

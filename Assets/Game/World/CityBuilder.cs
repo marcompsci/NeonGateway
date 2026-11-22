@@ -133,6 +133,7 @@ namespace NeonGateway
             // A new city starts dry: the wet-road global (_NGWet) outlives the city that set it (a rainy session, or
             // the rain preview shot), and SetWet skips unchanged values, so reset both here. Round 5 fix for the
             // pale "frost" blotches (stale puddles) on dry asphalt.
+            MaterialCensus?.Clear();
             MakeMaterials();
             ResetWet();
             MakeDressingMaterials();
@@ -166,7 +167,7 @@ namespace NeonGateway
             Water();
             Backdrop();
             BuildSeconds = (float)clock.Elapsed.TotalSeconds;
-            Debug.Log($"[NG World] {d.Name}: {ChunkCount} chunks, {Vertices / 1000}k vertices, {Triangles / 1000}k triangles, {SignCount} signs, built in {BuildSeconds:0.00}s");
+            Debug.Log($"[NG World] {d.Name}: {ChunkCount} chunks, {Vertices / 1000}k vertices, {Triangles / 1000}k triangles, {SignCount} signs, {PlainFolded} plain sub-meshes folded, built in {BuildSeconds:0.00}s");
             return root;
         }
 
@@ -473,7 +474,12 @@ namespace NeonGateway
         // MARK: Baking
 
         /// <summary>Screen height (fraction) above which a chunk shows everything (dressing and parked cars included).</summary>
-        public const float LodFull = 1.0f;
+        public const float LodFull = 1.1f;          // round 6: ~130 m (was 1.0, ~145 m)
+        /// <summary>Round 6: plain-colour sub-meshes folded into the shared vertex-coloured material at bake time.</summary>
+        public int PlainFolded { get; private set; }
+        /// <summary>Round 6 diagnostics: when set before Build, every chunk layer's sub-mesh materials are counted here
+        /// ("Layer/material" -> chunks using it).</summary>
+        public static Dictionary<string, int> MaterialCensus;
 
         void BakeChunks()
         {
@@ -494,6 +500,9 @@ namespace NeonGateway
                 {
                     var mb = layer[i];
                     if (mb.Empty) return null;
+                    // Round 6: plain colours share one vertex-coloured material (a few draws a chunk, not dozens).
+                    PlainFolded += mb.MergePlain(Mats.PlainCity());
+                    if (MaterialCensus != null) mb.Census(layer.Name, MaterialCensus);
                     Vertices += mb.VertexCount;
                     Triangles += mb.TriangleCount;
                     return mb.Bake(layer.Name, roots[i], shadows, receive, keepReadable: false).GetComponent<Renderer>();
@@ -517,7 +526,8 @@ namespace NeonGateway
                 // Full detail within roughly 230 m of the chunk's centre (60° view), the merged far version to the fog.
                 // Round 5 (performance): full detail within ~145 m of the chunk's centre; out to ~240 m without the
                 // small dressing and the parked scenery cars; then the merged far version to the fog.
-                lg.SetLODs(new[] { new LOD(LodFull, lod0.ToArray()), new LOD(0.6f, lodMid.ToArray()), new LOD(0.02f, lod1.ToArray()) });
+                // Round 6 (draw calls): full detail within ~130 m, without dressing and parked cars to ~220 m.
+                lg.SetLODs(new[] { new LOD(LodFull, lod0.ToArray()), new LOD(0.66f, lodMid.ToArray()), new LOD(0.02f, lod1.ToArray()) });
                 ChunkCount++;
             }
             solids.Bake(roots);

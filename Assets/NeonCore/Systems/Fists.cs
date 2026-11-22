@@ -40,6 +40,9 @@ namespace NeonCore
     {
         enum FistHitKind { Person, Officer, Remote }
 
+        /// <summary>Round 6: the player's punch power (the Strength stat; 1 = the original rules).</summary>
+        public double PunchPower = 1.0;
+
         /// <summary>Throws a punch on foot (Swift `strike(_:)`). Hits the nearest person, officer or
         /// player in the arc in front.</summary>
         internal List<CityEvent> StrikeWith(Strike s)
@@ -96,7 +99,7 @@ namespace NeonCore
                     int k = bestIndex;
                     int id = Crowd.People[k].Id;
                     bool first = !Daze.ContainsKey(id);
-                    Daze[id] = (Daze.TryGetValue(id, out var dz) ? dz : 0) + FistRules.Power(s);
+                    Daze[id] = (Daze.TryGetValue(id, out var dz) ? dz : 0) + FistRules.Power(s) * PunchPower;
                     // Knocked back a step.
                     var push = (point - origin) * (10 / Math.Max(1, (point - origin).Length));
                     var person = Crowd.People[k];

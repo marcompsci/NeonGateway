@@ -120,7 +120,8 @@ namespace NeonGateway
             var wv = weave ?? HumanDetail.Weave.Jersey;
             m.SetTexture("_DetailNormalMap", weave.HasValue ? HumanDetail.WeaveNormal(wv) : HumanDetail.FlatNormal());
             m.SetTexture("_DetailAlbedoMap", weave.HasValue ? HumanDetail.WeaveAlbedo(wv) : HumanDetail.NeutralGrey());
-            m.SetFloat("_DetailNormalMapScale", wv == HumanDetail.Weave.Leather ? 0.6f : wv == HumanDetail.Weave.Knit ? 0.5f : 0.9f);
+            // Round 6: a little more weave relief (plain jersey read as painted on).
+            m.SetFloat("_DetailNormalMapScale", wv == HumanDetail.Weave.Leather ? 0.6f : wv == HumanDetail.Weave.Knit ? 0.6f : wv == HumanDetail.Weave.Jersey ? 1.15f : 1.0f);
             m.SetFloat("_DetailAlbedoMapScale", 1f);
             m.SetTextureScale("_DetailAlbedoMap", tiling);
             return m;
@@ -860,7 +861,7 @@ namespace NeonGateway
                 m.SetFloat("_Exp1", kind == 1 ? 40f : facial ? 50f : 110f);
                 m.SetFloat("_Exp2", kind == 1 ? 12f : facial ? 14f : 26f);
                 m.SetFloat("_Occlusion", cards ? (facial ? 0.3f : 0.5f) : 0.2f);
-                if (under) { m.SetFloat("_Spec1", m.GetFloat("_Spec1") * 0.35f); m.SetFloat("_Spec2", m.GetFloat("_Spec2") * 0.35f); m.SetFloat("_Occlusion", 0.45f); }
+                if (under) { m.SetFloat("_Spec1", m.GetFloat("_Spec1") * 0.35f); m.SetFloat("_Spec2", m.GetFloat("_Spec2") * 0.35f); m.SetFloat("_Occlusion", 0.45f); m.SetFloat("_Solid", 1f); }
                 m.SetFloat("_EdgeFade", cards ? 0f : 1f);
                 return m;
             });

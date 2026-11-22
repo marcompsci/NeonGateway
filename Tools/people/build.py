@@ -79,6 +79,29 @@ def shade_png(UV, T, values, W, H, blur=1.0):
 # ---------------------------------------------------------------- bodies
 
 
+def wrist_weights(Gw, F):
+    """Round 6: the palm near the wrist follows the hand, not the fingers. MakeHuman gives palm vertices a few
+    centimetres from the wrist sizeable finger weights; a curled grip (hands on the steering wheel) then swung them
+    round the knuckles into spikes of skin at the wrist. The finger share fades in from 2.5 cm past the wrist to
+    9.5 cm (the knuckles are about 10-12 cm out) and what is taken goes to the hand bone."""
+    import rig
+    names = rig.GAME_NAMES
+    Gw = Gw.copy()
+    for s in ("L", "R"):
+        fing = [i for i, n in enumerate(names) if n.endswith(s) and n[:-2] in ("thumb", "index", "middle", "ring", "pinky")]
+        hand = names.index("hand" + s)
+        side = F.fr.P1[:, 0] < 0 if s == "L" else F.fr.P1[:, 0] >= 0
+        k = np.where(side & (F.arm > 0.3), B.smooth01(F.wrist_a + 0.03, F.wrist_a + 0.095, F.a), 1.0)
+        # the thumb's own base (metacarpal) sits near the wrist: keep more of it
+        for i in fing:
+            kk = np.maximum(k, 0.5) if names[i].startswith("thumb1") else k
+            moved = Gw[:, i] * (1 - kk)
+            Gw[:, i] -= moved
+            Gw[:, hand] += moved
+    return Gw
+
+
+
 def build_frame_bodies(f, quick=False):
     fr = B.Frame(f)
     F = G.Fields(fr)
@@ -99,7 +122,7 @@ def build_frame_bodies(f, quick=False):
     dec = O.decimate(fr.P1, Tb, [BODY_BUDGET[l] for l in LODS], importance=imp, normals=builds[1][2])
     body_T = dict(zip(LODS, dec))
     log(f"frame {f}: body decimated {[len(x) for x in dec]}")
-    G_full = fr.game_w[2]
+    G_full = wrist_weights(fr.game_w[2], F)
     files = {}
     for b, (Pb, Jb, Nb) in builds.items():
         c = ngp.Container()

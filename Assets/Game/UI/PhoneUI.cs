@@ -13,11 +13,13 @@ namespace NeonGateway
     /// test-drive cars), Homes (places in other neighbourhoods), Mechanic (upgrades, repairs, rims, Dex), Trophies
     /// (trophies and records), Gallery (photo mode shots, kept in the app) and Settings. Round 5: Taxi (a cab to any
     /// neighbourhood you've found), Aurora (the Port Aurora completion list), a tap on the Map sets the GPS waypoint, and
-    /// the Jobs app adds deliveries, tow work, Juno's chapter and the street race series.
+    /// the Jobs app adds deliveries, tow work, Juno's chapter and the street race series. Round 6 (UI/PhoneRound6.cs):
+    /// Messages (texts from contacts, with job links and unread badges), Help (searchable), the Map's place icons,
+    /// legend and filters, and the Radio app's station picker; the home screen scrolls, six apps to a row.
     /// </summary>
-    public sealed class PhoneUI
+    public sealed partial class PhoneUI
     {
-        public enum App { Home, Map, Jobs, Garage, Business, Radio, Dealer, Homes, Mechanic, Trophies, Gallery, Taxi, Aurora }
+        public enum App { Home, Map, Jobs, Garage, Business, Radio, Dealer, Homes, Mechanic, Trophies, Gallery, Taxi, Aurora, Messages, Help, Life, News }
 
         public readonly Fader Fader;
         public event Action Closed;
@@ -44,6 +46,7 @@ namespace NeonGateway
         static readonly (App app, string name, Icons.Kind icon, Color colour)[] Apps =
         {
             (App.Map, "MAP", Icons.Kind.Map, new Color(0.35f, 0.7f, 1f)),
+            (App.Messages, "MESSAGES", Icons.Kind.Messages, new Color(0.45f, 1f, 0.6f)),
             (App.Jobs, "JOBS", Icons.Kind.Jobs, new Color(1f, 0.84f, 0.3f)),
             (App.Garage, "GARAGE", Icons.Kind.Garage, new Color(1f, 0.45f, 0.35f)),
             (App.Business, "BUSINESS", Icons.Kind.Business, new Color(0.45f, 1f, 0.6f)),
@@ -55,6 +58,10 @@ namespace NeonGateway
             (App.Gallery, "GALLERY", Icons.Kind.Gallery, new Color(0.62f, 0.5f, 1f)),
             (App.Taxi, "TAXI", Icons.Kind.Taxi, new Color(1f, 0.78f, 0.15f)),
             (App.Aurora, "AURORA", Icons.Kind.Compass, new Color(0.4f, 0.9f, 1f)),
+            (App.Help, "HELP", Icons.Kind.Help, new Color(1f, 0.95f, 0.6f)),
+            // Round 6 life sim (UI/PhoneLifeSim.cs).
+            (App.Life, "LIFE", Icons.Kind.Gym, new Color(0.62f, 0.5f, 1f)),
+            (App.News, "NEWS", Icons.Kind.Messages, new Color(1f, 0.3f, 0.72f)),
             (App.Home, "SETTINGS", Icons.Kind.Settings, new Color(0.8f, 0.8f, 0.9f)),
         };
 
@@ -86,23 +93,19 @@ namespace NeonGateway
             Ui.Place(x.Rt, new Vector2(1, 0.5f), new Vector2(-16, 0), new Vector2(100, 62));
 
             home = Ui.Rect("Home", screen.rectTransform);
-            Ui.Stretch(home, 40, 40, 104, 40);
-            var grid = home.gameObject.AddComponent<GridLayoutGroup>();
+            Ui.Stretch(home, 30, 30, 100, 24);
             // Fits the phone screen on every landscape iPhone (1316 canvas units wide at 16:9 down to the notch models).
-            // Round 5: thirteen apps, five to a row.
-            grid.cellSize = new Vector2(188, 148);
-            grid.spacing = new Vector2(18, 22);
-            grid.childAlignment = TextAnchor.MiddleCenter;
-            grid.constraint = GridLayoutGroup.Constraint.FixedColumnCount;
-            grid.constraintCount = 5;
+            // Round 6: six apps to a row in a scrolling grid, so more apps never push off the screen.
+            var gridRt = HomeGrid(home);
             foreach (var a in Apps)
             {
                 var appCopy = a;
-                var tile = Ui.Panel(home, a.name, new Color(a.colour.r * 0.16f, a.colour.g * 0.16f, a.colour.b * 0.16f, 1f), a.colour);
-                var icon = Icons.Add(tile.rectTransform, a.icon, a.colour, 66);
-                Ui.Place(icon.rectTransform, new Vector2(0.5f, 1f), new Vector2(0, -14), new Vector2(66, 66));
-                var name = Ui.Label(tile.rectTransform, a.name, 24, Ui.Cream, TextAnchor.LowerCenter);
-                Ui.Stretch(name.rectTransform, 0, 0, 0, 14);
+                var tile = Ui.Panel(gridRt, a.name, new Color(a.colour.r * 0.16f, a.colour.g * 0.16f, a.colour.b * 0.16f, 1f), a.colour);
+                var icon = Icons.Add(tile.rectTransform, a.icon, a.colour, 60);
+                Ui.Place(icon.rectTransform, new Vector2(0.5f, 1f), new Vector2(0, -12), new Vector2(60, 60));
+                var name = Ui.Label(tile.rectTransform, a.name, 21, Ui.Cream, TextAnchor.LowerCenter);
+                Ui.Stretch(name.rectTransform, 0, 0, 0, 12);
+                if (a.app == App.Messages) AddBadge(tile.rectTransform);
                 var b = tile.gameObject.AddComponent<Button>();
                 b.transition = Selectable.Transition.None;
                 b.onClick.AddListener(() =>
@@ -174,6 +177,10 @@ namespace NeonGateway
                 case App.Gallery: BuildGallery(); break;
                 case App.Taxi: BuildTaxi(); break;
                 case App.Aurora: BuildAurora(); break;
+                case App.Messages: BuildMessages(); break;
+                case App.Help: BuildHelp(); break;
+                case App.Life: BuildLife(); break;
+                case App.News: BuildNews(); break;
             }
             Opened?.Invoke();
         }
@@ -185,6 +192,7 @@ namespace NeonGateway
         {
             Fader.Tick(dt);
             if (!Fader.Visible) return;
+            TickRound6(dt);
             refreshClock -= dt;
             if (refreshClock <= 0) { refreshClock = 1f; clock.text = game.ClockText; }
             if (Current == App.Map && bigMap != null)
@@ -214,7 +222,7 @@ namespace NeonGateway
                 {
                     var o = Properties.Owned(id, p);
                     if (o == null) continue;
-                    var t = Properties.TillOf(o, hustle, game.Session.Now);
+                    var t = Properties.TillFor(p, o, game.Session.Now);
                     till.text = t.IsFull ? $"Till full: {Ui.Credits(t.Profit)} profit" : $"In the till: {Ui.Credits(t.Profit)} profit ({t.Hours:0.0} h)";
                     till.color = t.IsFull ? Ui.Sunset : Ui.Cream;
                 }
@@ -238,18 +246,11 @@ namespace NeonGateway
                     Say($"Waypoint set: {game.City.District.NeighborhoodName(at)}. Follow the blue line.");
                 };
                 var legend = Ui.Rect("Legend", mapHolder);
-                Ui.Place(legend, new Vector2(1, 1), new Vector2(-10, -20), new Vector2(480, 520));
-                Ui.Column(legend, 8);
-                Ui.Heading(legend, "Port Aurora", Ui.Teal, 34);
-                LegendRow(legend, Icons.Kind.Player, Ui.Cream, "You");
-                LegendRow(legend, Icons.Kind.Diamond, Ui.MarkerTarget, "Where the job wants you");
-                LegendRow(legend, Icons.Kind.Diamond, new Color(0.35f, 0.85f, 1f), "Your waypoint (tap the map)");
-                LegendRow(legend, Icons.Kind.House, Ui.MarkerHome, "The Safehouse and your homes");
-                LegendRow(legend, Icons.Kind.Dot, Ui.MarkerDanger, "Harbor Patrol (flashing: chasing you)");
-                LegendRow(legend, Icons.Kind.Dot, new Color(1f, 0.55f, 0.2f), "Search cone: a unit sweeping for you");
-                Ui.Button(legend, "CLEAR WAYPOINT", new Color(0.35f, 0.85f, 1f), () => { game.ClearWaypoint(); Say("Waypoint cleared."); }, 22, 54);
+                Ui.Place(legend, new Vector2(1, 1), new Vector2(-10, -10), new Vector2(520, 530));
+                BuildMapPanel(legend);
             }
             bigMap.SetHomes(game.HomeSpots);
+            bigMap.SetPlaces(game.Places, game.Session.Ux.MapFilters);
             bigMap.SetRoute(game.Gps, game.Session.Progress.Log.Waypoint);
             bigMap.Update(game.City, 0, game.PlayerYaw, game.Missions.Active ? game.Missions.ActiveZones() : null, 0);
         }
@@ -417,7 +418,7 @@ namespace NeonGateway
             {
                 var r = game.Session.Respray(paintSlot, paintColour, (PaintFinish)paintFinish);
                 if (r == null) { game.RefreshOwnedPaint(); game.Audio.MenuCue(Cue.Cash); Say($"Fresh paint: {PaintShop.Colours[paintColour].Name} {((PaintFinish)paintFinish).Label().ToLowerInvariant()}."); Open(App.Garage); }
-                else Say(r == PaintShop.Refusal.SameAsNow ? "That's the paint it has now." : r == PaintShop.Refusal.NotEnoughCredits ? $"You need {Ui.Credits(PaintShop.Price((PaintFinish)paintFinish))} for that." : "Can't do that one.");
+                else Say(r == PaintShop.Refusal.SameAsNow ? "That's the paint it has now." : r == PaintShop.Refusal.NotEnoughCredits ? $"You need {Ui.Credits(PaintShop.Price((PaintFinish)paintFinish))} for that." : r == PaintShop.Refusal.Locked ? "A meet paint: earn it with rep at the Ironside Night Meet (see LIFE)." : "Can't do that one.");
             }, 28, 72);
             ShowPrice();
         }
@@ -456,6 +457,7 @@ namespace NeonGateway
                 Open(App.Business);
             }, 28, 74);
 
+            BusinessWeekCard();   // Round 6: the market week and the decision on offer
             Savings();
 
             foreach (var id in PropertyIDExtensions.AllCases)
@@ -471,7 +473,7 @@ namespace NeonGateway
                 Ui.Fact(c, "Pays itself back in", $"{Mathf.RoundToInt((float)Properties.PaybackHours(id))} h of play", Ui.Cream, 24);
                 if (owned != null)
                 {
-                    var t = Properties.TillOf(owned, hustle, now);
+                    var t = Properties.TillFor(p, owned, now);
                     var till = Ui.Body(c, "", 24, Ui.Cream);
                     tills.Add((id, till));
                     Ui.Body(c, $"Made {Ui.Credits(owned.LifetimeProfit)} profit so far on {Ui.Credits(owned.Invested)} invested.", 21);
@@ -918,6 +920,7 @@ namespace NeonGateway
             Ui.Stretch(fill);
             radioBar = fill.gameObject.AddComponent<Image>();
             radioBar.sprite = Ui.Rounded; radioBar.type = Image.Type.Filled; radioBar.fillMethod = Image.FillMethod.Horizontal; radioBar.color = Ui.Magenta;
+            StationPicker(now);
             var row = Ui.Row(now, 76, 12);
             Ui.Size(Ui.Button(row.transform, "<< BACK", Ui.Magenta, () => audio.PreviousTrack(), 26, 70).Rt, -1, -1, 1);
             Ui.Size(Ui.Button(row.transform, "STATION", Ui.Teal, () => { game.CycleStation(); Open(App.Radio); }, 26, 70).Rt, -1, -1, 1);

@@ -43,3 +43,20 @@ Bikes are detected from the handlebar rig point (VehicleView.IsBike), so `zipp` 
 Overall sizes incl. mirrors, bumpers and the tow boom (L × W × H, m): pipit 4.08×1.98×1.53, bastion 5.18×2.26×1.98,
 metrocab 4.84×2.10×1.65, tidebus 12.33×3.02×3.12, hookline 7.49×2.42×2.82, zipp 1.90×0.67×1.28,
 seabreeze 5.52×2.03×1.34, aerin 4.88×2.12×1.41.
+
+## Round 6: fewer draw calls, a solid door opening
+- **Swatch atlas.** At load (`VehicleLibrary.Load`) every plain opaque slot - trim, chrome, wells, tyres, discs,
+  calipers, carbon, seats, plates, dash, stitching, mirrors - is merged into one sub-mesh (`Slot.Atlas`) drawn with
+  one material shared by every car (`VehicleLibrary.AtlasMaterial()`: URP Lit with a 32 px colour swatch map and a
+  metallic/smoothness map; the base material `NGLitAtlas` is saved by `NGBuild.MakeMaterials`). Each atlas vertex's
+  UV points at its slot's cell, so `VehicleLibrary.AtlasSlotOf(uv)` still tells what it was (the steering wheel and
+  the door card are found that way). Paint, glass, rims (aftermarket rims swap them), lamps, gauges, signs and the
+  fleet liveries keep their own slots. A coupe goes from 16 + 4x4 sub-meshes to 9 + 4x2. The parked scenery copies
+  use `Model.ExteriorMesh` (no interior, atlas-merged).
+- **Split parts carry only their sub-meshes.** The cut-out door, the steering wheel and the new jamb mesh keep just
+  the sub-meshes they have triangles in (`Split.DoorSubs/WheelSubs/JambSubs` map them to the body's materials);
+  before, each carried all of the body's sub-meshes, mostly empty.
+- **Door opening.** `VehicleView.Openings` measures the door skin's outer profile (half-width per height) and adds
+  the hinge and lock pillar faces (painted, with rubber seals), the header, a sill with a dark scuff plate and a
+  carpeted floor across to the tunnel (body, mesh "Jamb"), and to the door its front, rear and bottom edges, the
+  window ledge and an inner card - so the opening and the open door look solid from outside and in.

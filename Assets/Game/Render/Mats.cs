@@ -34,7 +34,33 @@ namespace NeonGateway
             m.SetFloat("_Smoothness", smooth);
             m.SetFloat("_Metallic", metal);
             cache[key] = m;
+            // Matte-ish colours only: glossy paint and polished metal keep their own material (their highlights).
+            if (smooth <= 0.62f && metal <= 0.85f) plain.Add(m);
             return m;
+        }
+
+        static readonly HashSet<Material> plain = new HashSet<Material>();
+        static Material plainCity;
+
+        /// <summary>Round 6: an untextured opaque colour from Lit() with smoothness up to 0.62 (satin metals included: they
+        /// fold as matte paint of their apparent colour) - the city's chunk baker folds these into one
+        /// vertex-coloured sub-mesh (PlainCity) so a chunk's props and dressing cost a few draws instead of dozens.</summary>
+        public static bool IsPlain(Material m) => m != null && plain.Contains(m);
+
+        /// <summary>The city shader with a white map, no glass and no shop windows, painted wholly by the vertex
+        /// colour: what merged plain colours draw with (one material for every chunk).</summary>
+        public static Material PlainCity()
+        {
+            if (plainCity != null) return plainCity;
+            plainCity = City("c.plainmerged");
+            plainCity.SetTexture("_BaseMap", Texture2D.whiteTexture);
+            plainCity.SetTexture("_DetailMap", Texture2D.blackTexture);
+            plainCity.SetFloat("_TintAll", 1f);
+            plainCity.SetFloat("_Interior", 0f);
+            plainCity.SetFloat("_WetAffects", 0.35f);
+            plainCity.SetFloat("_Smooth", 1f);
+            plainCity.SetFloat("_Cells", 4f);
+            return plainCity;
         }
 
         public static Material Glow(string key, Color color, Color emission, float smooth = 0.6f)
@@ -140,6 +166,24 @@ namespace NeonGateway
             if (texture != null) m.SetTexture("_MainTex", texture);
             m.SetInt("unity_GUIZTestMode", (int)UnityEngine.Rendering.CompareFunction.LessEqual);
             m.renderQueue = 3000 + queueOffset;
+            cache[key] = m;
+            return m;
+        }
+
+        static Material baseAtlas;
+
+        /// <summary>Round 6: URP Lit drawing a swatch atlas - colour from `albedo`, metallic (R) and smoothness (A) from
+        /// `metalGloss` (the vehicles' shared atlas: many plain parts, one draw). Cached by key.</summary>
+        public static Material Atlas(string key, Texture2D albedo, Texture2D metalGloss)
+        {
+            if (cache.TryGetValue(key, out var m)) return m;
+            m = new Material(Base(ref baseAtlas, "NGLitAtlas")) { name = key };
+            m.SetTexture("_BaseMap", albedo);
+            m.SetColor("_BaseColor", Color.white);
+            m.SetTexture("_MetallicGlossMap", metalGloss);
+            m.SetFloat("_Smoothness", 1f);
+            m.SetFloat("_SmoothnessTextureChannel", 0f);
+            m.EnableKeyword("_METALLICSPECGLOSSMAP");
             cache[key] = m;
             return m;
         }

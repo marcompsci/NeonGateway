@@ -190,10 +190,13 @@ def hair_style(head, style, female, coll):
     e = lm.eye_mid
     top_y = lm.top[1]
 
-    def scalp(thick_fn, drop=0.0, relax=8):
+    def scalp(thick_fn, drop=0.0, relax=8, taper=0.0):
         pc = scalp_piece(head, female, drop)
         Pp = pc.eval(P)
         t = thick_fn(Pp)
+        if taper > 0:
+            # round 6: the shell thins to nothing at the hairline (no step or rim round the face: no bowl cut)
+            t = t * (0.08 + 0.92 * S01(0.0, taper, hairline_field(head, Pp, female, drop)))
         S = shell_from(pc, P, N, t, relax=relax)
         scalp_n[0] = len(S)
         return S, pc.T
@@ -207,14 +210,21 @@ def hair_style(head, style, female, coll):
         parts.append(scalp(lambda Pp: 0.0022 + 0.0008 * up(Pp)))
     elif style == "fade":
         parts.append(scalp(lambda Pp: 0.0015 + 0.010 * up(Pp) ** 1.5))
+    elif style == "crop" and female:
+        # round 6: a pixie - tight sides and nape, volume on top, a fringe swept to one side (+x), tapered edges
+        front = lambda Pp: S01(lm.zc + 0.02, lm.zc + 0.085, Pp[:, 2])
+        sweep = lambda Pp: 0.6 + 0.4 * S01(-0.06, 0.05, Pp[:, 0])
+        parts.append(scalp(lambda Pp: 0.003 + 0.012 * up(Pp) ** 1.2 + 0.006 * up(Pp) * front(Pp) * sweep(Pp), taper=0.02, relax=10))
     elif style == "crop":
-        parts.append(scalp(lambda Pp: 0.005 + 0.012 * up(Pp)))
+        parts.append(scalp(lambda Pp: 0.005 + 0.012 * up(Pp), taper=0.014))
     elif style == "cornrows":
         parts.append(scalp(lambda Pp: 0.0035))
     elif style == "curlytop":
         parts.append(scalp(lambda Pp: 0.003 + 0.034 * up(Pp) ** 1.6, relax=14))
     elif style == "afro":
-        parts.append(scalp(lambda Pp: 0.028 + 0.030 * up(Pp) + 0.008 * back(Pp), drop=-0.004, relax=24))
+        # round 6: the dense core under the coil cards (they give the volume and the curly edge); the crowd
+        # levels of detail still read it as the full shape
+        parts.append(scalp(lambda Pp: 0.026 + 0.028 * up(Pp) + 0.008 * back(Pp), drop=-0.004, relax=24, taper=0.012))
     elif style == "ponytail":
         parts.append(scalp(lambda Pp: 0.0045 + 0.003 * up(Pp)))
         tie = np.array([0.0, top_y - 0.065, lm.zc - 0.088])

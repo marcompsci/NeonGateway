@@ -341,6 +341,53 @@ namespace NeonGateway
             }
             else blobL = blobR = null;
             secondaryRest = true;
+            CollectFirstPersonParts();
+        }
+
+        // ------------------------------------------------------------ round 6: cockpit view
+
+        // Everything on the head (and the hair hanging from it): hidden from the camera, shadows kept, when the
+        // camera sits at this person's eyes (the cockpit view), so no strand, lash or brim shows in front of the lens.
+        static readonly string[] FirstPersonPartNames = { "Head", "Lashes", "Beard", "Brows", "Hair", "HairCards", "Hat", "Glasses", "EyeL", "EyeR", "Earrings", "Chain" };
+        readonly List<Renderer> fpRenderers = new List<Renderer>();
+        readonly List<ShadowCastingMode> fpModes = new List<ShadowCastingMode>();
+        bool fpHidden;
+        /// <summary>The camera is at this person's eyes: Pose hides the head and hair (shadows stay).</summary>
+        public bool FirstPersonHidden => fpHidden;
+        /// <summary>Distance from the head bone to the camera under which the head counts as "the camera's own".</summary>
+        public const float FirstPersonRadius = 0.42f;
+
+        void CollectFirstPersonParts()
+        {
+            fpRenderers.Clear(); fpModes.Clear();
+            fpHidden = false;
+            foreach (var go in parts)
+            {
+                if (go == null || System.Array.IndexOf(FirstPersonPartNames, go.name) < 0) continue;
+                foreach (var r in go.GetComponentsInChildren<Renderer>(true)) { fpRenderers.Add(r); fpModes.Add(r.shadowCastingMode); }
+            }
+        }
+
+        /// <summary>Hide (true) or show the head parts. Off-shadow parts (lashes, brows, eyes) are switched off whole.</summary>
+        public void SetFirstPerson(bool hide)
+        {
+            if (hide == fpHidden) return;
+            fpHidden = hide;
+            for (int i = 0; i < fpRenderers.Count; i++)
+            {
+                var r = fpRenderers[i];
+                if (r == null) continue;
+                if (fpModes[i] == ShadowCastingMode.Off) r.forceRenderingOff = hide;
+                else r.shadowCastingMode = hide ? ShadowCastingMode.ShadowsOnly : fpModes[i];
+            }
+        }
+
+        /// <summary>Automatic: a close-up person seated with the camera at their head (cockpit view) hides it.</summary>
+        void UpdateFirstPerson()
+        {
+            if (!HiDetail || fpRenderers.Count == 0) return;
+            bool near = anim.SitAmount > 0.5f && (HeadPosition - VehicleView.CameraPosition).sqrMagnitude < FirstPersonRadius * FirstPersonRadius;
+            SetFirstPerson(near);
         }
 
         Mesh Personal(string entry, float[] id, string key)
@@ -614,6 +661,7 @@ namespace NeonGateway
             UpdateCarry(dt);
             UpdateShadows(motion);
             UpdateLod();
+            UpdateFirstPerson();
         }
 
         void UpdateShadows(HumanMotion motion)

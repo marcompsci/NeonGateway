@@ -295,7 +295,8 @@ def _scalp_surface(head, female, drop=0.0):
 
 
 def _layer_cards(head, female, rng, style, F, hc, bc, layer, count, min_d, length, width, nseg, flow,
-                 gravity, off, keep=True, weight=None, clump_k=0.6, lift=0.35, root_surface=None, curl=None, stiff=0.6, twist=0.0, max_extra=0.007):
+                 gravity, off, keep=True, weight=None, clump_k=0.6, lift=0.35, root_surface=None, curl=None, stiff=0.6, twist=0.0, max_extra=0.007,
+                 cap=None):
     S = root_surface if root_surface is not None else _scalp_surface(head, female)
     p, n, _, _ = S.sample(count, rng, min_d=min_d, weight=weight)
     m = len(p)
@@ -327,13 +328,26 @@ def _layer_cards(head, female, rng, style, F, hc, bc, layer, count, min_d, lengt
         ok = ~(far & ~near_body)
         pts, p = pts[ok], p[ok]
         m = len(p)
+    if cap is not None and m:
+        # round 6: no strand stands proud of the hair volume (stray strands above long hair): points higher above
+        # the scalp than cap(point) are pulled back down along the scalp normal
+        flat = pts.reshape(-1, 3)
+        d_, i_ = hc.tree.query(flat)
+        nrm_ = hc.N[i_]
+        h_ = np.einsum("ij,ij->i", flat - hc.P[i_], nrm_)
+        lim = cap(flat)
+        over = np.maximum(h_ - lim, 0) * (d_ < hc.reach)
+        flat = flat - nrm_ * over[:, None]
+        pts = flat.reshape(pts.shape)
     w = width(p) if callable(width) else rng.uniform(width[0], width[1], m)
     return ribbons(pts, w, lambda q: hc.normal_at(q) * 0.7 + _norm(q - head.lm.crown + np.array([0, 0.06, 0])) * 0.3, layer, rng, twist=twist)
 
 
 def style_cards(head, style, female, rng=None):
     """Strand cards for a hair style (character space). Returns (V, N, UV, T)."""
-    rng = rng or np.random.default_rng(abs(hash(style)) % (2 ** 31) + (7 if female else 0))
+    # round 6: a stable seed (Python's str hash changes per process, so heads were not reproducible)
+    import zlib
+    rng = rng or np.random.default_rng(zlib.crc32(style.encode()) % (2 ** 31) + (7 if female else 0))
     lm = head.lm
     e = lm.eye_mid
     F = _flows(head)
@@ -360,11 +374,46 @@ def style_cards(head, style, female, rng=None):
         for lay, (cnt, md, off) in enumerate([(1100, 0.003, 0.002), (600, 0.0042, 0.0045)]):
             add(_layer_cards(head, female, rng, style, F, hc, None, lay, cnt, md, length, (0.005, 0.0075), 2, F["forward"], 0.02,
                              lambda t, o=off: o + 0.004 * t, weight=dens, clump_k=0.25, lift=0.5))
+    elif style == "crop" and female:
+        # round 6: a textured pixie (no bowl): tapered, tight sides and nape, a soft hairline (sparser, shorter
+        # strands round the edge), length and lift on top, and a fringe swept across the forehead to one side
+        hl = lambda p: HR.hairline_field(head, p, True)
+        edge = lambda p: S01(0.0, 0.022, hl(p))                      # 0 at the hairline .. 1 inside
+        front = lambda p: S01(lm.zc + 0.02, lm.zc + 0.085, p[:, 2])
+        def length(p):
+            return (0.010 + 0.030 * up(p) ** 1.1 + 0.032 * up(p) * front(p)) * (0.45 + 0.55 * edge(p))
+        def swept(p, d, t):
+            # from the crown outward, but the top and front sweep forward and across to +x (a side part at -x)
+            v = p - lm.crown
+            topf = up(p)
+            sweep = np.array([0.85, 0.0, 0.55])
+            v = v * (1 - topf[:, None] * 0.8) + sweep[None, :] * topf[:, None] * 0.12
+            v, _ = F["tangent"](p, v)
+            return v
+        dens = lambda p: 0.35 + 0.65 * edge(p)
+        for lay, (cnt, md, off) in enumerate([(1100, 0.0034, 0.0025), (750, 0.0045, 0.006), (420, 0.0062, 0.0105)]):
+            add(_layer_cards(head, female, rng, style, F, hc, None, lay, cnt, md, length, (0.006, 0.011), 3, swept, 0.12,
+                             lambda t, o=off: o + 0.005 * t, weight=dens, clump_k=0.55, lift=0.5, stiff=0.55,
+                             cap=lambda q: 0.004 + 0.024 * S01(e[1] + 0.03, lm.top[1] - 0.02, q[:, 1])))
     elif style == "crop":
-        length = lambda p: 0.008 + 0.032 * up(p) ** 1.2
+        hl = lambda p: HR.hairline_field(head, p, False)
+        edge = lambda p: S01(0.0, 0.018, hl(p))
+        length = lambda p: (0.008 + 0.032 * up(p) ** 1.2) * (0.5 + 0.5 * edge(p))
         for lay, (cnt, md, off) in enumerate([(900, 0.0038, 0.003), (600, 0.005, 0.007), (300, 0.007, 0.011)]):
             add(_layer_cards(head, female, rng, style, F, hc, None, lay, cnt, md, length, (0.007, 0.012), 2, F["forward"], 0.08,
-                             lambda t, o=off: o + 0.004 * t, clump_k=0.45, lift=0.45))
+                             lambda t, o=off: o + 0.004 * t, weight=lambda p: 0.4 + 0.6 * edge(p), clump_k=0.45, lift=0.45))
+    elif style == "afro":
+        # round 6: real curl volume - coiled cards rooted through the whole volume (inner layers sunk into it,
+        # outer coils springing past the shell, a few loose ones beyond), not a soft shell with fuzz at the edge
+        Vh, Th, _ = HR.hair_style(head, style, female, HR.body_collider(head.fr))
+        shell = Surface(Vh, Th)
+        add(_coils(head, shell, rng, [
+            # (count, min spacing, sink below the shell surface, length range, coil radius, turns, width, layer)
+            (800, 0.0070, 0.016, (0.018, 0.028), 0.0045, 1.5, (0.014, 0.020), 0),
+            (750, 0.0075, 0.008, (0.022, 0.034), 0.0052, 1.8, (0.014, 0.020), 1),
+            (620, 0.0085, 0.000, (0.024, 0.038), 0.0058, 2.0, (0.013, 0.019), 2),
+            (160, 0.0140, -0.004, (0.026, 0.042), 0.0065, 2.2, (0.010, 0.014), 2),
+        ]))
     elif style in ("curlytop", "afro"):
         # coils: short cards standing out of the volume at several depths, curling
         Vh, Th, _ = HR.hair_style(head, style, female, HR.body_collider(head.fr))
@@ -411,8 +460,28 @@ def style_cards(head, style, female, rng=None):
             if not long_:
                 # bob ends turn under
                 curl = lambda p, d, t, s: (-F["hc"].normal_at(p)) * 0.35 * S01(0.7, 1.0, t)
+            # round 6: on the top of the head no strand rises above the shell (no strays over long hair)
+            shell_top = (0.010 + 0.006) + 0.003 + 0.0015 * lay
+            cap = lambda q, st=shell_top: np.where(q[:, 1] > e[1] + 0.035, st, 1.0)
             add(_layer_cards(head, female, rng, style, F, hc, bc, lay, cnt, md, length, wd, 6 if long_ else 5, F["swept"], grav,
-                             offf, clump_k=0.55, lift=0.08, stiff=0.55, curl=curl))
+                             offf, clump_k=0.55, lift=0.08, stiff=0.55, curl=curl, cap=cap))
+        # round 6: the parting - short flat cards either side of the part, combed away from it, so the scalp
+        # doesn't show as a bare stripe between the two curtains
+        part_x = 0.022
+        on_part = lambda p: S01(0.03, 0.0, np.abs(p[:, 0] - part_x)) * S01(lm.top[1] - 0.06, lm.top[1] - 0.01, p[:, 1]) * S01(lm.zc - 0.09, lm.zc - 0.03, p[:, 2])
+        def away(p, d, t):
+            v = np.stack([np.sign(p[:, 0] - part_x + 1e-6), -0.35 * np.ones(len(p)), -0.25 * np.ones(len(p))], 1)
+            v, _ = F["tangent"](p, v)
+            return v
+        add(_layer_cards(head, female, rng, style, F, hc, None, 0, 420, 0.0022, (0.035, 0.06), (0.010, 0.016), 3, away, 0.3,
+                         lambda t: 0.0035 + 0.003 * t, weight=on_part, clump_k=0.2, lift=0.05, stiff=0.5,
+                         cap=lambda q: np.full(len(q), 0.012)))
+        # and the crown whorl, where the strands part radially: short flat cards fanning out from it
+        crown = lm.crown
+        near_crown = lambda p: S01(0.055, 0.02, np.linalg.norm(p - crown, axis=1))
+        add(_layer_cards(head, female, rng, style, F, hc, None, 1, 380, 0.0024, (0.04, 0.07), (0.010, 0.016), 3, F["radial"], 0.35,
+                         lambda t: 0.004 + 0.004 * t, weight=near_crown, clump_k=0.25, lift=0.05, stiff=0.5,
+                         cap=lambda q: np.full(len(q), 0.014)))
     elif style in ("braids", "locs"):
         # frizz along the parts/roots; the braids themselves are geometry in the shell
         add(_layer_cards(head, female, rng, style, F, hc, None, 2, 700, 0.004, (0.005, 0.012), (0.005, 0.008), 1, F["radial"], 0.0,
@@ -450,6 +519,48 @@ def _tail_cards(path, radius, count, rng, bc):
     tr = cKDTree(pts.reshape(-1, 3))
     O_ = outs.reshape(-1, 3)
     return ribbons(pts, w, lambda q: O_[tr.query(q)[1]], 1, rng)
+
+
+def _coils(head, shell, rng, layers):
+    """Round 6 afro: coiled cards. Each card is a helix (radius r, `turns` turns) along a strand that leaves the
+    hair volume outward (the shell normal blended with the radial direction from the head's centre), rooted
+    `sink` below the shell surface so the inner layers fill the volume and the outer ones make the curly edge."""
+    lm = head.lm
+    centre = np.array([0.0, lm.eye_mid[1] + 0.02, lm.zc - 0.01])
+    parts = []
+    nseg = 5
+    for count, md, sink, Lr, rad, turns, wr, layer in layers:
+        p, _, _, _ = shell.sample(count, rng, min_d=md)
+        m = len(p)
+        if m == 0:
+            continue
+        # the outward direction from the scalp under the point (the shell's own winding isn't relied on)
+        n = head_collider(head).normal_at(p)
+        radial = _norm(p - centre)
+        out = _norm(n * 0.6 + radial * 0.4 + (rng.random((m, 3)) - 0.5) * 0.5)
+        root = p - n * sink
+        L = rng.uniform(Lr[0], Lr[1], m)
+        a = _norm(np.cross(out, np.array([0.0, 1.0, 0.0])) + (rng.random((m, 3)) - 0.5) * 0.2)
+        b = np.cross(out, a)
+        ph = rng.random(m) * 2 * np.pi
+        hand = np.where(rng.random(m) < 0.5, 1.0, -1.0)
+        tw = turns * (0.8 + 0.4 * rng.random(m))
+        pts = np.zeros((m, nseg + 1, 3))
+        for k in range(nseg + 1):
+            t = k / nseg
+            ang = ph + hand * tw * 2 * np.pi * t
+            r = rad * (0.4 + 0.6 * np.minimum(1.0, t * 3)) * (0.85 + 0.3 * rng.random(m))
+            pts[:, k] = root + out * (L * t)[:, None] + (a * np.cos(ang)[:, None] + b * np.sin(ang)[:, None]) * r[:, None] \
+                - np.array([0.0, 1.0, 0.0]) * (0.006 * t * t)
+        # nothing inside the head
+        hc = head_collider(head)
+        flat, _ = hc.push(pts.reshape(-1, 3), 0.004)
+        pts = flat.reshape(pts.shape)
+        w = rng.uniform(wr[0], wr[1], m)
+        tr = cKDTree(pts[:, -1])
+        V, N, U, T = ribbons(pts, w, lambda q: _norm(q - centre), layer, rng, taper=0.35, twist=1.2)
+        parts.append((V, N, U, T))
+    return merge(parts)
 
 
 def _bun_cards(c, r, count, rng):

@@ -18,6 +18,10 @@ namespace NeonGateway
         public struct Counts
         {
             public int Renderers, Draws, Triangles, Shadowed;
+            /// <summary>Round 6: draws from skinned meshes (people), included in Draws.</summary>
+            public int Skinned;
+            /// <summary>Round 6: empty sub-meshes skipped (round 5's estimate counted them as draws).</summary>
+            public int Empty;
             public Dictionary<string, int> ByName;
             public override string ToString()
             {
@@ -28,7 +32,7 @@ namespace NeonGateway
                     list.Sort((a, b) => b.Value.CompareTo(a.Value));
                     for (int i = 0; i < list.Count && i < 7; i++) top += (i == 0 ? "" : ", ") + list[i].Key + " " + list[i].Value;
                 }
-                return $"{Draws} draws (est.), {Triangles / 1000}k tris, {Renderers} renderers, {Shadowed} shadow casters [{top}]";
+                return $"{Draws} draws (est.; round-5 measure {Draws - Skinned + Empty}: no skinned people, empty sub-meshes counted), {Triangles / 1000}k tris, {Renderers} renderers, {Shadowed} shadow casters [{top}]";
             }
         }
 
@@ -67,14 +71,25 @@ namespace NeonGateway
                 if ((cam.cullingMask & (1 << r.gameObject.layer)) == 0) continue;
                 Count(r, ref c);
             }
+            // Round 6: skinned meshes (people) count too - before this round they were left out of the estimate.
+            foreach (var r in Object.FindObjectsByType<SkinnedMeshRenderer>(FindObjectsSortMode.None))
+            {
+                if (!r.enabled || !r.gameObject.activeInHierarchy) continue;
+                if ((cam.cullingMask & (1 << r.gameObject.layer)) == 0) continue;
+                int before = c.Draws;
+                Count(r, ref c);
+                c.Skinned += c.Draws - before;
+            }
             return c;
         }
 
         static void Count(Renderer r, ref Counts c)
         {
+            if (r.forceRenderingOff || r.shadowCastingMode == UnityEngine.Rendering.ShadowCastingMode.ShadowsOnly) return;
             if (!GeometryUtility.TestPlanesAABB(planes, r.bounds)) return;
-            var mf = r.GetComponent<MeshFilter>();
-            var mesh = mf != null ? mf.sharedMesh : null;
+            Mesh mesh;
+            if (r is SkinnedMeshRenderer smr) mesh = smr.sharedMesh;
+            else { var mf = r.GetComponent<MeshFilter>(); mesh = mf != null ? mf.sharedMesh : null; }
             if (mesh == null) return;
             c.Renderers++;
             if (r.shadowCastingMode != UnityEngine.Rendering.ShadowCastingMode.Off) c.Shadowed++;
@@ -83,6 +98,8 @@ namespace NeonGateway
             for (int s = 0; s < mesh.subMeshCount; s++)
             {
                 if (s < mats.Length && mats[s] == null) continue;
+                // Round 6: sub-meshes without triangles draw nothing (round 5 counted them).
+                if (mesh.GetIndexCount(s) == 0) { c.Empty++; continue; }
                 c.Draws++;
                 c.ByName.TryGetValue(key, out int n);
                 c.ByName[key] = n + 1;

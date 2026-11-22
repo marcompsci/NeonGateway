@@ -8,7 +8,8 @@ namespace NeonGateway
     /// Round 5's simple props, built once and posed without allocating: the Sundial skate plaza (ramps, the ledge, the
     /// start pad), canopies over the two parking garages, the body shop's spray booth, Harbor Loop stop signs, sawhorse
     /// barriers between a roadblock's cruisers, the GPS ground arrow, the player's skateboard and a tow truck's line.
-    /// Plain lit materials; the World and Vehicles agents can replace any of it with proper models.
+    /// Round 6: the plaza features, garages, booth, shelters, barricades (with cones) and the tow hook are modelled by
+    /// PropKit and baked one object per structure; the arrow and the skateboard are still simple shapes.
     /// </summary>
     public sealed class StreetLifeViews
     {
@@ -19,7 +20,7 @@ namespace NeonGateway
         readonly GameObject arrow, board;
         readonly Transform deck;
         readonly List<GameObject> barriers = new List<GameObject>();
-        readonly GameObject towLine;
+        readonly GameObject towLine, towHook;
         float t;
 
         public bool ArrowShown => arrow.activeSelf;
@@ -64,6 +65,10 @@ namespace NeonGateway
             for (int i = 0; i < 2; i++) barriers.Add(Sawhorse(i));
             towLine = Part(root, "TowLine", cylinder, lineMat, Vector3.zero, Vector3.one, Quaternion.identity, false).gameObject;
             towLine.SetActive(false);
+            var hb = new MeshBuilder();
+            PropKit.Hook(hb, Matrix4x4.identity);
+            towHook = PropKit.Bake(hb, "TowHook", root, false);
+            towHook.SetActive(false);
         }
 
         static Transform Part(Transform parent, string name, Mesh mesh, Material mat, Vector3 localPos, Vector3 scale, Quaternion rot, bool shadows = true)
@@ -125,39 +130,64 @@ namespace NeonGateway
             return m;
         }
 
+        // Round 6: the props are modelled (PropKit) and baked into one object per structure.
+
+        static Matrix4x4 Frame(Vector3 at, float yaw) => Matrix4x4.TRS(at, Quaternion.Euler(0f, yaw, 0f), Vector3.one);
+
+        /// <summary>The yaw that turns local -z toward the side of `rect` that has a road next to it (the entrance).</summary>
+        float StreetYaw(NeonCore.Rect rect)
+        {
+            var c = rect.Center;
+            double hx = rect.Width * 0.5 + 64, hy = rect.Height * 0.5 + 64;
+            var sides = new[] { (new Vec2(c.X, c.Y - hy), 0f), (new Vec2(c.X, c.Y + hy), 180f), (new Vec2(c.X - hx, c.Y), 90f), (new Vec2(c.X + hx, c.Y), 270f) };
+            foreach (var (p, yaw) in sides)
+            {
+                var k = district.Tile(p);
+                if (k == TileKind.Road || k == TileKind.Highway) return yaw;
+            }
+            return 0f;
+        }
+
         void BuildPlaza()
         {
             if (!SkatePlaza.Has(district)) return;
             var area = SkatePlaza.Area(district);
-            var deckRoot = new GameObject("SkatePlaza").transform;
-            deckRoot.SetParent(root, false);
-            // A concrete deck over the sand.
+            var b = new MeshBuilder();
+            var id = Matrix4x4.identity;
+            // A concrete deck over the sand with a kerb round it.
             var c = Units.ToWorld(area.Center);
-            Part(deckRoot, "Deck", cube, concrete, c + new Vector3(0, 0.02f, 0), new Vector3((float)area.Width * Units.Metre, 0.04f, (float)area.Height * Units.Metre), Quaternion.identity);
+            float aw = (float)area.Width * Units.Metre, ah = (float)area.Height * Units.Metre;
+            var deckM = Frame(c, 0f);
+            PropKit.ABox(b, deckM, CityAtlas.Sidewalk, new Color32(236, 232, 224, 255), new Vector3(-aw * 0.5f, 0f, -ah * 0.5f), new Vector3(aw * 0.5f, 0.06f, ah * 0.5f));
             foreach (var f in SkatePlaza.Features(district))
             {
-                var fc = Units.ToWorld(f.Area.Center);
-                float w = (float)f.Area.Width * Units.Metre, h = (float)f.Area.Height * Units.Metre;
+                var fc = Units.ToWorld(f.Area.Center) + new Vector3(0f, 0.06f, 0f);
+                float w = (float)f.Area.Width * Units.Metre, h = (float)f.Area.Height * Units.Metre, height = (float)f.Height;
                 if (f.Grind)
                 {
-                    Part(deckRoot, f.Name, cube, concrete, fc + new Vector3(0, (float)f.Height * 0.5f, 0), new Vector3(w, (float)f.Height, Mathf.Max(0.35f, h)), Quaternion.identity);
-                    Part(deckRoot, f.Name + " edge", cube, metal, fc + new Vector3(0, (float)f.Height + 0.01f, 0), new Vector3(w, 0.03f, 0.08f), Quaternion.identity, false);
+                    bool alongX = w >= h;
+                    PropKit.Ledge(b, Frame(fc, alongX ? 0f : 90f), Mathf.Max(w, h), Mathf.Clamp(Mathf.Min(w, h) * 0.4f, 0.42f, 0.7f), height);
                 }
                 else
                 {
-                    // Rising toward the lip (the Up side).
                     var up = new Vector3((float)f.Up.X, 0, (float)f.Up.Y);
-                    var rot = Quaternion.LookRotation(up, Vector3.up);
+                    float yaw = Quaternion.LookRotation(up, Vector3.up).eulerAngles.y;
                     bool alongX = Mathf.Abs(up.x) > 0.5f;
                     float length = alongX ? w : h, width = alongX ? h : w;
-                    Part(deckRoot, f.Name, wedge, concrete, fc + new Vector3(0, 0.04f, 0), new Vector3(width, (float)f.Height, length), rot);
-                    Part(deckRoot, f.Name + " coping", cube, metal, fc + up * (length * 0.5f) + new Vector3(0, (float)f.Height + 0.05f, 0),
-                         new Vector3(width, 0.07f, 0.07f), rot, false);
+                    var m = Frame(fc, yaw);
+                    switch (f.Name)
+                    {
+                        case "Funbox": PropKit.Funbox(b, m, width, length, height); break;
+                        case "Quarter pipe": PropKit.QuarterPipe(b, m, width, length, height); break;
+                        case "Hip": PropKit.Hip(b, m, width, length, height); break;
+                        default: PropKit.Kicker(b, m, width, length, height); break;
+                    }
                 }
                 RampsBuilt++;
             }
+            PropKit.Bake(b, "SkatePlaza", root);
             var pad = SkatePlaza.StartPad(district);
-            Part(deckRoot, "StartPad", cube, padMat, Units.ToWorld(pad.Center) + new Vector3(0, 0.05f, 0),
+            Part(root, "StartPad", cube, padMat, Units.ToWorld(pad.Center) + new Vector3(0, 0.075f, 0),
                  new Vector3((float)pad.Width * Units.Metre, 0.02f, (float)pad.Height * Units.Metre), Quaternion.identity, false);
         }
 
@@ -166,64 +196,70 @@ namespace NeonGateway
             foreach (var z in district.Zones.Values)
             {
                 if (z.Kind != ZoneKind.Hideout) continue;
-                var g = new GameObject("Garage " + z.Name).transform;
-                g.SetParent(root, false);
                 var c = Units.ToWorld(z.Rect.Center);
                 float w = (float)z.Rect.Width * Units.Metre, h = (float)z.Rect.Height * Units.Metre;
-                // A deck on columns: the roof that hides you from the patrols' eyes.
-                Part(g, "Roof", cube, canopyMat, c + new Vector3(0, 3.6f, 0), new Vector3(w + 1f, 0.45f, h + 1f), Quaternion.identity);
-                for (float x = -w / 2 + 0.6f; x <= w / 2 - 0.5f; x += Mathf.Max(4f, (w - 1.2f) / 3))
-                    foreach (float zz in new[] { -h / 2 + 0.5f, h / 2 - 0.5f })
-                        Part(g, "Column", cube, concrete, c + new Vector3(x, 1.8f, zz), new Vector3(0.45f, 3.6f, 0.45f), Quaternion.identity);
-                Part(g, "Sign", cube, loopTeal, c + new Vector3(0, 4.3f, -h / 2 - 0.4f), new Vector3(2.2f, 0.9f, 0.12f), Quaternion.identity, false);
+                float yaw = StreetYaw(z.Rect);
+                bool turned = Mathf.Abs(Mathf.DeltaAngle(yaw, 90f)) < 1f || Mathf.Abs(Mathf.DeltaAngle(yaw, 270f)) < 1f;
+                var b = new MeshBuilder();
+                PropKit.Garage(b, Frame(c, yaw), turned ? h + 1f : w + 1f, turned ? w + 1f : h + 1f, z.Name);
+                PropKit.Bake(b, "Garage " + z.Name, root);
             }
         }
 
         void BuildBodyShop()
         {
             if (!district.Zones.TryGetValue(ZoneID.PaintBay, out var bay)) return;
-            var g = new GameObject("BodyShop").transform;
-            g.SetParent(root, false);
             var c = Units.ToWorld(bay.Rect.Center);
             float w = (float)bay.Rect.Width * Units.Metre, h = (float)bay.Rect.Height * Units.Metre;
-            Part(g, "BoothRoof", cube, paintWhite, c + new Vector3(0, 4.2f, 0), new Vector3(w * 0.6f, 0.3f, h * 0.8f), Quaternion.identity);
-            foreach (float x in new[] { -w * 0.3f, w * 0.3f })
-                foreach (float z in new[] { -h * 0.4f, h * 0.4f })
-                    Part(g, "Post", cube, paintOrange, c + new Vector3(x, 2.1f, z), new Vector3(0.3f, 4.2f, 0.3f), Quaternion.identity);
-            Part(g, "Sign", cube, padMat, c + new Vector3(0, 4.9f, -h * 0.4f), new Vector3(w * 0.45f, 0.8f, 0.12f), Quaternion.identity, false);
+            float yaw = StreetYaw(bay.Rect);
+            bool turned = Mathf.Abs(Mathf.DeltaAngle(yaw, 90f)) < 1f || Mathf.Abs(Mathf.DeltaAngle(yaw, 270f)) < 1f;
+            var b = new MeshBuilder();
+            PropKit.SprayBooth(b, Frame(c, yaw), turned ? h : w, turned ? w : h);
+            PropKit.Bake(b, "BodyShop", root);
         }
 
         void BuildStops()
         {
             var line = BusLines.HarborLoop(district);
             if (line == null) return;
+            bool same = PropKit.StopNames.Count == line.Stops.Count;
+            for (int i = 0; same && i < line.Stops.Count; i++) same = PropKit.StopNames[i] == line.Stops[i].Name;
+            if (!same)
+            {
+                PropKit.StopNames.Clear();
+                foreach (var s in line.Stops) PropKit.StopNames.Add(s.Name);
+                PropKit.ResetBoards();
+            }
             foreach (var s in line.Stops)
             {
                 var at = Units.ToWorld(s.Door, CityBuilder.Kerb);
-                var g = new GameObject("Stop " + s.Name).transform;
-                g.SetParent(root, false);
-                g.position = at;
-                g.rotation = Units.Rotation(s.Heading);
-                Part(g, "Pole", cylinder, metal, new Vector3(0.9f, 1.4f, 0), new Vector3(0.08f, 1.4f, 0.08f), Quaternion.identity);
-                Part(g, "Sign", cube, loopTeal, new Vector3(0.9f, 2.7f, 0), new Vector3(0.05f, 0.6f, 0.5f), Quaternion.identity, false);
-                Part(g, "Bench", cube, metal, new Vector3(-1.4f, 0.45f, 0.2f), new Vector3(1.6f, 0.08f, 0.45f), Quaternion.identity);
+                var b = new MeshBuilder();
+                PropKit.Shelter(b, Matrix4x4.TRS(at, Units.Rotation(s.Heading), Vector3.one), s.Name);
+                PropKit.Bake(b, "Stop " + s.Name, root);
                 StopSignsBuilt++;
             }
         }
 
         GameObject Sawhorse(int i)
         {
-            var g = new GameObject("Barrier " + i);
-            g.transform.SetParent(root, false);
-            Part(g.transform, "Bar", cube, paintOrange, new Vector3(0, 0.9f, 0), new Vector3(2.6f, 0.25f, 0.08f), Quaternion.identity);
-            Part(g.transform, "Stripe", cube, paintWhite, new Vector3(0, 0.9f, -0.045f), new Vector3(0.5f, 0.25f, 0.02f), Quaternion.identity, false);
-            foreach (float x in new[] { -1.1f, 1.1f })
-            {
-                Part(g.transform, "LegA", cube, paintWhite, new Vector3(x, 0.45f, 0.15f), new Vector3(0.07f, 0.95f, 0.07f), Quaternion.Euler(-12, 0, 0));
-                Part(g.transform, "LegB", cube, paintWhite, new Vector3(x, 0.45f, -0.15f), new Vector3(0.07f, 0.95f, 0.07f), Quaternion.Euler(12, 0, 0));
-            }
+            var b = new MeshBuilder();
+            PropKit.Barricade(b, Matrix4x4.identity, 3);
+            var g = PropKit.Bake(b, "Barrier " + i, root);
             g.SetActive(false);
             return g;
+        }
+
+        /// <summary>Round 6 preview aid: shows both barricades across the road between two points (world).</summary>
+        public void ShowBarriersForShot(Vector3 a, Vector3 b)
+        {
+            var across = b - a;
+            var along = Vector3.Cross(across.normalized, Vector3.up);
+            for (int i = 0; i < barriers.Count; i++)
+            {
+                barriers[i].SetActive(true);
+                barriers[i].transform.position = (a + b) * 0.5f + along * (i == 0 ? 3.2f : -3.2f) + across.normalized * (i == 0 ? -1.4f : 1.4f);
+                barriers[i].transform.rotation = Quaternion.LookRotation(i == 0 ? along : -along, Vector3.up);
+            }
         }
 
         /// <summary>Per frame (no allocations).</summary>
@@ -291,8 +327,14 @@ namespace NeonGateway
         {
             bool on = from != null && to != null;
             if (towLine.activeSelf != on) towLine.SetActive(on);
+            if (towHook.activeSelf != on) towHook.SetActive(on);
             if (!on) return;
             var a = from.Value; var b = to.Value;
+            // Round 6: the hook hangs at the car end, its swivel on the line.
+            var dir = (a - b).sqrMagnitude > 1e-6f ? (a - b).normalized : Vector3.up;
+            towHook.transform.position = b - dir * 0.0f;
+            towHook.transform.rotation = Quaternion.FromToRotation(Vector3.up, dir);
+            b += dir * 0.24f;
             var mid = (a + b) * 0.5f;
             float len = Vector3.Distance(a, b);
             towLine.transform.position = mid;

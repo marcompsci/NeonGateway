@@ -49,12 +49,13 @@ namespace NeonGateway
             AnimSequences.Add(list);
             WorldShots.Add(list);
             VehicleShots.Add(list);
+            Round6Shots.Add(list);
             return list;
         }
 
         // People previews stand by the docks (x ~ 34, z ~ 106); each person is put on the ground
         // height of the tile under them (raised sidewalk/plaza or road).
-        static readonly Vector3 Plaza = new Vector3(34.2f, 0f, 106f);
+        internal static readonly Vector3 Plaza = new Vector3(34.2f, 0f, 106f);
 
         internal static float GroundAt(Vector3 p)
         {

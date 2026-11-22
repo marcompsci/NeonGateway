@@ -10,7 +10,25 @@ Neon Getaway is an original third-person driving and street game set in Port Aur
 - Take jobs, run businesses, buy cars and homes, tune and repair your rides.
 - Stay ahead of the patrols when your heat rises.
 
-## What to Test (the next build after 0.18.0)
+## What to Test (0.19.0)
+
+This build adds life in the city and a round of quality-of-life features. Your saves come across: the game you had is now save slot 1.
+
+Please try:
+1. **Messages:** after you make your player, texts arrive from people around Port Aurora (a red number on the phone button). Phone › MESSAGES: open a thread and tap the button in a text to start the job it offers or open the app it talks about.
+2. **Map:** Phone › MAP shows icons for homes, shops, jobs, food, the gym, the court, fishing, the car meet, garages, the paint bay and taxi stands. Turn kinds on and off under "Show on the map", tap an icon for its name, then SET GPS.
+3. **Retry:** fail a long job (let the clock run out, get busted or wreck the car). The results screen offers RETRY FROM CHECKPOINT and RETRY FROM START. Both are free and skip the intro camera.
+4. **Difficulty:** Settings › Difficulty: Easy, Normal or Hard (job clocks, how fast heat builds and fades, damage, traffic), plus Traffic and Pedestrians sliders. Changes apply straight away.
+5. **Sound:** listen for passing cars and sirens moving around you (sirens drop in pitch as they pass), people talking as you walk by, another car's radio at a red light, an echo in parking garages and tunnels, and sounds going muffled behind buildings. Headphones help.
+6. **Radio:** two new stations, Velvet Hour 94.7 (soul and R&B) and Driftwood Lo-Fi, with their own hosts. Pick them in Phone › RADIO or with the FM button.
+7. **Instant replay:** drive for a bit, then Pause › INSTANT REPLAY. Try CAM (chase, trackside, helicopter), SPEED (slow motion), SNAP (saves the frame to the Gallery) and PHOTO MODE.
+8. **Save slots:** on the title screen, SAVE SLOTS: three games on this phone. Load, copy and delete (it asks first). Close the app and reopen it: the slot you used last continues.
+9. **Help:** Phone › HELP or Pause › HELP: controls for touch and controllers, how jobs, heat, businesses, homes and stats work, and tips. Try the search box.
+10. **Life in the city:** walk into homes you own (change clothes, sleep, save), buy clothes and a haircut, eat at the food stands (it heals), work out at the beach gym, shoot hoops at the half-court, fish off the pier, show your car at the night car meet, help with short street events, and read the city news. Tell us what feels slow, unclear or too easy.
+
+Send feedback from TestFlight (take a screenshot in the game) or email hello@phoronomicstudios.com.
+
+## What to Test (the build after 0.18.0, kept for reference)
 
 This build brings back the menus, saves, jobs, the phone and sound, and adds weather, car damage, a car dealer, homes, upgrades, trophies, photo mode and game-controller support. If you played the old version, your cash, cars, bank savings, trophies and records come across the first time you open this one (the old save itself is never changed).
 
@@ -37,6 +55,8 @@ Send feedback from TestFlight (take a screenshot in the game) or email hello@pho
 - The game is fully offline. It sends no data and has no ads, purchases, chat or user-generated content. All prices are in-game credits earned by playing; nothing can be bought with real money.
 - **Photo mode** saves pictures inside the app only (its own data folder, shown in the phone's Gallery app). It never writes to the Photos library, so the app asks for no photo, camera or microphone permission.
 - **Game controllers** work through the standard iOS game controller support; no permission is needed.
+- **Messages** are in-game texts from invented characters, shown only inside the game. The app sends no notifications and asks for no notification, microphone or other permission. The Help search box uses the normal keyboard.
+- **Save slots** are kept on the device only (the app's own storage). Nothing is uploaded; there is no iCloud sync.
 - **Controls:**
   - left half of the screen: steer or walk
   - right half: drag to look
@@ -72,5 +92,6 @@ Apple's tiers are 4+, 9+, 13+, 16+ and 18+. Answering "realistic violence" usual
 
 1. Open the app and tap the screen. On a first launch you make your character; then you start outside the Safehouse.
 2. Drive or walk with the left half of the screen; drag the right half to look. ENTER gets in and out of cars.
-3. The phone button (top right) opens the apps: Map, Jobs, Garage, Business, Dealer, Homes, Mechanic, Trophies, Radio, Gallery, Settings.
-4. The pause button (top right) has Photo mode, Settings, Restart at nearest home and Quit to title.
+3. The phone button (top right) opens the apps: Map, Messages, Jobs, Garage, Business, Dealer, Homes, Mechanic, Trophies, Radio, Gallery, Taxi, Aurora, Help and Settings (and the life-in-the-city apps).
+4. The pause button (top right) has Instant replay, Photo mode, Settings, Help, Restart at nearest home and Quit to title.
+5. The title screen's SAVE SLOTS keeps three separate games.

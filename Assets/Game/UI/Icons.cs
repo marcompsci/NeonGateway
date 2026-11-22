@@ -10,7 +10,9 @@ namespace NeonGateway
     /// </summary>
     public static class Icons
     {
-        public enum Kind { Map, Jobs, Garage, Business, Radio, Settings, Dealer, Homes, Mechanic, Trophies, Gallery, Star, StarOutline, Diamond, Dot, Player, House, Back, Photo, Pad, Taxi, Compass }
+        public enum Kind { Map, Jobs, Garage, Business, Radio, Settings, Dealer, Homes, Mechanic, Trophies, Gallery, Star, StarOutline, Diamond, Dot, Player, House, Back, Photo, Pad, Taxi, Compass,
+            // Round 6: map places and the new phone apps.
+            Shop, Food, Gym, Court, Fish, CarMeet, Paint, Messages, Help, Replay }
 
         static readonly Dictionary<Kind, Sprite> cache = new Dictionary<Kind, Sprite>();
 
@@ -87,6 +89,10 @@ namespace NeonGateway
         static readonly Vector2[] Arrow = { new Vector2(0f, 0.9f), new Vector2(0.62f, -0.75f), new Vector2(0f, -0.4f), new Vector2(-0.62f, -0.75f) };
         static readonly Vector2[] Chevron = { new Vector2(0.45f, 0.8f), new Vector2(-0.4f, 0f), new Vector2(0.45f, -0.8f), new Vector2(0.45f, -0.4f), new Vector2(0.02f, 0f), new Vector2(0.45f, 0.4f) };
         static readonly Vector2[] Rhombus = { new Vector2(0, 0.9f), new Vector2(0.62f, 0), new Vector2(0, -0.9f), new Vector2(-0.62f, 0) };
+        static readonly Vector2[] FishTail = { new Vector2(0.42f, 0f), new Vector2(0.9f, 0.4f), new Vector2(0.9f, -0.4f) };
+        static readonly Vector2[] Bubble = { new Vector2(-0.5f, -0.4f), new Vector2(-0.15f, -0.4f), new Vector2(-0.6f, -0.85f) };
+        static readonly Vector2[] ReplayHead = { new Vector2(-0.75f, 0.55f), new Vector2(-0.2f, 0.55f), new Vector2(-0.48f, 0.05f) };
+        static readonly Vector2[] PlayTri = { new Vector2(-0.22f, 0.35f), new Vector2(0.35f, 0f), new Vector2(-0.22f, -0.35f) };
 
         static Func<float, float, bool> Shape(Kind k)
         {
@@ -139,6 +145,17 @@ namespace NeonGateway
                     return (x, y) => Ring(x, y, 0, 0, 0.85f, 0.12f)
                                      || (Mathf.Abs(x) * 3.2f + Mathf.Abs(y) * 0.9f < 0.62f)
                                      || (Mathf.Abs(y) * 3.2f + Mathf.Abs(x) * 0.9f < 0.42f);
+                // Round 6.
+                case Kind.Shop: return (x, y) => (RBox(x, y, 0, -0.25f, 0.62f, 0.5f, 0.1f) && !Box(x, y, 0, -0.1f, 0.4f, 0.12f)) || (Ring(x, y, 0, 0.3f, 0.32f, 0.11f) && y > 0.3f);
+                case Kind.Food: return (x, y) => Box(x, y, -0.45f, -0.05f, 0.07f, 0.8f) || (Box(x, y, -0.45f, 0.55f, 0.25f, 0.25f) && !Box(x, y, -0.45f, 0.6f, 0.06f, 0.22f)) || (Circle(x, y, 0.4f, 0.4f, 0.26f) || Box(x, y, 0.4f, -0.25f, 0.08f, 0.55f));
+                case Kind.Gym: return (x, y) => Box(x, y, 0, 0, 0.55f, 0.07f) || RBox(x, y, -0.6f, 0, 0.1f, 0.42f, 0.05f) || RBox(x, y, 0.6f, 0, 0.1f, 0.42f, 0.05f) || RBox(x, y, -0.8f, 0, 0.07f, 0.26f, 0.03f) || RBox(x, y, 0.8f, 0, 0.07f, 0.26f, 0.03f);
+                case Kind.Court: return (x, y) => Ring(x, y, 0, 0, 0.82f, 0.13f) || Box(x, y, 0, 0, 0.82f, 0.06f) || Box(x, y, 0, 0, 0.06f, 0.82f) || (Ring(x, y, -0.95f, 0, 0.7f, 0.1f) && x > -0.6f && Mathf.Abs(y) < 0.7f) || (Ring(x, y, 0.95f, 0, 0.7f, 0.1f) && x < 0.6f && Mathf.Abs(y) < 0.7f);
+                case Kind.Fish: return (x, y) => ((x + 0.15f) * (x + 0.15f) / 0.36f + y * y / 0.13f <= 1f && !Circle(x, y, -0.4f, 0.08f, 0.07f)) || Poly(x, y, FishTail);
+                case Kind.CarMeet: return (x, y) => ((RBox(x, y, -0.3f, -0.35f, 0.55f, 0.17f, 0.08f) || RBox(x, y, 0.3f, 0.3f, 0.55f, 0.17f, 0.08f)) && !Circle(x, y, -0.6f, -0.52f, 0.11f) && !Circle(x, y, 0.6f, 0.13f, 0.11f)) || Poly(x, y, SmallStar) && y > 0.55f;
+                case Kind.Paint: return (x, y) => RBox(x, y, -0.1f, 0.5f, 0.75f, 0.25f, 0.08f) || Box(x, y, 0.6f, 0.05f, 0.07f, 0.25f) || Box(x, y, 0.2f, -0.2f, 0.45f, 0.06f) || RBox(x, y, 0.2f, -0.6f, 0.1f, 0.3f, 0.05f);
+                case Kind.Messages: return (x, y) => (RBox(x, y, 0, 0.12f, 0.88f, 0.6f, 0.25f) && !(Circle(x, y, -0.4f, 0.12f, 0.1f) || Circle(x, y, 0, 0.12f, 0.1f) || Circle(x, y, 0.4f, 0.12f, 0.1f))) || Poly(x, y, Bubble);
+                case Kind.Help: return (x, y) => Ring(x, y, 0, 0, 0.88f, 0.14f) || (Ring(x, y, 0, 0.22f, 0.32f, 0.13f) && (y > 0.22f || x > 0)) || Box(x, y, 0.02f, -0.18f, 0.07f, 0.12f) || Circle(x, y, 0.02f, -0.52f, 0.1f);
+                case Kind.Replay: return (x, y) => (Ring(x, y, 0, 0, 0.8f, 0.15f) && !(x < 0 && y > 0 && x > -0.5f)) || Poly(x, y, ReplayHead) || Poly(x, y, PlayTri);
                 default: return (x, y) => RBox(x, y, 0, 0, 0.9f, 0.55f, 0.4f) && !Circle(x, y, 0.45f, 0.05f, 0.15f) && !Box(x, y, -0.45f, 0.05f, 0.2f, 0.06f) && !Box(x, y, -0.45f, 0.05f, 0.06f, 0.2f);
             }
         }

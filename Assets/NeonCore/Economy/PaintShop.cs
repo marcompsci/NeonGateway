@@ -76,7 +76,22 @@ namespace NeonCore
             new Swatch("Grape Soda", 0.3f, 0.08f, 0.45f),
             new Swatch("Hot Magenta", 0.85f, 0.08f, 0.5f),
             new Swatch("Sandstone", 0.72f, 0.6f, 0.42f),
+            // Round 6: special paints unlocked by car-meet rep (CarMeet.Rewards).
+            new Swatch("Candy Apple", 0.78f, 0.02f, 0.06f),
+            new Swatch("Liquid Chrome", 0.8f, 0.82f, 0.86f),
+            new Swatch("Aurora Pearl", 0.86f, 0.8f, 0.95f),
         };
+
+        /// <summary>The colours every body shop sells; the ones after these are the meet paints.</summary>
+        public const int BaseColourCount = 12;
+
+        /// <summary>Round 6: the car-meet unlock a special colour needs (null for a base colour).</summary>
+        public static string MeetTag(int colour) =>
+            colour == BaseColourCount ? "meet.candy" : colour == BaseColourCount + 1 ? "meet.chrome" : colour == BaseColourCount + 2 ? "meet.pearl" : null;
+
+        public static bool IsMeetColour(int colour) => colour >= BaseColourCount && colour < Colours.Count;
+
+        public static bool Unlocked(int colour, PlayerProgress p) => !(MeetTag(colour) is string tag) || p.Life.Has(tag);
 
         public const int ResprayPrice = 200;
         public static int FinishPrice(PaintFinish f) => f == PaintFinish.Gloss ? 0 : f == PaintFinish.Metallic ? 150 : 100;
@@ -86,12 +101,13 @@ namespace NeonCore
         public static Rgb ColourOf(OwnedVehicle v) =>
             v.Colour >= 0 && v.Colour < Colours.Count ? Colours[v.Colour].Colour : Colours[0].Colour;
 
-        public enum Refusal { NoSuchCar, NoSuchColour, SameAsNow, NotEnoughCredits }
+        public enum Refusal { NoSuchCar, NoSuchColour, SameAsNow, NotEnoughCredits, Locked }
 
         public static Refusal? Respray(PlayerProgress p, int slot, int colour, PaintFinish finish, double now = 0)
         {
             if (slot < 0 || slot >= p.Garage.Count) return Refusal.NoSuchCar;
             if (colour < 0 || colour >= Colours.Count) return Refusal.NoSuchColour;
+            if (!Unlocked(colour, p)) return Refusal.Locked;
             var car = p.Garage[slot];
             int current = car.Colour < 0 ? 0 : car.Colour;
             if (current == colour && car.Finish == finish) return Refusal.SameAsNow;

@@ -24,7 +24,7 @@ namespace NeonGateway.EditorTools
         public const string Bundle = "com.phoronomicstudios.neongetaway";
         public const string Team = "X6LZQ3FS36";
         public const string Profile = "76558bca-ef0f-41f4-a012-af491bf71026";
-        public const string Version = "0.18.0";
+        public const string Version = "0.19.0";
         const string MainScene = "Assets/Scenes/Main.unity";
 
         [MenuItem("Neon Getaway/Setup Project")]
@@ -187,6 +187,13 @@ namespace NeonGateway.EditorTools
             tex.EnableKeyword("_EMISSION");
             tex.SetTexture("_EmissionMap", Texture2D.whiteTexture);
             Save(tex, "NGLitMapped");
+            // Round 6: the vehicles' swatch atlas (base map + metallic/smoothness map in one material).
+            var atl = new Material(lit) { name = "NGLitAtlas" };
+            atl.SetTexture("_BaseMap", Texture2D.whiteTexture);
+            atl.SetTexture("_MetallicGlossMap", Texture2D.whiteTexture);
+            atl.SetFloat("_SmoothnessTextureChannel", 0f);
+            atl.EnableKeyword("_METALLICSPECGLOSSMAP");
+            Save(atl, "NGLitAtlas");
             // People: normal-mapped cloth (fold/seam normals, weave detail, smoothness in albedo alpha)
             // and the custom skin, hair and eye shaders (each falls back to Lit at runtime if missing).
             var cloth = new Material(lit) { name = "NGLitCloth" };
@@ -345,14 +352,16 @@ namespace NeonGateway.EditorTools
                 if (GameSession.Load().Progress.Credits != game.Session.Progress.Credits) throw new Exception("session reload failed");
                 if (SaveBridge.Memory.ContainsKey(NeonCore.SaveCodec.SwiftProgressKey)) throw new Exception("wrote the Swift key");
                 if (SaveBridge.Write(NeonCore.SaveCodec.SwiftProgressKey, "{}")) throw new Exception("the Swift key must be read-only");
-                var unitySave = SaveBridge.Memory[NeonCore.SaveCodec.UnityProgressKey];
-                SaveBridge.Memory.Remove(NeonCore.SaveCodec.UnityProgressKey);
+                // The import only runs on a fresh install (no Unity save, no save slots yet): simulate one, then put
+                // everything back.
+                var keep = new System.Collections.Generic.Dictionary<string, string>(SaveBridge.Memory);
+                SaveBridge.Memory.Clear();
                 SaveBridge.Memory[NeonCore.SaveCodec.SwiftProgressKey] = NeonCore.Tests.SaveCodecTests.SwiftSchema4;
                 var imported = GameSession.Load();
-                if (!imported.Imported || imported.Progress.Credits != 5230) throw new Exception("Swift import failed");
+                if (!imported.Imported || imported.Progress.Credits != 5230) throw new Exception($"Swift import failed (imported {imported.Imported}, credits {imported.Progress.Credits})");
                 if (SaveBridge.Memory[NeonCore.SaveCodec.SwiftProgressKey] != NeonCore.Tests.SaveCodecTests.SwiftSchema4) throw new Exception("Swift save changed");
-                SaveBridge.Memory.Remove(NeonCore.SaveCodec.SwiftProgressKey);
-                SaveBridge.Memory[NeonCore.SaveCodec.UnityProgressKey] = unitySave;
+                SaveBridge.Memory.Clear();
+                foreach (var kv in keep) SaveBridge.Memory[kv.Key] = kv.Value;
                 Debug.Log("[NG Smoke] save ok");
 
                 // A story job: take it from the phone's board, drive into the drop, get paid.

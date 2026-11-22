@@ -21,6 +21,8 @@ namespace NeonGateway
         public int RaceIndex = -1;
         /// <summary>Round 5: what a chapter-2 job unlocked, a delivery tip, ...</summary>
         public string Extra;
+        /// <summary>Round 6: the job can be retried (it failed, not dropped) and a mid-job checkpoint exists.</summary>
+        public bool CanRetry, HasCheckpoint;
         public bool Success => Outcome == MissionOutcome.Success;
     }
 
@@ -60,6 +62,38 @@ namespace NeonGateway
 
         public MissionDirector(GameSession session) { this.session = session; }
 
+        // MARK: Round 6: difficulty, checkpoints and retries
+
+        /// <summary>The job as it was offered (before the difficulty scaled its clock): what a retry starts again.</summary>
+        public MissionDef RetryDef { get; private set; }
+        /// <summary>The last checkpoint of the current (or just failed) job.</summary>
+        public readonly JobCheckpoint Checkpoint = new JobCheckpoint();
+        /// <summary>Checkpoints taken this run (the smoke test reads it).</summary>
+        public int CheckpointsTaken { get; private set; }
+        double sinceCheckpoint;
+
+        /// <summary>Drops the retry offer (another job started, the player moved on).</summary>
+        public void ForgetRetry() { RetryDef = null; Checkpoint.Clear(); }
+
+        /// <summary>Continues a fresh run of the same job from `cp` (call right after Start).</summary>
+        public void RestoreCheckpoint(JobCheckpoint cp)
+        {
+            if (!Active || cp == null || !cp.Valid) return;
+            CheckpointRules.Restore(cp, Run);
+            Checkpoint.Clear();
+            CheckpointRules.Take(Checkpoint, Run, cp.Position, cp.Heading, cp.InVehicle);
+            CheckpointsTaken = Math.Max(CheckpointsTaken, 1);
+            sinceCheckpoint = 0;
+            if (Run.ObjectiveIndex < Def.ObjectiveLines.Count) Notice?.Invoke("CHECKPOINT: " + Def.ObjectiveLines[Run.ObjectiveIndex]);
+        }
+
+        void TakeCheckpoint()
+        {
+            CheckpointRules.Take(Checkpoint, Run, city.PlayerPosition, city.Player.Heading, city.CurrentVehicle != null);
+            CheckpointsTaken++;
+            sinceCheckpoint = 0;
+        }
+
         /// <summary>The street work on offer right now, from where the player stands.</summary>
         public List<MissionDef> Board(City c) => StreetWork.Board((ulong)Math.Max(1, session.Progress.JobBoardSeed), c.PlayerPosition, c.District);
 
@@ -95,6 +129,12 @@ namespace NeonGateway
         public int Start(MissionDef def, City c, Func<VehicleID, Vec2, double, int> lendCar)
         {
             city = c;
+            // Round 6: remember the job for a retry and scale its clock for the difficulty.
+            RetryDef = def;
+            Checkpoint.Clear();
+            CheckpointsTaken = 0;
+            sinceCheckpoint = 0;
+            def = DifficultyRules.Scaled(def, session.Ux.Difficulty);
             int lent = -1;
             if (def.StartsHere)
             {
@@ -132,6 +172,8 @@ namespace NeonGateway
                 recorder = new GhostRecorder(c.CurrentVehicle?.Model ?? session.Progress.SelectedModel);
             }
             LastReport = null;
+            if (CheckpointRules.IsLong(def)) TakeCheckpoint();
+            CheckpointsTaken = 0;
             Notice?.Invoke(def.Title.ToUpperInvariant());
             return lent;
         }
@@ -152,6 +194,9 @@ namespace NeonGateway
             int objBefore = Run.ObjectiveIndex;
             recorder?.Record(Run.Elapsed, city.PlayerPosition, city.Player.Heading);
             MissionRunner.Advance(Run, Def, city.District, city.PlayerPosition, stars, dt, events);
+            // Round 6: long jobs also save a checkpoint every so often while nobody's after the player.
+            sinceCheckpoint += dt;
+            if (sinceCheckpoint >= CheckpointRules.Every && stars == 0 && !Run.IsFinished && CheckpointRules.IsLong(Def)) TakeCheckpoint();
             for (int i = 0; i < events.Count; i++)
             {
                 var e = events[i];
@@ -165,6 +210,9 @@ namespace NeonGateway
                         break;
                     case MissionEventKind.ObjectiveComplete:
                         Sound?.Invoke(Cue.Checkpoint);
+                        // Round 6: a checkpoint for a retry (the runner has already moved on to the next objective; a retry
+                        // starts with no heat, so taking it before this objective's alarm is fair).
+                        if (CheckpointRules.IsLong(Def) && e.Index + 1 < Def.Objectives.Count) TakeCheckpoint();
                         if (Def.Alarm is MissionAlarm alarm && alarm.AfterObjective == e.Index)
                         {
                             city.Pursuit.RaiseAlarm(alarm.Heat, city.PlayerPosition);
@@ -203,6 +251,9 @@ namespace NeonGateway
             double drift = Math.Max(0, TotalDrift(city) - driftAtStart);
             var result = MissionResult.From(Def, Run, hits, drift);
             var report = new JobReport { Def = Def, Outcome = result.Outcome, Elapsed = Run.Elapsed, CreditsBefore = before, RivalTime = rivalTime };
+            report.CanRetry = RetryDef != null && CheckpointRules.CanRetry(result.Outcome);
+            report.HasCheckpoint = report.CanRetry && Checkpoint.Valid && CheckpointsTaken > 0;
+            if (!report.CanRetry) ForgetRetry();
             report.Update = ProgressionRules.Apply(result, Def, p, session.Now);
             if (Def.Id == MissionID.StreetChallenge)
             {

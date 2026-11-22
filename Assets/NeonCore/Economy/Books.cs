@@ -12,6 +12,10 @@ namespace NeonCore
         BusinessRevenue, BusinessCosts, Investments, Interest, Bonuses, Prizes, Fines,
         /// <summary>Round 5: cab fares.</summary>
         Travel,
+        /// <summary>Round 6: clothes, haircuts and street food.</summary>
+        Lifestyle,
+        /// <summary>Round 6: money made on the side (fish sold at the bait shop, favours for people on the street).</summary>
+        SideHustle,
     }
 
     public static class LedgerCategoryExtensions
@@ -49,6 +53,8 @@ namespace NeonCore
                 case LedgerCategory.Bonuses: return "Bonuses";
                 case LedgerCategory.Prizes: return "Prizes";
                 case LedgerCategory.Travel: return "Cab fares";
+                case LedgerCategory.Lifestyle: return "Clothes, haircuts and food";
+                case LedgerCategory.SideHustle: return "Side hustles";
                 default: return "Fines and fees";
             }
         }
@@ -59,7 +65,7 @@ namespace NeonCore
             {
                 case LedgerCategory.JobPay: case LedgerCategory.VehicleSale: case LedgerCategory.DesignSales:
                 case LedgerCategory.BusinessRevenue: case LedgerCategory.Interest: case LedgerCategory.Bonuses:
-                case LedgerCategory.Prizes:
+                case LedgerCategory.Prizes: case LedgerCategory.SideHustle:
                     return true;
                 default: return false;
             }

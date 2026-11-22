@@ -73,3 +73,23 @@ to `lo` (and back, with hysteresis) by distance to the camera - shared meshes on
 * Identity shapes are baked per person by `HumanLibrary.Personal` (weights from
   `FaceShape.Weights(look)`); expression shapes stay blend shapes and are written in the same
   order on every level of detail.
+
+## Round 6
+
+* Clothes (`clothes.py`, `garments.py`): tops stand further off the body over the chest, back and belly
+  (`drape()` in `specs`), long sleeves are a little looser, every turned hem is thicker (`Spec.hem_thick`, about
+  7 mm by default) and its edge swells slightly (`add_hems`: a rolled edge instead of a knife edge), and tees and
+  long sleeves get a knitted neck rib (`neck_band(kind="rib")`). At runtime (`HumanDetail.ClothNormal`) the elbow
+  and knee creases only touch the sleeve or leg they belong to (they used to ripple the torso beside them: the ring
+  artefacts across plain long sleeves and hoodies), the under-arm folds are straight diagonal drag lines instead of
+  rings round the shoulder joint, plain tops get long soft drape folds, and the fold/weave relief is stronger.
+* Hair (`hair.py`, `strands.py`): the crop's shell thins out at the hairline (no rim); the female crop is a pixie
+  (tapered sides and nape, a soft sparse hairline, length and lift on top, a fringe swept across to one side); the
+  afro's close-up cards are coils (`_coils`: helical cards rooted through the whole volume, inner layers sunk into
+  it, the outer ones making the curly edge) over a slightly smaller dense core; long hair and bobs can't rise above
+  the shell on top of the head (`_layer_cards(cap=...)`) and the parting gets short flat cards combed away from it.
+  Card seeds use `zlib.crc32` (Python's `hash()` of a string changes per process, so heads weren't reproducible).
+* Cockpit view (`HumanView.SetFirstPerson`, automatic in `Pose`): a seated close-up person whose head is within
+  0.42 m of the camera has every head part (head, hair, cards, brows, lashes, beard, eyes, hat, glasses, earrings,
+  chain) switched to shadows-only (or off when it casts none); the arms and hands stay. The wheel grip clamps the
+  wrist twist to 40 degrees (`HumanAnimator.ClampTwist`).

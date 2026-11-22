@@ -6,12 +6,13 @@ namespace NeonGateway
 {
     /// <summary>
     /// The title: a neon "NEON GETAWAY" sign over the live city (the camera circles slowly), "TAP TO START",
-    /// then Continue / New Game / Settings. New Game over an existing save asks first.
+    /// then Continue / New Game / Save slots / Settings. New Game over an existing save asks first. Round 6: SAVE SLOTS
+    /// opens the slot picker (three local games).
     /// </summary>
     public sealed class TitleScreen
     {
         public readonly Fader Fader;
-        public event Action Continue, NewGame, Settings;
+        public event Action Continue, NewGame, Settings, Slots;
         readonly Text neon, getaway, neonGlow, getawayGlow, tap, sub;
         readonly RectTransform menu, confirm;
         readonly NeonButton continueButton;
@@ -60,10 +61,12 @@ namespace NeonGateway
             });
 
             menu = Ui.Rect("Menu", root);
-            Ui.Place(menu, new Vector2(0.5f, 0), new Vector2(0, 50), new Vector2(560, 300));
+            Ui.Place(menu, new Vector2(0.5f, 0), new Vector2(0, 50), new Vector2(640, 300));
             Ui.Column(menu, 16);
             continueButton = Ui.Button(menu, "CONTINUE", Ui.Teal, () => Continue?.Invoke(), 34, 84);
-            Ui.Button(menu, "NEW GAME", Ui.Magenta, AskNewGame, 34, 84);
+            var pair = Ui.Row(menu, 84, 16);
+            Ui.Size(Ui.Button(pair.transform, "NEW GAME", Ui.Magenta, AskNewGame, 30, 84).Rt, -1, -1, 1);
+            Ui.Size(Ui.Button(pair.transform, "SAVE SLOTS", Ui.Violet, () => Slots?.Invoke(), 30, 84).Rt, -1, -1, 1);
             Ui.Button(menu, "SETTINGS", Ui.Sunset, () => Settings?.Invoke(), 30, 76);
             menu.gameObject.SetActive(false);
 
@@ -151,6 +154,7 @@ namespace NeonGateway
         }
 
         public void ScriptContinue() => Continue?.Invoke();
+        public void ScriptSlots() => Slots?.Invoke();
         public void ScriptNewGame() => NewGame?.Invoke();
     }
 }

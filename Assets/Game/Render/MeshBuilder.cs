@@ -284,6 +284,53 @@ namespace NeonGateway
                 for (int k = start; k + 2 < l.Count; k += 3) { int t = l[k + 1]; l[k + 1] = l[k + 2]; l[k + 2] = t; }
         }
 
+        /// <summary>
+        /// Round 6 (draw calls): folds every sub-mesh drawn with a plain colour (Mats.IsPlain) into one sub-mesh drawn
+        /// with `into` (Mats.PlainCity: the city shader painted by the vertex colour). Each vertex's colour becomes its
+        /// tint times the material's colour (linear, as URP Lit would light it); UV.z goes to cell 0. Returns how many
+        /// sub-meshes were folded.
+        /// </summary>
+        public int MergePlain(Material into)
+        {
+            int target = -1, folded = 0;
+            for (int i = 0; i < mats.Count; i++) if (mats[i] == into) target = i;
+            for (int i = 0; i < mats.Count; i++)
+            {
+                if (!Mats.IsPlain(mats[i]) || tris[i].Count == 0) continue;
+                if (target < 0) { mats.Add(into); tris.Add(new List<int>()); target = mats.Count - 1; }
+                var c = mats[i].GetColor("_BaseColor").linear;
+                // a satin metal reads darker than its base colour under URP Lit (little diffuse): match that roughly
+                float metal = mats[i].HasProperty("_Metallic") ? mats[i].GetFloat("_Metallic") : 0f;
+                c *= 1f - 0.45f * metal;
+                var seen = new HashSet<int>();
+                foreach (int k in tris[i])
+                {
+                    if (!seen.Add(k)) continue;
+                    var t = col[k];
+                    col[k] = new Color32((byte)Mathf.Clamp(t.r * c.r, 0f, 255f), (byte)Mathf.Clamp(t.g * c.g, 0f, 255f), (byte)Mathf.Clamp(t.b * c.b, 0f, 255f), t.a);
+                    var u = uv[k];
+                    uv[k] = new Vector3(u.x, u.y, 0f);
+                }
+                tris[target].AddRange(tris[i]);
+                tris[i].Clear();
+                folded++;
+            }
+            for (int i = mats.Count - 1; i >= 0; i--)
+                if (tris[i].Count == 0) { mats.RemoveAt(i); tris.RemoveAt(i); }
+            return folded;
+        }
+
+        /// <summary>Round 6 diagnostics: adds "layer/material" for each sub-mesh to `counts`.</summary>
+        public void Census(string layer, Dictionary<string, int> counts)
+        {
+            foreach (var m in mats)
+            {
+                string k = layer + "/" + (m != null ? m.name : "null");
+                counts.TryGetValue(k, out int n);
+                counts[k] = n + 1;
+            }
+        }
+
         public GameObject Bake(string name, Transform parent, bool shadows = true, bool receive = true, bool keepReadable = true)
         {
             var go = new GameObject(name);

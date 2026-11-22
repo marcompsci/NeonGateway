@@ -15,7 +15,128 @@ namespace NeonGateway
         /// <summary>Material slots (Tools/vehicles/mesh.py). Round 5 added interior trim, gauge faces, stitching, fleet
         /// liveries, LED daytime strips, reverse lamps, the right indicator (Indicator is the left), lit signs and mirror glass.</summary>
         public enum Slot { Paint, Glass, Trim, Chrome, Head, Tail, Well, Tyre, Rim, Disc, Caliper, Carbon, Seat, Plate, Indicator,
-                           Dash, Gauge, Stitch, Livery, Drl, Reverse, IndicatorR, Sign, Livery2, Mirror }
+                           Dash, Gauge, Stitch, Livery, Drl, Reverse, IndicatorR, Sign, Livery2, Mirror,
+                           /// <summary>Round 6: every plain opaque slot (trim, chrome, wells, tyres, discs, calipers, carbon,
+                           /// seats, plates, dash, stitching, mirrors) merged into one sub-mesh drawn with one shared material
+                           /// whose colour/metal/smoothness come from a small swatch atlas (UV = the original slot's cell).</summary>
+                           Atlas }
+
+        // MARK: Round 6 swatch atlas (fewer draw calls a car)
+
+        /// <summary>Slots merged into the atlas sub-mesh. Rims stay apart (aftermarket rims swap their material),
+        /// lamps, gauges and signs stay apart (they change with the lamp state), paint and glass are their own.</summary>
+        public static bool InAtlas(Slot s) => s == Slot.Trim || s == Slot.Chrome || s == Slot.Well || s == Slot.Tyre || s == Slot.Disc
+            || s == Slot.Caliper || s == Slot.Carbon || s == Slot.Seat || s == Slot.Plate || s == Slot.Dash || s == Slot.Stitch || s == Slot.Mirror;
+
+        const int AtlasCells = 4;          // 4 x 4 cells of 8 x 8 texels
+        const int CellPx = 8;
+
+        /// <summary>The UV at the centre of a slot's atlas cell.</summary>
+        public static Vector2 AtlasUv(Slot s)
+        {
+            int i = (int)s;
+            return new Vector2(((i % AtlasCells) + 0.5f) / AtlasCells, ((i / AtlasCells % AtlasCells) + 0.5f) / AtlasCells);
+        }
+
+        /// <summary>Which original slot an atlas vertex came from (its UV picks the cell), e.g. to find the steering
+        /// wheel's trim or the door card's dash panel in the merged sub-mesh.</summary>
+        public static Slot AtlasSlotOf(Vector2 uv)
+        {
+            int cx = Mathf.Clamp((int)(uv.x * AtlasCells), 0, AtlasCells - 1), cy = Mathf.Clamp((int)(uv.y * AtlasCells), 0, AtlasCells - 1);
+            int i = cy * AtlasCells + cx;
+            // cells repeat every 16 slots; only slots below 16 plus Stitch(17)/Mirror(24) are in the atlas
+            foreach (var s in AtlasOrder) if ((int)s % (AtlasCells * AtlasCells) == i) return s;
+            return Slot.Trim;
+        }
+
+        static readonly Slot[] AtlasOrder = { Slot.Trim, Slot.Chrome, Slot.Well, Slot.Tyre, Slot.Disc, Slot.Caliper, Slot.Carbon, Slot.Seat, Slot.Plate, Slot.Dash, Slot.Stitch, Slot.Mirror };
+
+        static Material atlasMat;
+
+        /// <summary>The one material every car shares for its atlas sub-mesh (URP Lit, base map + metallic/smoothness map).</summary>
+        public static Material AtlasMaterial()
+        {
+            if (atlasMat != null) return atlasMat;
+            int size = AtlasCells * CellPx;
+            var albedo = new Texture2D(size, size, TextureFormat.RGBA32, false, false) { name = "v.atlas.albedo", filterMode = FilterMode.Point, wrapMode = TextureWrapMode.Clamp };
+            var metal = new Texture2D(size, size, TextureFormat.RGBA32, false, true) { name = "v.atlas.metal", filterMode = FilterMode.Point, wrapMode = TextureWrapMode.Clamp };
+            var a = new Color32[size * size];
+            var m = new Color32[size * size];
+            foreach (var s in AtlasOrder)
+            {
+                var src = SlotMaterial(s, null, default);
+                var c = src.GetColor("_BaseColor");
+                float sm = src.GetFloat("_Smoothness"), me = src.GetFloat("_Metallic");
+                int i = (int)s % (AtlasCells * AtlasCells);
+                int x0 = i % AtlasCells * CellPx, y0 = i / AtlasCells * CellPx;
+                for (int y = 0; y < CellPx; y++)
+                    for (int x = 0; x < CellPx; x++)
+                    {
+                        int k = (y0 + y) * size + x0 + x;
+                        a[k] = (Color32)new Color(c.r, c.g, c.b, 1f);
+                        m[k] = new Color32((byte)(me * 255f), 0, 0, (byte)(sm * 255f));
+                    }
+            }
+            albedo.SetPixels32(a); albedo.Apply(false, true);
+            metal.SetPixels32(m); metal.Apply(false, true);
+            atlasMat = Mats.Atlas("v.atlas", albedo, metal);
+            return atlasMat;
+        }
+
+        /// <summary>Merges a mesh's atlas slots into one sub-mesh (first after paint/glass order is kept for the rest).
+        /// Vertices shared between an atlas slot and another slot are duplicated so their UVs can differ.</summary>
+        static Mesh MergeAtlas(Mesh src, Slot[] slots, out Slot[] merged, string name, bool rimInAtlas = false)
+        {
+            // far wheels: the rim goes into the atlas too (as chrome) - one draw a wheel at a distance
+            bool In(Slot s) => InAtlas(s) || (rimInAtlas && s == Slot.Rim);
+            int atlasCount = 0;
+            foreach (var s in slots) if (In(s)) atlasCount++;
+            if (atlasCount < 2)
+            {
+                merged = slots;
+                return src;
+            }
+            var verts = new List<Vector3>(src.vertices);
+            var norms = new List<Vector3>(src.normals);
+            var uvs = new List<Vector2>(src.uv);
+            var owner = new int[verts.Count];          // -1 untouched, -2 used by a non-atlas slot, else slot index
+            for (int i = 0; i < owner.Length; i++) owner[i] = -1;
+            for (int k = 0; k < slots.Length; k++)
+                if (!In(slots[k])) foreach (var i in src.GetTriangles(k)) owner[i] = -2;
+            var outSlots = new List<Slot>();
+            var outTris = new List<int[]>();
+            var atlasTris = new List<int>();
+            int atlasAt = -1;
+            for (int k = 0; k < slots.Length; k++)
+            {
+                var tris = src.GetTriangles(k);
+                if (!In(slots[k])) { outSlots.Add(slots[k]); outTris.Add(tris); continue; }
+                if (atlasAt < 0) { atlasAt = outSlots.Count; outSlots.Add(Slot.Atlas); outTris.Add(null); }
+                var uv = AtlasUv(slots[k] == Slot.Rim ? Slot.Chrome : slots[k]);
+                var remap = new Dictionary<int, int>();
+                foreach (var i in tris)
+                {
+                    if (!remap.TryGetValue(i, out int j))
+                    {
+                        if (owner[i] == -1 || owner[i] == k) { j = i; owner[i] = k; uvs[i] = uv; }
+                        else { j = verts.Count; verts.Add(verts[i]); norms.Add(norms[i]); uvs.Add(uv); }
+                        remap[i] = j;
+                    }
+                    atlasTris.Add(j);
+                }
+            }
+            outTris[atlasAt] = atlasTris.ToArray();
+            var mesh = new Mesh { name = name, indexFormat = verts.Count > 65000 ? UnityEngine.Rendering.IndexFormat.UInt32 : UnityEngine.Rendering.IndexFormat.UInt16 };
+            mesh.SetVertices(verts);
+            mesh.SetNormals(norms);
+            mesh.SetUVs(0, uvs);
+            mesh.subMeshCount = outTris.Count;
+            for (int k = 0; k < outTris.Count; k++) mesh.SetTriangles(outTris[k], k);
+            mesh.RecalculateBounds();
+            mesh.RecalculateTangents();
+            merged = outSlots.ToArray();
+            return mesh;
+        }
 
         /// <summary>Parts only seen from inside or through the glass (left out of the parked-scenery copies).</summary>
         public static bool IsInterior(Slot s) => s == Slot.Dash || s == Slot.Gauge || s == Slot.Stitch || s == Slot.Seat;
@@ -39,6 +160,11 @@ namespace NeonGateway
         public sealed class Model
         {
             public string Name;
+            /// <summary>Round 6: the generator's sub-mesh count before the atlas merge (for the performance notes).</summary>
+            public int SourceSubMeshes, SourceWheelSubMeshes;
+            /// <summary>Round 6: the body without its interior (parked scenery copies), atlas-merged.</summary>
+            public Mesh ExteriorMesh;
+            public Slot[] ExteriorSlots;
             public Mesh Mesh;
             public Slot[] Slots;
             public List<RigPoint> Rig = new List<RigPoint>();
@@ -94,11 +220,23 @@ namespace NeonGateway
             m.Wheels = wheels.ToArray();
             m.WheelSlots = wslots.ToArray();
             m.FarMesh = Reduce(m.Mesh, m.Slots, s => !IsInterior(s) && s != Slot.Plate && s != Slot.Mirror, out m.FarSlots);
+            var ext = Reduce(m.Mesh, m.Slots, s => !IsInterior(s), out var extSlots);
             m.FarWheels = new Mesh[m.Wheels.Length];
             m.FarWheelSlots = new Slot[m.Wheels.Length][];
             for (int i = 0; i < m.Wheels.Length; i++)
                 m.FarWheels[i] = Reduce(m.Wheels[i], m.WheelSlots[i], s => s == Slot.Tyre || s == Slot.Rim, out m.FarWheelSlots[i]);
             FindLamps(m);
+            // Round 6: plain opaque slots merged into one atlas sub-mesh (near, far, exterior and wheels).
+            m.SourceSubMeshes = m.Slots.Length;
+            m.SourceWheelSubMeshes = m.WheelSlots.Length > 0 ? m.WheelSlots[0].Length : 0;
+            m.Mesh = MergeAtlas(m.Mesh, m.Slots, out m.Slots, name);
+            m.FarMesh = MergeAtlas(m.FarMesh, m.FarSlots, out m.FarSlots, name + " (far)");
+            m.ExteriorMesh = MergeAtlas(ext, extSlots, out m.ExteriorSlots, name + " (exterior)");
+            for (int i = 0; i < m.Wheels.Length; i++)
+            {
+                m.Wheels[i] = MergeAtlas(m.Wheels[i], m.WheelSlots[i], out m.WheelSlots[i], $"{name}_w{i}");
+                m.FarWheels[i] = MergeAtlas(m.FarWheels[i], m.FarWheelSlots[i], out m.FarWheelSlots[i], $"{name}_w{i} (far)", rimInAtlas: true);
+            }
             if (liveries.TryGetValue(name, out var lv)) { m.Livery = lv.a; m.Livery2 = lv.b; }
             cache[name] = m;
             return m;
@@ -176,7 +314,6 @@ namespace NeonGateway
             mesh.subMeshCount = subs.Count;
             for (int k = 0; k < subs.Count; k++) { kept[k] = slots[subs[k]]; mesh.SetTriangles(src.GetTriangles(subs[k]), k); }
             mesh.RecalculateBounds();
-            mesh.UploadMeshData(true);
             return mesh;
         }
 
@@ -300,6 +437,7 @@ namespace NeonGateway
                     return lightsOn || l.Night ? Mats.Glow("v.sign.on", new Color(1f, 0.85f, 0.45f), new Color(2.6f, 1.9f, 0.7f), 0.8f)
                                                : Mats.Glow("v.sign.day", new Color(1f, 0.85f, 0.45f), new Color(0.6f, 0.42f, 0.15f), 0.8f);
                 case Slot.Mirror: return Mats.Lit("v.mirror", new Color(0.55f, 0.58f, 0.62f), 0.98f, 1f);
+                case Slot.Atlas: return AtlasMaterial();
                 default: return Amber(false);
             }
         }

@@ -8,7 +8,8 @@ Date: 12 Nov 2026. Scope: the Unity project in `~/RetroGTC` and the Xcode projec
 | --- | --- | --- | --- |
 | Game settings and progress | App's own UserDefaults | No | The Unity build writes its own keys (`neon.unity.progress.v1`, `neon.unity.settings.v1`) and reads the Swift app's keys (`neon.progress.v1`, `neon.settings.v1`) once, read-only, to import an old player's progress. `SaveBridge.Write` refuses the Swift keys. |
 | Photo mode pictures | `Documents/Photos` in the app's own container (`Application.persistentDataPath`), PNG plus a small thumbnail | No (they're included in the user's own device backup like any app document) | Shown, enlarged and deleted in the phone's Gallery app; capped at 60. Never written to the Photos library; no sharing. Deleting the app deletes them. |
-| Anything else | — | — | Nothing else is stored, collected or sent. |
+| Save slots (round 6) | App's own UserDefaults (`neon.unity.slot1.v1` ... `slot3.v1`) | No | Three local games: each holds the same progress JSON as `neon.unity.progress.v1` plus a summary (player name, play time, cash, last neighbourhood, when saved) and which in-game texts arrived and were read. Round-6 preferences (difficulty, traffic/pedestrian density, map filters, the slot in use) sit inside `neon.unity.settings.v1`. Deleting a slot empties its key. |
+| Anything else | — | — | Nothing else is stored, collected or sent. In-game "texts" are written by the game and never leave it; there are no notifications. |
 
 **App Privacy answer: Data Not Collected.** **Tracking: no.**
 
@@ -20,9 +21,10 @@ Date: 12 Nov 2026. Scope: the Unity project in `~/RetroGTC` and the Xcode projec
 | ATS | No exceptions, enforced | `NGPostBuild` removes any `NSAllowsArbitraryLoads*` key; gate fails if one appears |
 | Secrets in the bundle | None | Gate scans for private keys, AWS/Stripe-style keys and `.p8`/`.p12`/`.mobileprovision` files in the project |
 | Token storage / sessions / server auth / RLS / Firebase rules | n/a | No accounts, no backend |
-| Input validation | n/a | No text input, no network input; the only input is touch and the keyboard in the Editor |
+| Input validation | Minimal | One text field: the Help search (40 characters, only filters the built-in topic list in memory; never stored or sent). Otherwise touch, game controllers and the Editor keyboard |
 | Permission purpose strings | None needed | Info.plist declares no `NS*UsageDescription`; the gate flags any that appear, and FAILs on Photos, camera or microphone keys or on Photos-library / share-sheet / camera code |
 | Game controllers | No permission | Input System's Gamepad support; nothing stored about the controller |
+| Notifications, microphone, iCloud (round 6) | None | Gate FAILs on notification, microphone or speech code, `UIBackgroundModes` / tracking / iCloud plist keys, push or iCloud entitlements, permission strings written by the build scripts, and file writes outside `persistentDataPath` |
 | Privacy policy | Needed in App Store Connect | URL must load; the policy should say the game collects no data (manual) |
 | Account deletion | n/a | No accounts |
 | Data deletion and retention | On-device only | Deleting the app removes it |
