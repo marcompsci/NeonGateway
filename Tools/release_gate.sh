@@ -20,7 +20,7 @@ echo "Neon Getaway release gate  $(date)"
 S=Logs/check/SUMMARY.txt
 if [ ! -f "$S" ]; then NOTRUN "Unity check (no Logs/check/SUMMARY.txt: run Tools/unity_check.command)"
 else
-  newest_src=$(find Assets Tools -type f \( -name '*.cs' -o -name '*.bytes' -o -name '*.mm' \) -newer "$S" | head -1)
+  newest_src=$(find Assets Tools -type f \( -name '*.cs' -o -name '*.bytes' -o -name '*.mm' -o -path '*/Localization/*.txt' \) -newer "$S" | head -1)
   [ -n "$newest_src" ] && FAIL "Unity check is older than the source ($newest_src changed since): run it again"
   grep -q "^DONE" "$S" && PASS "Unity check finished" || FAIL "Unity check did not finish (see $S)"
   grep -q "compile errors: 0" "$S" && PASS "C# compiles (0 errors)" || FAIL "compile errors (see $S)"
@@ -46,6 +46,18 @@ else
     grep -q "\[NG Smoke\] $area ok" "$S" || missing="$missing [$area]"
   done
   [ -z "$missing" ] && PASS "smoke test round 7 social: hangout + perk, dog follows/rides, sticker in a captured photo, daily challenge paid, new trophies, social save" || FAIL "round-7 social smoke areas missing from $S:$missing"
+  # Round 8 UX: one smoke line per area (Assets/Game/Meta/UxSmoke8.cs).
+  missing=""
+  for area in "app unlocks" "notification centre" "controller remap" haptics spanish; do
+    grep -q "\[NG Smoke\] $area ok" "$S" || missing="$missing [$area]"
+  done
+  [ -z "$missing" ] && PASS "smoke test round 8 UX: app unlock + toast + intro, notification centre collects and opens, remap swap/save/reset, haptic intensity + categories, Spanish and back" || FAIL "round-8 UX smoke areas missing from $S:$missing"
+  # Round 8 performance (Assets/Game/Render/PerfSmoke.cs).
+  missing=""
+  for area in prewarm "hitch journal" "crash guard" "atomic save" "battery saver"; do
+    grep -q "\[NG Smoke\] $area ok" "$S" || missing="$missing [$area]"
+  done
+  [ -z "$missing" ] && PASS "smoke test round 8 performance: shader prewarm, hitch journal, crash guard, atomic saves, battery saver" || FAIL "round-8 performance smoke areas missing from $S:$missing"
 fi
 
 # --- 2. Exported Xcode project -----------------------------------------------------------------
@@ -62,6 +74,9 @@ else
   [ -z "$extra" ] && PASS "no notification, background-mode, tracking, speech or iCloud keys in Info.plist" || FAIL "unexpected capability keys: $extra"
   ent=$(find "$X" -name '*.entitlements' -maxdepth 3 2>/dev/null | xargs grep -lE "aps-environment|icloud|ubiquity" 2>/dev/null)
   [ -z "$ent" ] && PASS "no push-notification or iCloud entitlements" || FAIL "entitlements ask for push/iCloud: $ent"
+  # Round 8: Spanish is in the game; the App Store lists a language only if the binary declares it.
+  if /usr/libexec/PlistBuddy -c "Print :CFBundleLocalizations" "$PLIST" 2>/dev/null | grep -qx " *es"; then PASS "Info.plist declares the Spanish localization (CFBundleLocalizations has es)"
+  else MANUAL "Info.plist has no CFBundleLocalizations with es: the game is in Spanish but the App Store won't list Spanish until the iOS post-process adds it (en, es)"; fi
   usage=$(grep -oE "NS[A-Za-z]+UsageDescription" "$PLIST" | sort -u | tr '\n' ' ')
   [ -z "$usage" ] && PASS "no permission prompts declared (the game asks for none)" || MANUAL "permission strings present, check each is used and explained: $usage"
   ver=$(pl CFBundleShortVersionString); build=$(pl CFBundleVersion)
@@ -115,6 +130,10 @@ photos=$(grep -rIlE "UIImageWriteToSavedPhotosAlbum|PHPhotoLibrary|PHAssetChange
 # Round 6: no notifications (local or push), no microphone, no permission strings written by the build scripts.
 notif=$(grep -rIlE "UNUserNotificationCenter|UNNotificationRequest|NotificationServices|Unity\.Notifications|LocalNotification|RegisterForRemoteNotifications|requestAuthorization" Assets/Game Assets/NeonCore Assets/Plugins Assets/Editor 2>/dev/null)
 [ -z "$notif" ] && PASS "no notification code (no local or push notifications, no permission prompt)" || FAIL "notification code found (needs a permission prompt and review notes): $notif"
+# Round 8: the phone's notification centre is in-game only. No UserNotifications framework, no authorization request,
+# no remote-notification registration anywhere (C#, the iOS plugins or the build scripts).
+un=$(grep -rIlE "UserNotifications|UNMutableNotificationContent|UNAuthorizationOption|UIUserNotificationSettings|registerForRemoteNotifications|registerUserNotificationSettings|UNNotificationTrigger|UNTimeIntervalNotificationTrigger" Assets/Game Assets/NeonCore Assets/Plugins Assets/Editor 2>/dev/null)
+[ -z "$un" ] && PASS "the notification centre is in-game only (no UserNotifications framework, authorization or remote registration)" || FAIL "system notification code found: $un"
 mic=$(grep -rIlE "Microphone\.|AVAudioRecorder|AVAudioSessionCategoryRecord|AVAudioSessionCategoryPlayAndRecord|SFSpeechRecognizer" Assets/Game Assets/NeonCore Assets/Plugins 2>/dev/null)
 [ -z "$mic" ] && PASS "no microphone or speech code (all sound is synthesized output)" || FAIL "microphone/speech code found: $mic"
 keys=$(grep -rIoE "NS(PhotoLibrary|PhotoLibraryAdd|Camera|Microphone|UserTracking|SpeechRecognition|Location[A-Za-z]*|Contacts|Calendars|Motion|Bluetooth[A-Za-z]*)UsageDescription" Assets/Editor Assets/Plugins 2>/dev/null | sort -u | tr '\n' ' ')
@@ -148,6 +167,43 @@ stk=$(grep -nE "File\.|Directory\.|ScreenCapture|UIActivity|PHPhotoLibrary|Appli
 # Round 7: challenges and streaks only ever pay in-game credits (nothing is taken away for a missed day).
 take=$(grep -nE "Credits *-=|Charge|Spend" Assets/NeonCore/Social/Challenges.cs 2>/dev/null)
 [ -z "$take" ] && PASS "challenge streaks never take credits away (gentle streaks, in-game credits only)" || FAIL "challenge code takes credits: $take"
+# Round 8: localization tables are plain data: only .txt files, every line a comment or "English = Translation",
+# the same {n} placeholders on both sides, no links, markup or code. Long Spanish strings are listed for a look.
+LOCDIR=Assets/Game/Localization/Resources
+if [ ! -d "$LOCDIR" ]; then FAIL "localization tables missing ($LOCDIR)"
+else
+  other=$(find "$LOCDIR" -type f ! -name '*.txt' ! -name '*.meta' 2>/dev/null)
+  [ -z "$other" ] && PASS "localization folder holds text tables only" || FAIL "non-table files in $LOCDIR: $other"
+  locout=$(/usr/bin/env python3 -I - "$LOCDIR" <<'PYEOF'
+import os, re, sys
+root = sys.argv[1]
+bad, long_, n = [], [], 0
+ph = lambda s: sorted(set(re.findall(r"\{(\d+)\}", s)))
+for dp, _, fs in os.walk(root):
+    for f in fs:
+        if not f.endswith(".txt"): continue
+        path = os.path.join(dp, f)
+        for i, line in enumerate(open(path, encoding="utf-8").read().split("\n"), 1):
+            line = line.rstrip("\r")
+            if not line or line.startswith("#"): continue
+            if " = " not in line: bad.append(f"{f}:{i} not 'English = Translation'"); continue
+            k, v = line.split(" = ", 1)
+            n += 1
+            if not k.strip() or not v.strip(): bad.append(f"{f}:{i} empty side")
+            if ph(k) != ph(v): bad.append(f"{f}:{i} placeholders differ")
+            if re.search(r"https?:|://|<script|<\?|\$\{|\beval\(|\bfunction\b|;\s*$", v): bad.append(f"{f}:{i} looks like code or a link")
+            if len(k) <= 30 and len(v) > max(len(k) * 1.6, len(k) + 8): long_.append(f"{k} -> {v}")
+print(f"ENTRIES {n}")
+for b in bad: print("BAD " + b)
+for l in long_: print("LONG " + l)
+PYEOF
+)
+  entries=$(echo "$locout" | awk '/^ENTRIES/{print $2}')
+  badl=$(echo "$locout" | grep "^BAD" | head -5 | tr '\n' ';')
+  [ -n "$entries" ] && [ -z "$badl" ] && PASS "localization tables parse as plain data ($entries entries, placeholders match, no code or links)" || FAIL "localization tables: ${badl:-could not be checked (python3)}"
+  longn=$(echo "$locout" | grep -c "^LONG")
+  [ "$longn" = "0" ] || MANUAL "$longn short Spanish strings are over 1.6x their English length: check they fit on screen ($(echo "$locout" | grep "^LONG" | head -3 | sed 's/^LONG //' | tr '\n' ';'))"
+fi
 cs=ProjectSettings/UnityConnectSettings.asset
 on=$(grep -E "m_EngineDiagnosticsEnabled: 1|m_EnableCloudDiagnosticsReporting: 1" "$cs"; awk '/UnityAnalyticsSettings:|UnityAdsSettings:|UnityPurchasingSettings:|PerformanceReportingSettings:|InsightsSettings:/{s=$1} /^    m_Enabled: 1/{print s}' "$cs")
 [ -z "$on" ] && PASS "Unity analytics, ads, purchasing, diagnostics and reporting all off" || FAIL "Unity services on: $on"
@@ -157,6 +213,9 @@ MANUAL "fresh install on an iPhone: cold start, drive, get out, walk, punch, get
 MANUAL "on an iPhone: rain at night, photo mode capture/delete, a game controller (connect, drive, menus, disconnect), text size at 1.4x"
 MANUAL "on an iPhone (round 6): sirens and passing cars pan and pitch past you, echo in a garage, all four stations, instant replay + snapshot, three save slots after a relaunch, Help search with the keyboard"
 MANUAL "on an iPhone (round 7 social): invite a friend from Messages and finish a hangout (they walk over, ride along, join in); adopt a dog and watch it trot, run, sit, sniff, ride in the car (front and back seat) and lie at home - look closely at the dog's body and gait; stickers + a frame show in the saved Gallery photo; a challenge toast and the streak line"
+MANUAL "on an iPhone (round 8): fresh install shows only the everyday apps and unlocks more (toast + intro card); the bell and a swipe down on the phone's top bar open the notification centre; remap with a real controller (press-to-set, swap, reset); haptics Light vs Full and each category on the device; touch button size/opacity"
+MANUAL "Spanish at 1334x750 (iPhone SE/8 landscape) and on a notch iPhone: title, pause, every settings row, phone tiles, notification centre, remap screen, help chips, results, toasts and controller hints fit without overflow or clipping"
+MANUAL "App Store Connect: add the Spanish (Mexico) localization (name, subtitle, description, keywords, What's New, screenshots) once the binary declares es"
 MANUAL "App Store Connect: Paid Applications / beta agreement active (external testing needs it)"
 MANUAL "App Store Connect: age rating questionnaire matches docs/app-review-notes.md"
 MANUAL "App Store Connect: App Privacy = Data Not Collected; privacy policy URL works"

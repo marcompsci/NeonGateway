@@ -1,6 +1,7 @@
 using UnityEngine;
 using UnityEngine.EventSystems;
 using UnityEngine.InputSystem;
+using UnityEngine.InputSystem.Controls;
 
 namespace NeonGateway
 {
@@ -10,6 +11,9 @@ namespace NeonGateway
     /// enter/exit, punch and change station, Start pauses, Select opens the phone; menus are navigated with the
     /// d-pad or stick (A / Cross picks, B / Circle goes back). Whichever was used last, pad or touch, decides
     /// which prompts show: the touch buttons, or a line of controller hints named for the pad that's connected.
+    /// Round 8 (phase 27): every button action is remappable per context (driving, on foot, menus; Pause and Phone work
+    /// everywhere) through `Map` (PadMapRules, saved with the settings); the prompts follow the map. The sticks and the
+    /// menu select button (A / Cross, the UI module's submit) stay fixed.
     /// </summary>
     public sealed class GamepadInput
     {
@@ -35,6 +39,58 @@ namespace NeonGateway
         public string UseLabel { get; private set; } = "RB";
         string driving, onFoot, menus;
         float focusClock;
+        int promptsVersion = -1, promptsMap = -1;
+
+        // Round 8: remapping.
+        /// <summary>Button per PadAction (PadMapRules). Replace through SetMap so the prompts rebuild.</summary>
+        public int[] Map { get; private set; } = PadMapRules.Defaults();
+        int mapSerial;
+        /// <summary>The context the actions read from (set each frame from the HUD's prompt call).</summary>
+        public bool InCar;
+        /// <summary>The remap screen is waiting for a button: actions are held back and the press is reported instead.</summary>
+        public bool Listening;
+        /// <summary>The first button pressed this frame, or null.</summary>
+        public PadButton? Pressed { get; private set; }
+
+        public void SetMap(int[] map)
+        {
+            Map = PadMapRules.Normalize(map);
+            mapSerial++;
+        }
+
+        static ButtonControl Control(Gamepad pad, PadButton b)
+        {
+            switch (b)
+            {
+                case PadButton.South: return pad.buttonSouth;
+                case PadButton.East: return pad.buttonEast;
+                case PadButton.West: return pad.buttonWest;
+                case PadButton.North: return pad.buttonNorth;
+                case PadButton.LeftShoulder: return pad.leftShoulder;
+                case PadButton.RightShoulder: return pad.rightShoulder;
+                case PadButton.LeftTrigger: return pad.leftTrigger;
+                case PadButton.RightTrigger: return pad.rightTrigger;
+                case PadButton.Start: return pad.startButton;
+                case PadButton.Select: return pad.selectButton;
+                case PadButton.LeftStick: return pad.leftStickButton;
+                case PadButton.RightStick: return pad.rightStickButton;
+                case PadButton.DpadUp: return pad.dpad.up;
+                case PadButton.DpadDown: return pad.dpad.down;
+                case PadButton.DpadLeft: return pad.dpad.left;
+                default: return pad.dpad.right;
+            }
+        }
+
+        static bool IsTrigger(PadButton b) => b == PadButton.LeftTrigger || b == PadButton.RightTrigger;
+
+        bool Held(Gamepad pad, PadAction a)
+        {
+            var b = PadMapRules.Get(Map, a);
+            var c = Control(pad, b);
+            return IsTrigger(b) ? c.ReadValue() > 0.3f : c.isPressed;
+        }
+
+        bool Down(Gamepad pad, PadAction a) => Control(pad, PadMapRules.Get(Map, a)).wasPressedThisFrame;
 
         /// <summary>Reads the pad once a frame (no allocation).</summary>
         public void Poll()
@@ -43,21 +99,27 @@ namespace NeonGateway
             EnterExit = Punch = Pause = Phone = Radio = Back = Use = false;
             Move = Look = Vector2.zero;
             Brake = Drift = false;
+            Pressed = null;
             if (pad != null)
             {
+                for (int i = 0; i < PadMapRules.Buttons.Length; i++)
+                    if (Control(pad, PadMapRules.Buttons[i]).wasPressedThisFrame) { Pressed = PadMapRules.Buttons[i]; break; }
                 Move = Dead(pad.leftStick.ReadValue());
                 Look = Dead(pad.rightStick.ReadValue());
-                Brake = pad.leftTrigger.ReadValue() > 0.3f || pad.buttonEast.isPressed;
-                Drift = pad.rightTrigger.ReadValue() > 0.3f;
-                EnterExit = pad.buttonSouth.wasPressedThisFrame;
-                Punch = pad.buttonWest.wasPressedThisFrame;
-                Radio = pad.buttonNorth.wasPressedThisFrame;
-                Pause = pad.startButton.wasPressedThisFrame;
-                Phone = pad.selectButton.wasPressedThisFrame;
-                Back = pad.buttonEast.wasPressedThisFrame;
-                Use = pad.rightShoulder.wasPressedThisFrame;
-                bool used = Move != Vector2.zero || Look != Vector2.zero || Brake || Drift || EnterExit || Punch || Radio || Pause || Phone || Use
-                            || pad.dpad.ReadValue() != Vector2.zero;
+                if (!Listening)
+                {
+                    bool car = InCar;
+                    Brake = Held(pad, PadAction.DriveBrake) || Held(pad, PadAction.DriveBrakeAlt);
+                    Drift = car ? Held(pad, PadAction.DriveDrift) : Held(pad, PadAction.FootRun);
+                    EnterExit = Down(pad, car ? PadAction.DriveExit : PadAction.FootEnter);
+                    Punch = !car && Down(pad, PadAction.FootPunch);
+                    Radio = Down(pad, car ? PadAction.DriveRadio : PadAction.FootRadio);
+                    Use = Down(pad, car ? PadAction.DriveUse : PadAction.FootUse);
+                    Pause = Down(pad, PadAction.Pause);
+                    Phone = Down(pad, PadAction.Phone);
+                    Back = Down(pad, PadAction.MenuBack);
+                }
+                bool used = Move != Vector2.zero || Look != Vector2.zero || Pressed != null || Brake || Drift;
                 if (used && !Active) { Active = true; Labels(pad); }
             }
             // A touch (or the mouse, in the Editor) hands the screen back to the touch controls.
@@ -72,17 +134,59 @@ namespace NeonGateway
             var name = (pad.displayName ?? "") + " " + (pad.description.product ?? "") + " " + (pad.description.manufacturer ?? "");
             Style = name.Contains("DualShock") || name.Contains("DualSense") || name.Contains("PlayStation") || name.Contains("Sony") ? Family.PlayStation
                   : name.Contains("Xbox") || name.Contains("XInput") || name.Contains("Microsoft") ? Family.Xbox : Family.Generic;
-            string a, b, x, y, lt, rt, start, select;
-            if (Style == Family.PlayStation) { a = "CROSS"; b = "CIRCLE"; x = "SQUARE"; y = "TRIANGLE"; lt = "L2"; rt = "R2"; start = "OPTIONS"; select = "TOUCHPAD"; UseLabel = "R1"; }
-            else if (Style == Family.Xbox) { a = "A"; b = "B"; x = "X"; y = "Y"; lt = "LT"; rt = "RT"; start = "MENU"; select = "VIEW"; UseLabel = "RB"; }
-            else { a = "A"; b = "B"; x = "X"; y = "Y"; lt = "L2"; rt = "R2"; start = "MENU"; select = "OPTIONS"; UseLabel = "R1"; }
-            driving = $"LEFT STICK drive   {lt} brake   {rt} drift   {a} get out   {y} radio   {start} pause   {select} phone";
-            onFoot = $"LEFT STICK walk   {rt} run   {a} get in   {x} punch   {UseLabel} use place   RIGHT STICK look   {start} pause   {select} phone";
-            menus = $"D-PAD choose   {a} select   {b} back";
+            promptsVersion = -1;
+            BuildPrompts();
         }
 
-        /// <summary>The hint line for the current context, or null while touch is in use.</summary>
-        public string Prompts(bool inCar, bool inMenu) => !Active ? null : inMenu ? menus : inCar ? driving : onFoot;
+        /// <summary>A button's name on the connected pad's family ("A", "CROSS", "LT", "L2", "D-PAD UP").</summary>
+        public string ButtonName(PadButton b)
+        {
+            bool ps = Style == Family.PlayStation, xb = Style == Family.Xbox;
+            switch (b)
+            {
+                case PadButton.South: return ps ? "CROSS" : "A";
+                case PadButton.East: return ps ? "CIRCLE" : "B";
+                case PadButton.West: return ps ? "SQUARE" : "X";
+                case PadButton.North: return ps ? "TRIANGLE" : "Y";
+                case PadButton.LeftShoulder: return xb ? "LB" : "L1";
+                case PadButton.RightShoulder: return xb ? "RB" : "R1";
+                case PadButton.LeftTrigger: return xb ? "LT" : "L2";
+                case PadButton.RightTrigger: return xb ? "RT" : "R2";
+                case PadButton.Start: return ps ? "OPTIONS" : "MENU";
+                case PadButton.Select: return ps ? "TOUCHPAD" : xb ? "VIEW" : "OPTIONS";
+                case PadButton.LeftStick: return xb ? "LS" : "L3";
+                case PadButton.RightStick: return xb ? "RS" : "R3";
+                case PadButton.DpadUp: return Loc.T("D-PAD UP");
+                case PadButton.DpadDown: return Loc.T("D-PAD DOWN");
+                case PadButton.DpadLeft: return Loc.T("D-PAD LEFT");
+                default: return Loc.T("D-PAD RIGHT");
+            }
+        }
+
+        string N(PadAction a) => ButtonName(PadMapRules.Get(Map, a));
+
+        void BuildPrompts()
+        {
+            if (promptsVersion == Loc.Version && promptsMap == mapSerial && driving != null) return;
+            promptsVersion = Loc.Version;
+            promptsMap = mapSerial;
+            UseLabel = N(PadAction.FootUse);
+            driving = Loc.F("LEFT STICK drive   {0} brake   {1} drift   {2} get out   {3} radio   {4} pause   {5} phone",
+                            N(PadAction.DriveBrake), N(PadAction.DriveDrift), N(PadAction.DriveExit), N(PadAction.DriveRadio), N(PadAction.Pause), N(PadAction.Phone));
+            onFoot = Loc.F("LEFT STICK walk   {0} run   {1} get in   {2} punch   {3} use place   RIGHT STICK look   {4} pause   {5} phone",
+                           N(PadAction.FootRun), N(PadAction.FootEnter), N(PadAction.FootPunch), N(PadAction.FootUse), N(PadAction.Pause), N(PadAction.Phone));
+            menus = Loc.F("D-PAD choose   {0} select   {1} back", ButtonName(PadButton.South), N(PadAction.MenuBack));
+        }
+
+        /// <summary>The hint line for the current context, or null while touch is in use. Also tells the actions which
+        /// context they're in. Allocates only when the language or the map changed.</summary>
+        public string Prompts(bool inCar, bool inMenu)
+        {
+            InCar = inCar;
+            if (!Active) return null;
+            BuildPrompts();
+            return inMenu ? menus : inCar ? driving : onFoot;
+        }
 
         /// <summary>Round 6: an open screen that should hold the controller focus instead (null = the usual menu).</summary>
         public Fader Override;

@@ -693,7 +693,7 @@ namespace NeonGateway
                 {
                     case FishingSession.Stage.Casting: liveText.text = "Casting…"; liveButton.SetLabel("WAIT"); break;
                     case FishingSession.Stage.Waiting: liveText.text = "Waiting for a bite. Don't tap yet."; liveButton.SetLabel("WAIT"); break;
-                    case FishingSession.Stage.Bite: liveText.text = "BITE! Tap HOOK now!"; liveButton.SetLabel("HOOK!"); Haptics.Impact(0.5f); break;
+                    case FishingSession.Stage.Bite: liveText.text = "BITE! Tap HOOK now!"; liveButton.SetLabel("HOOK!"); Haptics.Impact(0.5f, HapticCategory.Events); break;
                     case FishingSession.Stage.Reeling: liveText.text = $"Reel in the green: {f.Hits}/{FishingSession.HitsToLand}  ·  slips {f.Misses}/{FishingSession.MissesToLose}"; liveButton.SetLabel("REEL"); break;
                     case FishingSession.Stage.Lost: liveText.text = "It got away."; liveButton.SetLabel("CAST AGAIN"); break;
                     case FishingSession.Stage.Landed: liveText.text = "Landed!"; liveButton.SetLabel("CAST AGAIN"); break;

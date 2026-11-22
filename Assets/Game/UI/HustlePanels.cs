@@ -144,6 +144,9 @@ namespace NeonGateway
         void Build(Mode mode)
         {
             Showing = mode;
+            // Round 8: over the 3D pitch (Meta/Soccer3D.cs) the sheet is see-through for penalties and keepie-uppies.
+            var bg = sheet.GetComponent<Image>();
+            if (bg != null) { var bc = bg.color; bc.a = mode == Mode.Clinic ? 0.94f : 0.55f; bg.color = bc; }
             Ui.Clear(content);
             content.anchoredPosition = Vector2.zero;
             goalRt = keeperRt = ballRt = aimRt = meterTrack = meterMarker = meterGreen = juggleTrack = juggleBall = clinicBar = null;
@@ -176,6 +179,10 @@ namespace NeonGateway
             keeperRt = Dot(goalRt, "Keeper", new Color(1f, 0.45f, 0.3f), new Vector2(56, 120));
             ballRt = Dot(goalRt, "Ball", Ui.Cream, new Vector2(26, 26));
             aimRt = Dot(goalRt, "Aim", new Color(1, 1, 1, 0.35f), new Vector2(44, 44));
+            // Round 8: the keeper and the ball are in the 3D view now; this box is the aim pad (swipe here).
+            goal.color = new Color(0.1f, 0.35f, 0.2f, 0.25f);
+            keeperRt.gameObject.SetActive(false);
+            ballRt.gameObject.SetActive(false);
             var swipe = goal.gameObject.AddComponent<HustleSwipe>();
             swipe.Swiped += d =>
             {

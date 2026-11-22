@@ -188,6 +188,9 @@ namespace NeonGateway
             return null;
         }
 
+        /// <summary>Hands the boat back at the rental dock at once (the smoke test).</summary>
+        public void ScriptReturnBoat() => ReturnBoatAt(Marina.RentalDock, false);
+
         void ReturnBoatAt(DockSpot dock, bool say)
         {
             if (Boat == null) return;
@@ -200,6 +203,7 @@ namespace NeonGateway
             BoatView?.Destroy();
             BoatView = null;
             Boat = null;
+            Audio?.Spatial.SetBoat(false, Vector3.zero, Vector3.zero, 0f, false);
             var toLand = dock.Land - dock.Berth;
             City.Teleport(dock.Land, Math.Atan2(toLand.Y, toLand.X));
             Camera.Snap();
@@ -246,9 +250,15 @@ namespace NeonGateway
             float frac = (float)Math.Min(1.2, Boat.State.Speed / Boat.Spec.MaxSpeed);
             BoatView.Pose(at, yaw, frac, (float)Boat.Wake, boatClock, dt);
             player.AirLift = 0f;
+            // Round 8: hands on the jet ski's bars or the boat's wheel, leaning with the hull.
             player.SetVehicle(null, 0f, 0f);
+            player.SetBoat(BoatView, boatThrottle);
             player.Tilt = Quaternion.Inverse(Quaternion.Euler(0f, yaw, 0f)) * BoatView.SeatRotation;
             player.Pose(BoatView.SeatWorld, yaw, 0f, BoatView.Straddle ? HumanMotion.Ride : HumanMotion.Sit, dt);
+            // Round 8: the engine through the spatial voice pool (pitched per craft), the revs from speed and throttle.
+            var vel = Units.Rotation(Boat.State.Heading) * Vector3.forward * Units.Speed(Boat.State.ForwardSpeed);
+            Audio.Spatial.SetBoat(dt > 0f, BoatView.Position + Vector3.up * 0.4f - BoatView.Root.transform.forward * (BoatView.Length * 0.45f), vel,
+                                  Mathf.Clamp01(0.15f + 0.55f * frac + 0.3f * Mathf.Abs(boatThrottle)), BoatView.Straddle);
             Camera.Follow(BoatView.Position + Vector3.up * 0.5f, yaw, Units.Speed(Boat.State.ForwardSpeed), false, BoatView.Length + 1.5f, Mathf.Max(dt, 0.0001f));
             Fx.PlayerCar(null, null, false, 0, sky.Night > 0.35f, null, dt, reducedMotion);
             Controls.SetMode(true, Marina.DockByBoat(Boat.State.Position) != null && Boat.State.Speed <= Marina.StepOffSpeed ? "DOCK" : "");

@@ -405,16 +405,38 @@ namespace NeonGateway
             QuadUp(b, gnd, new Vector3(x0, H + Slab, z0), new Vector3(x0, H + Slab, z1), new Vector3(x1, H + Slab, z1), new Vector3(x1, H + Slab, z0), CityAtlas.Lawn, W32, Vector3.right, Vector3.forward);
             for (float x = x0 + 5f; x < x1; x += 10f)
                 b.Box(soffit, soffit, new Vector3(x - 0.35f, H - 0.7f, z0 + 0.3f), new Vector3(x + 0.35f, H, z1 - 0.3f));
-            // Portals: a headwall over each opening with the name, wing walls flaring out along the footpaths.
+            // Portals (round 8: cut into the hill): a deep concrete collar round each opening with pilasters and a cornice,
+            // the name, lamps under the lintel, and stepped wing walls falling away along the footpaths, holding the earth.
+            var collar = C(0.8f, 0.78f, 0.74f);
+            var lamp = PropKit.Glow("r8.tunnel.portal", new Color(1f, 0.92f, 0.75f), new Color(3.4f, 3f, 2.4f), new Color(3.4f, 3f, 2.4f));
+            var amberHead = PropKit.Glow("r8.tunnel.amber2", new Color(1f, 0.62f, 0.12f), new Color(2.6f, 1.4f, 0.2f), new Color(2.6f, 1.4f, 0.2f));
             foreach (var (x, outward) in new[] { (x0, -1f), (x1, 1f) })
             {
-                b.ABox(gnd, CityAtlas.Block, C(0.8f, 0.78f, 0.74f), new Vector3(x - 0.45f, H - 0.9f, z0 - 0.4f), new Vector3(x + 0.45f, H + Slab + 0.7f, z1 + 0.4f), gnd, CityAtlas.Quay, C(0.8f, 0.8f, 0.78f));
-                BigSign(props.At(x, zc), new Vector3(x + outward * 0.5f, H - 0.15f, zc), new Vector3(outward, 0f, 0f), "EMBER HILL TUNNEL", 0.9f);
+                b.ABox(gnd, CityAtlas.Block, collar, new Vector3(x - 0.45f, H - 0.9f, z0 - 0.4f), new Vector3(x + 0.45f, H + Slab + 0.7f, z1 + 0.4f), gnd, CityAtlas.Quay, C(0.8f, 0.8f, 0.78f));
+                // The collar standing proud of the headwall, its pilasters down to the footpaths, a cornice on top.
+                float xo = x + outward * 0.9f;
+                b.ABox(gnd, CityAtlas.Block, collar, new Vector3(Mathf.Min(x, xo), H - 0.55f, z0 + 0.3f), new Vector3(Mathf.Max(x, xo), H + 0.25f, z1 - 0.3f), gnd, CityAtlas.Quay, collar);
+                foreach (float z in new[] { z0 + 0.3f, z1 - 1.5f })
+                    b.ABox(gnd, CityAtlas.Block, collar, new Vector3(Mathf.Min(x, xo), 0f, z), new Vector3(Mathf.Max(x, xo), H - 0.55f, z + 1.2f), gnd, CityAtlas.Quay, collar);
+                b.ABox(gnd, CityAtlas.Block, C(0.7f, 0.68f, 0.64f), new Vector3(Mathf.Min(x, x + outward * 1.15f), H + Slab + 0.55f, z0 - 0.5f), new Vector3(Mathf.Max(x, x + outward * 1.15f), H + Slab + 0.85f, z1 + 0.5f), gnd, CityAtlas.Quay, C(0.7f, 0.68f, 0.64f));
+                BigSign(props.At(x, zc), new Vector3(xo + outward * 0.05f, H - 0.15f, zc), new Vector3(outward, 0f, 0f), "EMBER HILL TUNNEL", 0.9f);
+                // Lamps under the lintel (lit day and night) and an amber light on each pilaster.
+                var lb0 = props.At(x, zc);
+                for (float z = z0 + 4f; z < z1 - 3f; z += 6.5f)
+                    lb0.Box(lamp, lamp, new Vector3(Mathf.Min(xo, xo - outward * 0.5f), H - 0.62f, z - 0.5f), new Vector3(Mathf.Max(xo, xo - outward * 0.5f), H - 0.55f, z + 0.5f));
+                foreach (float z in new[] { z0 + 0.9f, z1 - 0.9f })
+                    lb0.Box(amberHead, amberHead, new Vector3(xo + outward * 0.02f - 0.08f, 3.4f, z - 0.16f), new Vector3(xo + outward * 0.02f + 0.08f, 3.72f, z + 0.16f));
+                // Wing walls: stepped down from the hill to the pavement along both footpaths.
                 foreach (float z in new[] { z0, z1 })
                 {
-                    float s = z == z0 ? -1f : 1f;
-                    var ww0 = new Vector3(x, 0f, z); var ww1 = new Vector3(x + outward * 4f, 0f, z + s * 0.01f);
-                    b.ABox(gnd, CityAtlas.Block, concreteT, new Vector3(Mathf.Min(ww0.x, ww1.x), 0f, z - 0.25f), new Vector3(Mathf.Max(ww0.x, ww1.x), 2.2f, z + 0.25f), gnd, CityAtlas.Quay, concreteT);
+                    float sgn = z == z0 ? -1f : 1f;
+                    var wb = props.At(x, z);
+                    for (int k = 0; k < 4; k++)
+                    {
+                        float xa = x + outward * (0.9f + k * 1.4f), xb2 = x + outward * (0.9f + (k + 1) * 1.4f);
+                        float top = Mathf.Lerp(H + Slab + 0.4f, 1.4f, (k + 1) / 4f);
+                        wb.ABox(gnd, CityAtlas.Block, concreteT, new Vector3(Mathf.Min(xa, xb2), 0f, z - 0.3f * sgn - 0.3f), new Vector3(Mathf.Max(xa, xb2), top, z - 0.3f * sgn + 0.3f), gnd, CityAtlas.Quay, concreteT);
+                    }
                 }
             }
             // Railings between the footpaths and the road inside.
@@ -434,17 +456,7 @@ namespace NeonGateway
             foreach (float z in new[] { z0 + 0.32f, z1 - 0.32f })
                 for (float x = x0 + 3f; x < x1; x += 6f)
                     lb.Box(amber, amber, new Vector3(x - 0.15f, 0.9f, z - 0.02f), new Vector3(x + 0.15f, 1.0f, z + 0.02f));
-            // A few shrubs and two trees on the roof park, with a railing round it.
-            var parkB = props.At((x0 + x1) * 0.5f, zc);
-            for (float x = x0 + 0.3f; x <= x1 - 0.3f; x += 2f)
-                foreach (float z in new[] { z0 + 0.1f, z1 - 0.1f })
-                    parkB.Box(ironRail, ironRail, new Vector3(x - 0.03f, H + Slab, z - 0.03f), new Vector3(x + 0.03f, H + Slab + 1.0f, z + 0.03f));
-            foreach (float z in new[] { z0 + 0.1f, z1 - 0.1f })
-                parkB.Box(ironRail, ironRail, new Vector3(x0 + 0.3f, H + Slab + 0.95f, z - 0.04f), new Vector3(x1 - 0.3f, H + Slab + 1.02f, z + 0.04f));
-            Oak(new Vector3(x0 + 14f, H + Slab, zc + 6f), 0.8f, 5201);
-            Oak(new Vector3(x1 - 16f, H + Slab, zc - 7f), 0.75f, 5207);
-            for (int i = 0; i < 6; i++)
-                parkB.Blob(Mats.Lit("r7.shrub", new Color(0.2f, 0.34f, 0.16f), 0.15f), new Vector3(x0 + 6f + i * 9f, H + Slab + 0.4f, zc + (i % 2 == 0 ? -12f : 12f)), new Vector3(1.4f, 0.8f, 1.2f));
+            TunnelHill(x0, z0, x1, z1, H + Slab);
             // Point lights inside so the walls and people read (no shadows; a few metres of range each).
             var lights = new GameObject("TunnelLights").transform;
             lights.SetParent(root, false);
@@ -463,7 +475,113 @@ namespace NeonGateway
             }
             // A roof the audio's look straight up can hit (the street echo), and the far version of the box.
             solids.Box(new Vector3(x0, H, z0), new Vector3(x1, H + Slab, z1));
-            far.At((x0 + x1) * 0.5f, zc).ABox(gnd, CityAtlas.Block, concreteT, new Vector3(x0, 0, z0), new Vector3(x1, H + Slab, z1), gnd, CityAtlas.Lawn, W32, 0f);
+            var fb = far.At((x0 + x1) * 0.5f, zc);
+            fb.ABox(gnd, CityAtlas.Block, concreteT, new Vector3(x0, 0, z0), new Vector3(x1, H + Slab, z1), null, default, null, 0f);
+            // The far hill: the same height function on a coarse grid.
+            const float FS = 10f;
+            for (float x = x0; x < x1 - 0.1f; x += FS)
+                for (float z = z0; z < z1 - 0.1f; z += FS)
+                {
+                    float xa = x, xb = Mathf.Min(x1, x + FS), za = z, zb = Mathf.Min(z1, z + FS);
+                    QuadUp(fb, gnd, new Vector3(xa, HillH(xa, za, x0, z0, x1, z1, H + Slab), za), new Vector3(xa, HillH(xa, zb, x0, z0, x1, z1, H + Slab), zb),
+                           new Vector3(xb, HillH(xb, zb, x0, z0, x1, z1, H + Slab), zb), new Vector3(xb, HillH(xb, za, x0, z0, x1, z1, H + Slab), za), CityAtlas.DryGrass, C(0.8f, 0.85f, 0.7f), Vector3.right, Vector3.forward);
+                }
+        }
+
+        // MARK: Round 8 - the hill over the tunnel
+
+        /// <summary>For the notes and the smoke test: the hill's quads, trees and retaining-wall metres.</summary>
+        public int TunnelHillQuads { get; private set; }
+        public int TunnelHillTrees { get; private set; }
+
+        /// <summary>Ember Hill over the tunnel (metres above the street): level with the portal cornices at both ends,
+        /// rising to a rounded crown about 16 m up in the middle, a little lower along its flanks, with some lumps.</summary>
+        static float HillH(float x, float z, float x0, float z0, float x1, float z1, float roof)
+        {
+            float dp = Mathf.Min(x - x0, x1 - x);                        // metres from the nearer portal
+            float sx = Mathf.SmoothStep(0f, 1f, Mathf.Clamp01((dp - 0.6f) / 17f));
+            float zc = (z0 + z1) * 0.5f, hz = (z1 - z0) * 0.5f;
+            float wz = Mathf.Clamp01(Mathf.Abs(z - zc) / hz);
+            float sz = 1f - 0.42f * wz * wz;
+            float lumps = (Mathf.PerlinNoise(x * 0.09f + 7.3f, z * 0.09f + 2.1f) - 0.5f) * 2.4f + (Mathf.PerlinNoise(x * 0.27f, z * 0.27f + 5f) - 0.5f) * 0.6f;
+            return roof + 0.75f + sx * (7.2f * sz + lumps);
+        }
+
+        /// <summary>Round 8 (phase 14): the tunnel reads as a bore through Ember Hill rather than a box over the road -
+        /// a grassy hill with rock where it's steep, rubble-stone retaining walls along its flanks (holding it back from the
+        /// houses either side), boulders at the portals' shoulders, oaks, cypresses and shrubs on top.</summary>
+        void TunnelHill(float x0, float z0, float x1, float z1, float roof)
+        {
+            const float S = 2.5f;
+            int nx = Mathf.RoundToInt((x1 - x0) / S), nz = Mathf.RoundToInt((z1 - z0) / S);
+            var hs = new float[nx + 1, nz + 1];
+            for (int i = 0; i <= nx; i++)
+                for (int j = 0; j <= nz; j++)
+                    hs[i, j] = HillH(x0 + i * S, z0 + j * S, x0, z0, x1, z1, roof);
+            var rock = C(0.5f, 0.48f, 0.45f);
+            var rockDark = C(0.4f, 0.38f, 0.36f);
+            for (int i = 0; i < nx; i++)
+                for (int j = 0; j < nz; j++)
+                {
+                    float ax = x0 + i * S, az = z0 + j * S;
+                    var p0 = new Vector3(ax, hs[i, j], az); var p1 = new Vector3(ax, hs[i, j + 1], az + S);
+                    var p2 = new Vector3(ax + S, hs[i + 1, j + 1], az + S); var p3 = new Vector3(ax + S, hs[i + 1, j], az);
+                    float lo = Mathf.Min(Mathf.Min(p0.y, p1.y), Mathf.Min(p2.y, p3.y)), hi = Mathf.Max(Mathf.Max(p0.y, p1.y), Mathf.Max(p2.y, p3.y));
+                    float hv = Hash(i * 7 + 3, j * 11 + 5);
+                    var gb = ground.At(ax + S * 0.5f, az + S * 0.5f);
+                    if (hi - lo > 1.7f) QuadUp(gb, gnd, p0, p1, p2, p3, CityAtlas.Sand, (Mathf.PerlinNoise(ax * 0.1f, az * 0.1f) < 0.5f) ? rock : rockDark, Vector3.right, Vector3.up);
+                    else
+                    {
+                        // Patches of dry grass by a smooth noise (not quad by quad: that read as a chequerboard).
+                        bool dry = Mathf.PerlinNoise(ax * 0.06f + 3.7f, az * 0.06f + 8.1f) > 0.62f;
+                        QuadUp(gb, gnd, p0, p1, p2, p3, dry ? CityAtlas.DryGrass : CityAtlas.Lawn, dry ? W32 : C(0.86f, 0.95f, 0.82f), Vector3.right, Vector3.forward);
+                    }
+                    TunnelHillQuads++;
+                }
+            // Retaining walls along both flanks: rubble stone from the tunnel's walls up to the hill's edge, a coping on top.
+            var stone = C(0.66f, 0.6f, 0.52f);
+            foreach (var (z, j) in new[] { (z0, 0), (z1, nz) })
+            {
+                float face = z == z0 ? -1f : 1f;
+                var wb = props.At((x0 + x1) * 0.5f, z);
+                for (int i = 0; i < nx; i++)
+                {
+                    float xa = x0 + i * S, xb = xa + S;
+                    var a0 = new Vector3(face < 0 ? xb : xa, roof - 0.4f, z + face * 0.21f);
+                    var e0 = new Vector3(face < 0 ? xa : xb, roof - 0.4f, z + face * 0.21f);
+                    var a1 = new Vector3(a0.x, (face < 0 ? hs[i + 1, j] : hs[i, j]) + 0.35f, a0.z);
+                    var e1 = new Vector3(e0.x, (face < 0 ? hs[i, j] : hs[i + 1, j]) + 0.35f, e0.z);
+                    VQuad(wb, gnd, a0, a1, e1, e0, CityAtlas.Block, stone);
+                    // Coping: a narrow cap along the top of the wall.
+                    wb.ABox(gnd, CityAtlas.Quay, C(0.75f, 0.72f, 0.66f), new Vector3(xa, Mathf.Min(a1.y, e1.y) - 0.05f, z + face * 0.21f - 0.22f), new Vector3(xb, Mathf.Max(a1.y, e1.y) + 0.08f, z + face * 0.21f + 0.22f), gnd, CityAtlas.Quay, C(0.75f, 0.72f, 0.66f));
+                }
+            }
+            // Boulders where the hill meets the portals, the odd one up the slope.
+            var boulder = Mats.Lit("w.rock", new Color(0.46f, 0.4f, 0.34f), 0.1f);
+            foreach (float x in new[] { x0, x1 })
+            {
+                float inward = x == x0 ? 1f : -1f;
+                for (int k = 0; k < 5; k++)
+                {
+                    float z = Mathf.Lerp(z0 + 3f, z1 - 3f, k / 4f) + (Hash(k, (int)x) - 0.5f) * 3f;
+                    float xx = x + inward * (1.2f + Hash(k + 3, (int)x) * 3f);
+                    float y = HillH(xx, z, x0, z0, x1, z1, roof);
+                    props.At(xx, z).Blob(boulder, new Vector3(xx, y + 0.25f, z), new Vector3(1.5f, 0.9f, 1.3f) * (0.7f + 0.6f * Hash(k * 5, (int)z)));
+                }
+            }
+            // Trees and shrubs on top, kept off the portal faces.
+            var shrub = Mats.Lit("r7.shrub", new Color(0.2f, 0.34f, 0.16f), 0.15f);
+            for (int k = 0; k < 16; k++)
+            {
+                float hx = Hash(k * 13 + 1, 77), hz = Hash(k * 7 + 3, 91);
+                float x = Mathf.Lerp(x0 + 9f, x1 - 9f, hx), z = Mathf.Lerp(z0 + 3.5f, z1 - 3.5f, hz);
+                float y = HillH(x, z, x0, z0, x1, z1, roof) - 0.2f;
+                var at = new Vector3(x, y, z);
+                if (k % 4 == 3) MontereyCypress(at, 6100 + k * 17);
+                else if (k < 10) Oak(at, 0.7f + 0.3f * Hash(k, 5), 6200 + k * 31);
+                else props.At(at).Blob(shrub, at + Vector3.up * 0.5f, new Vector3(1.6f, 0.9f, 1.3f) * (0.8f + 0.5f * Hash(k, 9)));
+                TunnelHillTrees++;
+            }
         }
     }
 }

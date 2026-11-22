@@ -231,8 +231,11 @@ namespace NeonCore
             }
 
             // Picked up / back in the car.
-            var gone = Officers.Where(o => o.DownTime > CopRules.DownSeconds).ToList();
-            if (gone.Count > 0)
+            // Round 8: look before building the list (it was made, empty, every step).
+            bool anyGone = false;
+            for (int i = 0; i < Officers.Count && !anyGone; i++) anyGone = Officers[i].DownTime > CopRules.DownSeconds;
+            var gone = anyGone ? Officers.Where(o => o.DownTime > CopRules.DownSeconds).ToList() : null;
+            if (gone != null && gone.Count > 0)
             {
                 Officers.RemoveAll(o => o.DownTime > CopRules.DownSeconds);
                 foreach (int id in gone.Select(o => o.PatrolID).Distinct())
@@ -311,7 +314,7 @@ namespace NeonCore
             double d = delta.Length;
             if (!(d > 1)) return o;
             var body = new VehicleState(o.Position + delta * (Math.Min(d, CopRules.WalkSpeed * dt) / d), o.Heading);
-            body = Collision.Resolve(body, FootDynamics.Radius, District.Solids(body.Position, FootDynamics.Radius), 0).State;
+            body = Collision.Resolve(body, FootDynamics.Radius, District.SolidsNear(body.Position, FootDynamics.Radius), 0).State;
             o.Position = body.Position;
             o.Heading = Math.Atan2(delta.Y, delta.X);
             return o;

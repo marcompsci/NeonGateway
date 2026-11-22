@@ -43,6 +43,14 @@ namespace NeonGateway
         readonly Dictionary<int, DamageState> damageOf = new Dictionary<int, DamageState>();
         readonly List<Achievement> unlocked = new List<Achievement>(4);
 
+        // Round 8 hooks (implemented in Meta/EventsFeatures.cs; they compile away without it).
+        partial void InitEvents();
+        partial void CloseEvents();
+        partial void ResetEvents();
+        partial void StreetTickEvents(float dt);
+        partial void TickEvents(float dt);
+        partial void LateEvents(float dt, float realDt);
+
         void InitFeatures()
         {
             Weather = new WeatherView(world, cityBuilder, sky);
@@ -59,6 +67,7 @@ namespace NeonGateway
             InitWorld7();   // Round 7 (Meta/WaterFeatures.cs): boats, the marina, courses, the arcade cabinet
             InitHustle();   // Round 7 (Meta/HustleFeatures.cs)
             InitSocial();   // Round 7 (Meta/SocialFeatures.cs): friends, the dog, photo stickers, challenges
+            InitEvents();   // Round 8 (Meta/EventsFeatures.cs): weather events, festival, night market, league, helicopter, stunts, tags, calendar
             Photo.FilterChanged += f => sky.SetGrade(f);
             Photo.CaptureTapped += () => CapturePhoto();
             Photo.Closed += () =>
@@ -84,6 +93,7 @@ namespace NeonGateway
             CloseWorld7();
             CloseHustle();
             CloseSocial();
+            CloseEvents();
         }
 
         /// <summary>A new game rebuilds the city: forget per-car state and effects.</summary>
@@ -100,6 +110,7 @@ namespace NeonGateway
             ResetWorld7();
             ResetHustle();
             ResetSocial();
+            ResetEvents();
             RefreshHomes();
         }
 
@@ -151,6 +162,7 @@ namespace NeonGateway
             StreetTickWorld7(dt);
             StreetTickHustle(dt);
             StreetTickSocial(dt);
+            StreetTickEvents(dt);   // Round 8
             wearClock += dt;
             if (wearClock >= 5f)
             {
@@ -167,6 +179,7 @@ namespace NeonGateway
             TickLifeSim(dt);
             TickWorld7(dt);
             TickHustle(dt);
+            TickEvents(dt);   // Round 8: before the weather view (storms force the rain)
             SocialUi.Tick(dt);
             Decor.Tick(dt);
             Weather.Tick(dt, Camera.Cam, Session.Progress.PlaytimeSeconds, s.ClearWeatherOnly, reducedMotion);
@@ -207,6 +220,7 @@ namespace NeonGateway
             LateRound5(dt);
             LateWorld7(dt);
             LateSocial(dt, realDt);
+            LateEvents(dt, realDt);   // Round 8: the helicopter, rival ghosts, a car in the air
             Fx.Tick(dt, Camera.Cam);
             var cam = Camera.Cam;
             if (Photo.IsOpen) { Photo.Drive(cam); return; }

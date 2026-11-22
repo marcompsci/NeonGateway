@@ -33,7 +33,7 @@ namespace NeonGateway
             m.SetColor("_BaseColor", color);
             m.SetFloat("_Smoothness", smooth);
             m.SetFloat("_Metallic", metal);
-            cache[key] = m;
+            cache[key] = m; Perf.Note(PerfCause.Material);
             // Matte-ish colours only: glossy paint and polished metal keep their own material (their highlights).
             if (smooth <= 0.62f && metal <= 0.85f) plain.Add(m);
             return m;
@@ -71,7 +71,7 @@ namespace NeonGateway
             m.SetColor("_EmissionColor", emission);
             m.SetFloat("_Smoothness", smooth);
             m.EnableKeyword("_EMISSION");
-            cache[key] = m;
+            cache[key] = m; Perf.Note(PerfCause.Material);
             return m;
         }
 
@@ -82,7 +82,7 @@ namespace NeonGateway
             m.SetColor("_BaseColor", color);
             m.SetFloat("_Smoothness", smooth);
             m.SetFloat("_Metallic", metal);
-            cache[key] = m;
+            cache[key] = m; Perf.Note(PerfCause.Material);
             return m;
         }
 
@@ -97,7 +97,7 @@ namespace NeonGateway
             m.SetColor("_EmissionColor", emissionTint);
             m.SetFloat("_Smoothness", smooth);
             m.EnableKeyword("_EMISSION");
-            cache[key] = m;
+            cache[key] = m; Perf.Note(PerfCause.Material);
             return m;
         }
 
@@ -106,7 +106,7 @@ namespace NeonGateway
             if (cache.TryGetValue(key, out var m)) return m;
             m = new Material(Base(ref baseUnlit, "NGUnlit")) { name = key };
             m.SetColor("_BaseColor", color);
-            cache[key] = m;
+            cache[key] = m; Perf.Note(PerfCause.Material);
             return m;
         }
 
@@ -131,7 +131,7 @@ namespace NeonGateway
         {
             if (cache.TryGetValue(key, out var m)) return m;
             m = new Material(Custom(ref baseCity, "NGCity", "NeonGetaway/City", "Universal Render Pipeline/Lit")) { name = key };
-            cache[key] = m;
+            cache[key] = m; Perf.Note(PerfCause.Material);
             return m;
         }
 
@@ -141,7 +141,7 @@ namespace NeonGateway
             if (cache.TryGetValue(key, out var m)) return m;
             m = new Material(Custom(ref baseWater, "NGWater", "NeonGetaway/Water", "Universal Render Pipeline/Unlit")) { name = key };
             if (!m.HasProperty("_Deep")) m.SetColor("_BaseColor", new Color(0.03f, 0.1f, 0.14f));
-            cache[key] = m;
+            cache[key] = m; Perf.Note(PerfCause.Material);
             return m;
         }
 
@@ -166,7 +166,7 @@ namespace NeonGateway
             if (texture != null) m.SetTexture("_MainTex", texture);
             m.SetInt("unity_GUIZTestMode", (int)UnityEngine.Rendering.CompareFunction.LessEqual);
             m.renderQueue = 3000 + queueOffset;
-            cache[key] = m;
+            cache[key] = m; Perf.Note(PerfCause.Material);
             return m;
         }
 
@@ -184,7 +184,7 @@ namespace NeonGateway
             m.SetFloat("_Smoothness", 1f);
             m.SetFloat("_SmoothnessTextureChannel", 0f);
             m.EnableKeyword("_METALLICSPECGLOSSMAP");
-            cache[key] = m;
+            cache[key] = m; Perf.Note(PerfCause.Material);
             return m;
         }
 

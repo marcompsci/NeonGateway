@@ -565,8 +565,30 @@ namespace NeonGateway
                 const float step = 250f;
                 for (float x = ax0; x < ax1; x += step)
                     for (float z = az0; z < az1; z += step)
-                        b.Quad4(mat, new Vector3(x, WaterY, z), new Vector3(x, WaterY, z + step), new Vector3(x + step, WaterY, z + step), new Vector3(x + step, WaterY, z),
-                                C(0, 0, 0), C(0, 0, 0), C(0, 0, 0), C(0, 0, 0));
+                    {
+                        var q0 = new Vector3(x, WaterY, z); var q1 = new Vector3(x, WaterY, z + step);
+                        var q2 = new Vector3(x + step, WaterY, z + step); var q3 = new Vector3(x + step, WaterY, z);
+                        if (!Seam(q0, q1) && !Seam(q1, q2) && !Seam(q2, q3) && !Seam(q3, q0))
+                        {
+                            b.Quad4(mat, q0, q1, q2, q3, C(0, 0, 0), C(0, 0, 0), C(0, 0, 0), C(0, 0, 0));
+                            continue;
+                        }
+                        // Round 8: an edge against the 5 m water grid gets the grid's vertices (a fan from the centre), so
+                        // the swell the shader adds moves both sides of the seam together. A plain 250 m edge there left a
+                        // crack along the map's south edge that showed as a thin line across the marina.
+                        var mid = (q0 + q2) * 0.5f;
+                        FanEdge(q0, q1, mid); FanEdge(q1, q2, mid); FanEdge(q2, q3, mid); FanEdge(q3, q0, mid);
+                    }
+            }
+            bool Seam(Vector3 p, Vector3 q) => (p.z == 0f && q.z == 0f) || ((p.x == 0f && q.x == 0f) || (p.x == W && q.x == W)) && Mathf.Max(p.z, q.z) > 0f;
+            void FanEdge(Vector3 p, Vector3 q, Vector3 mid)
+            {
+                int n = Seam(p, q) ? Mathf.Max(1, Mathf.RoundToInt((q - p).magnitude / cell)) : 1;
+                for (int k = 0; k < n; k++)
+                {
+                    var e0 = Vector3.Lerp(p, q, k / (float)n); var e1 = Vector3.Lerp(p, q, (k + 1) / (float)n);
+                    b.Quad4(mat, e0, e1, mid, mid, C(0, 0, 0), C(0, 0, 0), C(0, 0, 0), C(0, 0, 0));
+                }
             }
             Apron(-1500f, -4000f, W + 3000f, 0f);           // the bay and beyond to the south
             Apron(W, 0f, W + 3000f, Hh + 2500f);            // the open Pacific

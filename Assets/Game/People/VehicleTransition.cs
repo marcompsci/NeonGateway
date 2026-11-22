@@ -18,6 +18,7 @@ namespace NeonGateway
     {
         VehicleView car;
         bool entering, bike;
+        int seatIdx, doorIdx;
         float t = -1f, approach, total;
         Vector3 start, lastPos, endPos;
         float startYaw, endYaw;
@@ -29,6 +30,10 @@ namespace NeonGateway
         public bool Active => t >= 0f;
         public bool Entering => entering && t >= 0f;
         public VehicleView Car => car;
+        /// <summary>Round 8: the seat this transition gets into or out of (0 driver, 1 front passenger, 2 rear kerb side).</summary>
+        public int Seat => seatIdx;
+        /// <summary>Round 8: a passenger's hands rest on their lap at the end instead of taking the wheel.</summary>
+        bool Passenger => seatIdx != 0;
         public int Completed { get; private set; }
         /// <summary>Seconds left.</summary>
         public float Remaining => t >= 0f ? Mathf.Max(0f, total - t) : 0f;
@@ -41,20 +46,24 @@ namespace NeonGateway
         static float Bell(float x) => x <= 0f || x >= 1f ? 0f : Mathf.Sin(Mathf.PI * x);
         static float G(Vector3 p) => HumanView.GroundHeight != null ? HumanView.GroundHeight(p) : 0f;
 
-        /// <summary>Start walking to `v` from where the body stands now.</summary>
-        public void BeginEnter(VehicleView v, Vector3 from, float fromYaw)
+        /// <summary>Start walking to `v` from where the body stands now (round 8: to `seat`'s door; a passenger
+        /// leaves the bike, the wheel and the driver's door alone).</summary>
+        public void BeginEnter(VehicleView v, Vector3 from, float fromYaw, int seat = 0)
         {
             car = v; entering = true; bike = v.IsBike;
+            seatIdx = bike ? 0 : seat;
+            doorIdx = bike ? 0 : v.DoorForSeat(seatIdx);
+            if (doorIdx != 0) v.UsePassengerDoors(true);
             if (!bike) v.PrepareInterior();
-            v.HasRider = bike;
+            if (!Passenger) v.HasRider = bike;
             start = from; startYaw = fromYaw; lastPos = from;
             // The way to the door: straight, or round the nearer end of the car if starting on the far side.
-            var target = v.DoorStandWorld;
+            var target = v.DoorStandWorldOf(doorIdx);
             target.y = G(target);
             pathCount = 0;
             path[pathCount++] = from;
             var local = v.Root.transform.InverseTransformPoint(from);
-            float side = bike ? -1f : v.DoorSide;
+            float side = bike ? -1f : v.DoorSideOf(doorIdx);
             var half = v.HalfSize;
             if (local.x * side < half.x * 0.6f && Mathf.Abs(local.z) < half.y + 0.3f)
             {
@@ -79,13 +88,16 @@ namespace NeonGateway
             return p;
         }
 
-        /// <summary>Start getting out of `v`; the sim has put the player on foot at `to`.</summary>
-        public void BeginExit(VehicleView v, Vector3 to, float toYaw)
+        /// <summary>Start getting out of `v`; the sim has put the player on foot at `to` (round 8: out of `seat`).</summary>
+        public void BeginExit(VehicleView v, Vector3 to, float toYaw, int seat = 0)
         {
             car = v; entering = false; bike = v.IsBike;
+            seatIdx = bike ? 0 : seat;
+            doorIdx = bike ? 0 : v.DoorForSeat(seatIdx);
+            if (doorIdx != 0) v.UsePassengerDoors(true);
             if (!bike) v.PrepareInterior();
             endPos = to; endYaw = toYaw;
-            start = v.SeatWorld; lastPos = start;
+            start = v.SeatWorldOf(seatIdx); lastPos = start;
             total = bike ? Dismount + Clear : OOpen + Out + Clear;
             t = 0f;
             plantedLead = plantedTrail = false;
@@ -99,7 +111,7 @@ namespace NeonGateway
             if (t < 0f) return;
             t = -1f;
             if (body != null) { body.Controls = HumanControls.None; body.Tilt = Quaternion.identity; }
-            if (car != null) { car.DoorOpen = 0f; if (!entering) car.HasRider = false; }
+            if (car != null) { car.SetDoor(doorIdx, 0f); if (!entering && !Passenger) car.HasRider = false; }
         }
 
         Vector3 Along(float u)
@@ -134,7 +146,7 @@ namespace NeonGateway
             Quaternion tilt = Quaternion.identity;
             Vector3 pos; float yaw; float speed = 0f;
             HumanMotion motion = HumanMotion.Stand;
-            float side = bike ? -1f : car.DoorSide;
+            float side = bike ? -1f : car.DoorSideOf(doorIdx);
             float faceDoor = carYaw - side * 90f;
             if (entering)
             {
@@ -154,8 +166,8 @@ namespace NeonGateway
                 {
                     // Mount: hands to the grips (the ride pose), right leg up and over the seat.
                     float u = (t - approach) / Mount;
-                    var door = car.DoorStandWorld; door.y = G(door);
-                    var seat = car.SeatWorld;
+                    var door = car.DoorStandWorldOf(doorIdx); door.y = G(door);
+                    var seat = car.SeatWorldOf(seatIdx);
                     float e = Ease(u);
                     pos = Vector3.Lerp(door, seat, Ease((u - 0.25f) / 0.75f));
                     yaw = carYaw;
@@ -164,7 +176,7 @@ namespace NeonGateway
                     tilt = Quaternion.Slerp(Quaternion.identity, Quaternion.Inverse(flat) * seatRot, e);
                     // The swinging leg: up behind the seat, over, and down to the right peg.
                     car.Pegs(out _, out var pegR);
-                    var over = car.Root.transform.TransformPoint(new Vector3(0.05f, car.SeatWorld.y - car.Root.transform.position.y + 0.32f, car.Seat.z - 0.5f));
+                    var over = car.Root.transform.TransformPoint(new Vector3(0.05f, car.SeatWorldOf(seatIdx).y - car.Root.transform.position.y + 0.32f, car.Seat.z - 0.5f));
                     float lu = Mathf.Clamp01((u - 0.1f) / 0.7f);
                     var from = door + flat * new Vector3(0.14f, 0f, 0f);
                     var leg = lu < 0.5f ? Vector3.Lerp(from, over, Ease(lu * 2f)) : Vector3.Lerp(over, pegR, Ease(lu * 2f - 1f));
@@ -174,23 +186,23 @@ namespace NeonGateway
                 else
                 {
                     float tb = t - approach;
-                    var door = car.DoorStandWorld; door.y = G(door);
+                    var door = car.DoorStandWorldOf(doorIdx); door.y = G(door);
                     int pull = side > 0f ? 1 : 0;              // facing the car, the handle is ahead on the front-side hand
                     if (tb < Open)
                     {
                         // Reach for the handle and pull the door open, leaning back as it swings.
                         float u = tb / Open;
                         pos = door; yaw = faceDoor;
-                        c.Hand = pull; c.HandTarget = car.DoorHandleWorld; c.HandWeight = Ease(u / 0.3f);
-                        car.DoorOpen = Ease((u - 0.28f) / 0.72f);
+                        c.Hand = pull; c.HandTarget = car.DoorHandleWorldOf(doorIdx); c.HandWeight = Ease(u / 0.3f);
+                        car.SetDoor(doorIdx, Ease((u - 0.28f) / 0.72f));
                     }
                     else if (tb < Open + Into)
                     {
                         // A side-step into the opening (letting go of the door), then in: the inside
                         // leg first, head down under the roof, sit.
                         float u = (tb - Open) / Into;
-                        var outAt = car.DoorOutWorld; outAt.y = G(outAt);
-                        var seat = car.SeatWorld;
+                        var outAt = car.DoorOutWorldOf(doorIdx); outAt.y = G(outAt);
+                        var seat = car.SeatWorldOf(seatIdx);
                         float v = Mathf.Clamp01((u - 0.28f) / 0.72f);
                         float e = Ease(v);
                         if (u < 0.28f) { pos = Vector3.Lerp(door, outAt, Ease(u / 0.28f)); motion = HumanMotion.Walk; c.Hold = false; }
@@ -198,20 +210,20 @@ namespace NeonGateway
                         yaw = Mathf.LerpAngle(faceDoor, carYaw, Ease(u * 1.3f));
                         c.Sit = e; c.LeadLeg = side > 0f ? 0 : 1;
                         c.Duck = Bell(Mathf.Clamp01(v * 1.1f)) * 0.95f; c.DuckSide = -side;
-                        c.Hand = pull; c.HandTarget = car.DoorHandleWorld; c.HandWeight = 1f - Ease(u / 0.22f);
+                        c.Hand = pull; c.HandTarget = car.DoorHandleWorldOf(doorIdx); c.HandWeight = 1f - Ease(u / 0.22f);
                         tilt = Quaternion.Slerp(Quaternion.identity, Quaternion.Inverse(flat) * seatRot, e);
-                        car.DoorOpen = 1f;
+                        car.SetDoor(doorIdx, 1f);
                     }
                     else
                     {
                         // Pull the door shut from inside, then hands to the wheel.
                         float u = (tb - Open - Into) / Shut;
-                        pos = car.SeatWorld; yaw = carYaw;
+                        pos = car.SeatWorldOf(seatIdx); yaw = carYaw;
                         tilt = Quaternion.Inverse(flat) * seatRot;
                         c.Sit = 1f; c.Hold = false;
                         int reach = side > 0f ? 1 : 0;           // the outside hand
-                        c.Hand = reach; c.HandTarget = car.DoorInsideWorld; c.HandWeight = Bell(Mathf.Clamp01(u * 1.15f));
-                        car.DoorOpen = 1f - Ease((u - 0.2f) / 0.55f);
+                        c.Hand = reach; c.HandTarget = car.DoorInsideWorldOf(doorIdx); c.HandWeight = Bell(Mathf.Clamp01(u * 1.15f));
+                        car.SetDoor(doorIdx, 1f - Ease((u - 0.2f) / 0.55f));
                         motion = HumanMotion.Sit;
                     }
                 }
@@ -223,15 +235,15 @@ namespace NeonGateway
                     if (t < Dismount)
                     {
                         float u = t / Dismount;
-                        var door = car.DoorStandWorld; door.y = G(door);
-                        var seat = car.SeatWorld;
+                        var door = car.DoorStandWorldOf(doorIdx); door.y = G(door);
+                        var seat = car.SeatWorldOf(seatIdx);
                         float e = 1f - Ease(u);
                         pos = Vector3.Lerp(seat, door, Ease((u - 0.3f) / 0.7f));
                         yaw = carYaw;
                         c.Ride = e; c.LeadLeg = 1;
                         tilt = Quaternion.Slerp(Quaternion.identity, Quaternion.Inverse(flat) * seatRot, e);
                         car.Pegs(out _, out var pegR);
-                        var over = car.Root.transform.TransformPoint(new Vector3(0.05f, car.SeatWorld.y - car.Root.transform.position.y + 0.32f, car.Seat.z - 0.5f));
+                        var over = car.Root.transform.TransformPoint(new Vector3(0.05f, car.SeatWorldOf(seatIdx).y - car.Root.transform.position.y + 0.32f, car.Seat.z - 0.5f));
                         float lu = Mathf.Clamp01(u / 0.7f);
                         var to = door + flat * new Vector3(0.14f, 0f, 0f);
                         var leg = lu < 0.5f ? Vector3.Lerp(pegR, over, Ease(lu * 2f)) : Vector3.Lerp(over, to, Ease(lu * 2f - 1f));
@@ -241,25 +253,25 @@ namespace NeonGateway
                     }
                     else
                     {
-                        car.HasRider = false;
-                        WalkClear(t - Dismount, car.DoorStandWorld, carYaw, out pos, out yaw, out speed);
+                        if (!Passenger) car.HasRider = false;
+                        WalkClear(t - Dismount, car.DoorStandWorldOf(doorIdx), carYaw, out pos, out yaw, out speed);
                         motion = speed > 0.2f ? HumanMotion.Walk : HumanMotion.Stand;
                         c.Hold = false;
                     }
                 }
                 else
                 {
-                    var outAt = car.DoorOutWorld; outAt.y = G(outAt);
+                    var outAt = car.DoorOutWorldOf(doorIdx); outAt.y = G(outAt);
                     float exitYaw = carYaw + side * 75f;
                     int push = side > 0f ? 1 : 0;                 // seated: the outside hand opens the door
                     if (t < OOpen)
                     {
                         float u = t / OOpen;
-                        pos = car.SeatWorld; yaw = carYaw;
+                        pos = car.SeatWorldOf(seatIdx); yaw = carYaw;
                         tilt = Quaternion.Inverse(flat) * seatRot;
                         c.Sit = 1f;
-                        c.Hand = push; c.HandTarget = car.DoorInsideWorld; c.HandWeight = Ease(u / 0.35f);
-                        car.DoorOpen = Ease((u - 0.3f) / 0.7f);
+                        c.Hand = push; c.HandTarget = car.DoorInsideWorldOf(doorIdx); c.HandWeight = Ease(u / 0.35f);
+                        car.SetDoor(doorIdx, Ease((u - 0.3f) / 0.7f));
                         c.Duck = 0.25f * Ease(u); c.DuckSide = side;
                         motion = HumanMotion.Sit;
                     }
@@ -268,16 +280,16 @@ namespace NeonGateway
                         // Out: the outside leg first, planted on the road; stand up ducking.
                         float u = (t - OOpen) / Out;
                         float e = Ease(u);
-                        var seat = car.SeatWorld;
+                        var seat = car.SeatWorldOf(seatIdx);
                         pos = Vector3.Lerp(seat, outAt, e);
                         pos.y = Mathf.Lerp(seat.y, outAt.y, e);
                         yaw = Mathf.LerpAngle(carYaw, exitYaw, Ease(u * 1.3f));
                         // (The seat blend runs backwards here, so the inside leg is the "lead": the outside one leaves first.)
                         c.Sit = 1f - e; c.LeadLeg = side > 0f ? 0 : 1;
                         c.Duck = Mathf.Max(0.25f * (1f - u), Bell(u) * 0.95f); c.DuckSide = side;
-                        c.Hand = push; c.HandTarget = car.DoorInsideWorld; c.HandWeight = 1f - Ease(u / 0.25f);
+                        c.Hand = push; c.HandTarget = car.DoorInsideWorldOf(doorIdx); c.HandWeight = 1f - Ease(u / 0.25f);
                         tilt = Quaternion.Slerp(Quaternion.Inverse(flat) * seatRot, Quaternion.identity, e);
-                        car.DoorOpen = 1f;
+                        car.SetDoor(doorIdx, 1f);
                         var ow = flat * new Vector3(side, 0f, 0f);
                         var fw = flat * Vector3.forward;
                         if (!plantedLead && u > 0.12f)
@@ -302,8 +314,8 @@ namespace NeonGateway
                         int shove = side > 0f ? 0 : 1;            // facing out, the door is on this hand's side
                         float u = tc / Clear;
                         // Once past the door's rear edge, a push sends it shut behind.
-                        c.Hand = shove; c.HandTarget = car.DoorEdgeWorld; c.HandWeight = Bell(Mathf.Clamp01((u - 0.22f) / 0.4f)) * 0.9f;
-                        car.DoorOpen = 1f - Ease((u - 0.38f) / 0.42f);
+                        c.Hand = shove; c.HandTarget = car.DoorEdgeWorldOf(doorIdx); c.HandWeight = Bell(Mathf.Clamp01((u - 0.22f) / 0.4f)) * 0.9f;
+                        car.SetDoor(doorIdx, 1f - Ease((u - 0.38f) / 0.42f));
                         c.Hold = false;
                     }
                 }
@@ -313,7 +325,7 @@ namespace NeonGateway
             body.Tilt = tilt;
             body.Controls = c;
             if (bike && (c.Ride >= 0f)) body.SetVehicle(car, 0f, 0f);
-            if (!bike && (c.Sit > 0.01f || motion == HumanMotion.Sit)) body.SetVehicle(car, 0f, 0f);
+            if (!bike && (c.Sit > 0.01f || motion == HumanMotion.Sit)) body.SetVehicle(car, 0f, 0f, Passenger);
             if (motion == HumanMotion.Walk && speed > 3f) motion = HumanMotion.Run;
             body.Pose(pos, yaw, speed, motion, dt);
             at = pos;
@@ -340,9 +352,10 @@ namespace NeonGateway
             body.Controls = HumanControls.None;
             if (car != null)
             {
-                car.DoorOpen = 0f;
-                if (entering) { body.Tilt = Quaternion.Inverse(Quaternion.Euler(0f, car.Root.transform.eulerAngles.y, 0f)) * car.SeatRotation; car.HasRider = bike; }
-                else { body.Tilt = Quaternion.identity; car.HasRider = false; }
+                car.SetDoor(doorIdx, 0f);
+                if (entering) { body.Tilt = Quaternion.Inverse(Quaternion.Euler(0f, car.Root.transform.eulerAngles.y, 0f)) * car.SeatRotation; if (!Passenger) car.HasRider = bike; }
+                else { body.Tilt = Quaternion.identity; if (!Passenger) car.HasRider = false; }
+                if (Passenger) car.UsePassengerDoors(false);     // all shut: back to the cheaper driver-door cut
             }
         }
     }

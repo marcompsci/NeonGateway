@@ -59,6 +59,10 @@ namespace NeonGateway.EditorTools
             var root = plist.root;
             root.SetBoolean("ITSAppUsesNonExemptEncryption", false);
             root.SetString("LSApplicationCategoryType", "public.app-category.racing-games");
+            // Round 8: the game ships English and Spanish UI strings (Assets/Game/Localization).
+            var langs = root.CreateArray("CFBundleLocalizations");
+            langs.AddString("en");
+            langs.AddString("es");
             if (root.values.TryGetValue("NSAppTransportSecurity", out var ats) && ats is PlistElementDict atsDict)
             {
                 foreach (var key in new[] { "NSAllowsArbitraryLoads", "NSAllowsArbitraryLoadsInWebContent", "NSAllowsArbitraryLoadsForMedia", "NSAllowsLocalNetworking" })

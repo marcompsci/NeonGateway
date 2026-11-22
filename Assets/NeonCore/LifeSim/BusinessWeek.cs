@@ -62,7 +62,7 @@ namespace NeonCore
         {
             switch (m)
             {
-                case MarketKind.FestivalWeek: return "The Aurora street festival fills the plaza: food sells fast (taco truck +40%) and the arcade is busy (+15%).";
+                case MarketKind.FestivalWeek: return "Festival crowds fill the streets (a street fair, or the Tidelight Festival on Brisa): food sells fast (taco truck +40%) and the arcade is busy (+15%).";
                 case MarketKind.HeatWave: return "Hot and dusty: everyone wants a clean car (car wash +35%); fewer people sit in a warm laundromat (−10%).";
                 case MarketKind.RainyWeek: return "Rain all week: nobody washes a car (−40%), but dryers and arcades fill up (laundromat +20%, arcade +20%).";
                 case MarketKind.TouristSeason: return "Visitors everywhere: tacos +20%, arcade +25%, print shop +10% (maps and posters).";

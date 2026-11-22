@@ -261,6 +261,8 @@ namespace NeonCore
         /// <summary>Round 7 (schema 5, saved under "round7"): see `Round7State`. Other round-7 systems extend it with
         /// their own partial files.</summary>
         public Round7State Round7 = new Round7State();
+        /// <summary>Round 8 (saved under "round8", no schema bump: a save without it is migrated): see `Round8State`.</summary>
+        public Round8State Round8 = new Round8State();
 
         public VehicleID SelectedModel => SelectedVehicle >= 0 && SelectedVehicle < Garage.Count ? Garage[SelectedVehicle].Model : VehicleID.Vesper;
         public OwnedVehicle SelectedCar => SelectedVehicle >= 0 && SelectedVehicle < Garage.Count ? Garage[SelectedVehicle] : Garage[0];
@@ -294,6 +296,7 @@ namespace NeonCore
             c.Log = Log.Clone();
             c.Life = Life.Clone();
             c.Round7 = Round7.Clone();
+            c.Round8 = (Round8 ?? new Round8State()).Clone();
             return c;
         }
 

@@ -26,6 +26,7 @@ Date: 12 Nov 2026. Scope: the Unity project in `~/RetroGTC` and the Xcode projec
 | Permission purpose strings | None needed | Info.plist declares no `NS*UsageDescription`; the gate flags any that appear, and FAILs on Photos, camera or microphone keys or on Photos-library / share-sheet / camera code |
 | Game controllers | No permission | Input System's Gamepad support; nothing stored about the controller |
 | Notifications, microphone, iCloud (round 6) | None | Gate FAILs on notification, microphone or speech code, `UIBackgroundModes` / tracking / iCloud plist keys, push or iCloud entitlements, permission strings written by the build scripts, and file writes outside `persistentDataPath` |
+| Notification centre, languages, haptics, remapping (round 8) | On-device only | The notification centre is a list inside the game (no system notifications, no permission). Language, haptic, touch-layout and controller-map choices are in the settings key; unlocked apps and the last 40 notices are in the save slot. Gate FAILs on any UserNotifications/authorization/remote-registration code and checks the localization tables are plain data |
 | Privacy policy | Needed in App Store Connect | URL must load; the policy should say the game collects no data (manual) |
 | Account deletion | n/a | No accounts |
 | Data deletion and retention | On-device only | Deleting the app removes it |

@@ -10,6 +10,23 @@ Neon Getaway is an original third-person driving and street game set in Port Aur
 - Take jobs, run businesses, buy cars and homes, tune and repair your rides.
 - Stay ahead of the patrols when your heat rises.
 
+## What to Test (0.21.0)
+
+This build adds Spanish, a notification centre, apps that arrive as you play, controller remapping, haptic settings, city events, smoother performance and more people details. Your saves come across: the apps you've already used stay on your phone, and the save gains a "round 8" block (nothing you had changes).
+
+Please try:
+1. **New player, new apps:** start a new game in an empty save slot. The phone starts with Map, Messages, Jobs, Garage, Radio, Help and Settings. Finish a job, earn some money, explore a couple of neighbourhoods: each new app arrives with a "NEW APP" toast, a badge, and a short intro card the first time you open it. Settings › Phone › Show all apps shows everything at once. If you load an older save, all the apps you used are still there.
+2. **Notification centre:** texts, trophies, challenges, city events, new apps and full business tills are kept. Open the phone and tap the bell at the top, or swipe down on the phone's top bar. Tap a line to jump to its app; CLEAR ALL empties it. App tiles and the phone button show what's unread. Nothing ever appears outside the game.
+3. **Spanish:** Settings › Language: System, English or Español. The HUD, menus, settings, pause, title, the phone's home screen and app names, help topic titles, results and the common toasts switch straight away. Job briefs, texts from contacts and help articles stay English for now. Tell us anything that's cut off, too long or sounds unnatural, and on which iPhone.
+4. **Controller remapping:** with a controller connected, Settings › REMAP CONTROLLER BUTTONS. Tap an action and press the button you want. Putting two actions on one button swaps them; a clash that can't be swapped shows in red; RESET ALL puts everything back. The button hints at the bottom of the screen follow your map.
+5. **Touch buttons:** Settings › Camera and controls › Touch button size and Touch button opacity (left-handed layout still works with both).
+6. **Haptics:** Settings › Haptics: Off, Light or Full, and switches for crashes, punches, menu taps and events (jobs, rewards, getting busted). Menu taps are always a light tick. Tell us how Light and Full feel.
+7. **City events:** weather events (marine fog over the bay, a heatwave, thunderstorms), the Tidelight Festival and the night market, the race league (score in the street races during the week, qualify for the Thursday finals), Harbor Patrol's helicopter at five stars (hide in the tunnel, a garage or under the park trees), ten stunt jumps, thirty neon tags to find, and the landmark photo hunt in photo mode.
+8. **Performance:** the first sight of rain, neon, a room or a boat should no longer stutter. Settings › Graphics › Battery saver (30 fps, a softer picture, fewer people far away); the game also eases off by itself when the phone gets hot. Tell us about any hitch and where it happened.
+9. **People:** friends and riders sit as passengers with their hands in their laps and use the side doors; the Gullway rider is a person you pick up; the jet ski has a rider; your van becomes the taco truck when you own it.
+
+Send feedback from TestFlight (take a screenshot in the game) or email hello@phoronomicstudios.com.
+
 ## What to Test (0.20.0)
 
 This build adds friends, a dog, photo stickers, daily challenges, side hustles and new places. Your saves come across (the save gains a new "round 7" block; nothing you had changes).
@@ -76,6 +93,10 @@ Send feedback from TestFlight (take a screenshot in the game) or email hello@pho
 - **The dog** is adopted for in-game credits, follows the player, rides in the car and waits at home. It can only be petted; it can't be hurt, and nothing bad happens if you ignore it.
 - **Photo stickers** are drawn into the same in-app gallery photo; still no Photos-library access, no sharing.
 - **Daily challenges** pay in-game credits; there are no reminders or notifications and nothing is ever taken away for missing a day.
+- **The notification centre** (round 8) is a list inside the game's phone (the bell in its top bar): it keeps the game's own toasts while you play. The app sends no system notifications, asks for no notification permission and has no push entitlement or background mode.
+- **Apps arrive as you play** (round 8): a new player starts with the everyday phone apps and the rest appear within the first minutes of play. To see every app at once: **Settings › Phone › Show all apps**.
+- **Languages** (round 8): English and Spanish (Settings › Language: System, English, Español). Job briefs, contact texts and help articles are English in both.
+- **Haptics** use the standard UIKit feedback generators; no permission is needed. **Controller remapping** is stored with the settings on the device.
 - **Controls:**
   - left half of the screen: steer or walk
   - right half: drag to look
@@ -107,12 +128,24 @@ Send feedback from TestFlight (take a screenshot in the game) or email hello@pho
 
 Round 7 changes nothing in these answers: friendships are platonic (no romance or sexual content), the dog only gets pats and car rides, the hustles and the arcade cabinet are skill-based and pay in-game credits only (no chance-based payouts, nothing bought with money), and no new violence was added.
 
+Round 8 changes nothing in these answers either: the notification centre and the translations add no content, the helicopter only searches with a light (no weapons), stunt jumps and the race league are driving challenges paid in in-game credits, and the festival and night market are walk-around events.
+
 Apple's tiers are 4+, 9+, 13+, 16+ and 18+. Answering "realistic violence" usually gives a higher rating than cartoon violence alone. Pick what the build really shows and update the answers when weapons or missions come back.
+
+## App Store Connect: Spanish (from 0.21.0)
+
+The game itself is in English and Spanish (Latin America). To show Spanish on the App Store:
+1. **The binary** has to declare it: `CFBundleLocalizations` = en, es in the exported Info.plist (the iOS post-process in `Assets/Editor/NGBuild.cs` adds it; `Tools/release_gate.sh` reports MANUAL until it does). The App Store's "Languages" line comes from the binary, not from the listing.
+2. **The listing:** App Store Connect › App Information › Localizable Information › add **Spanish (Mexico)**, the Latin American Spanish locale. Fill in the name (keep "Neon Getaway"), subtitle, description, keywords, What's New and promotional text in Spanish, and add screenshots taken with the game set to Español (the same sizes as the English set).
+3. **TestFlight:** What to Test can stay English; mention that Settings › Language switches to Español.
+4. The privacy policy, App Privacy answers (Data Not Collected) and the age rating don't change with the language.
+
+Suggested Spanish subtitle: "Maneja, trabaja y vive Port Aurora". Keep descriptions as accurate as the English: in-game credits only, offline, no ads.
 
 ## Reviewer navigation
 
 1. Open the app and tap the screen. On a first launch you make your character; then you start outside the Safehouse.
 2. Drive or walk with the left half of the screen; drag the right half to look. ENTER gets in and out of cars.
-3. The phone button (top right) opens the apps: Map, Messages, Jobs, Garage, Business, Dealer, Homes, Mechanic, Trophies, Radio, Gallery, Taxi, Aurora, Help and Settings (and the life-in-the-city apps; round 7 adds Friends, Challenges, Dog, Gullway, Hustle and Flips).
+3. The phone button (top right) opens the apps: Map, Messages, Jobs, Garage, Business, Dealer, Homes, Mechanic, Trophies, Radio, Gallery, Taxi, Aurora, Help and Settings (and the life-in-the-city apps; round 7 adds Friends, Challenges, Dog, Gullway, Hustle and Flips). From 0.21.0 a new game shows the everyday apps first and the rest arrive with play; Settings › Phone › Show all apps shows them all. The bell at the top of the phone opens the notification centre.
 4. The pause button (top right) has Instant replay, Photo mode, Settings, Help, Restart at nearest home and Quit to title.
 5. The title screen's SAVE SLOTS keeps three separate games.

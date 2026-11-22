@@ -90,10 +90,38 @@ namespace NeonGateway
             lookZone.anchorMin = new Vector2(on ? 0 : 0.45f, 0); lookZone.anchorMax = new Vector2(on ? 0.55f : 1, 0.85f);
             stickZone.offsetMin = stickZone.offsetMax = lookZone.offsetMin = lookZone.offsetMax = Vector2.zero;
             stickComp.RightSide = on;
+            PlaceButtons();
+        }
+
+        // Round 8 (phase 27): button size and opacity (Settings › Touch controls).
+        public float ButtonScale { get; private set; } = 1f;
+        public float ButtonOpacity { get; private set; } = 1f;
+
+        /// <summary>Scales the buttons (and their distance from the corner, so they never overlap) and fades them.</summary>
+        public void SetLayout(float scale, float opacity)
+        {
+            ButtonScale = Mathf.Clamp(scale, 0.5f, 2f);
+            TouchControlsScale.Value = ButtonScale;
+            ButtonOpacity = Mathf.Clamp(opacity, 0.1f, 1f);
+            PlaceButtons();
+            foreach (var (rt, _) in buttons)
+            {
+                var g = rt.GetComponent<CanvasGroup>();
+                if (g == null) g = rt.gameObject.AddComponent<CanvasGroup>();
+                g.alpha = ButtonOpacity;   // still tappable: only the look changes
+            }
+            stickComp.Opacity = ButtonOpacity;
+        }
+
+        void PlaceButtons()
+        {
+            bool on = LeftHanded;
             foreach (var (rt, pos) in buttons)
             {
+                var p = pos * ButtonScale;
                 rt.anchorMin = rt.anchorMax = new Vector2(on ? 0 : 1, 0);
-                rt.anchoredPosition = on ? new Vector2(-pos.x, pos.y) : pos;
+                rt.anchoredPosition = on ? new Vector2(-p.x, p.y) : p;
+                rt.localScale = Vector3.one * ButtonScale;
             }
         }
 
@@ -112,7 +140,7 @@ namespace NeonGateway
             sprint.gameObject.SetActive(!driving);
             punchButton.gameObject.SetActive(!driving);
             contextButton.gameObject.SetActive(!string.IsNullOrEmpty(context));
-            if (!string.IsNullOrEmpty(context)) contextLabel.text = context;
+            if (!string.IsNullOrEmpty(context)) contextLabel.text = Loc.T(context);
         }
 
         static RectTransform Panel(string name, Transform parent, Color c)
@@ -149,8 +177,11 @@ namespace NeonGateway
             var rt = (RectTransform)go.transform;
             rt.anchorMin = Vector2.zero; rt.anchorMax = Vector2.one; rt.offsetMin = rt.offsetMax = Vector2.zero;
             var t = go.AddComponent<Text>();
-            t.font = Font; t.text = text; t.fontSize = size; t.alignment = TextAnchor.MiddleCenter;
+            t.font = Font; t.fontSize = size; t.alignment = TextAnchor.MiddleCenter;
+            t.text = LocUi.Label(t, text);   // Round 8: BRAKE / FRENO...
             t.fontStyle = FontStyle.Bold; t.color = Color.white; t.raycastTarget = false;
+            // Round 8: a longer word (DERRAPE, ATRACAR) shrinks to fit its round button instead of spilling out.
+            t.resizeTextForBestFit = true; t.resizeTextMaxSize = size; t.resizeTextMinSize = 14;
             return t;
         }
 
@@ -195,11 +226,16 @@ namespace NeonGateway
     public sealed class HoldButton : MonoBehaviour, IPointerDownHandler, IPointerUpHandler
     {
         public bool Held { get; private set; }
-        public void OnPointerDown(PointerEventData e) { Held = true; transform.localScale = Vector3.one * 0.92f; }
-        public void OnPointerUp(PointerEventData e) { Held = false; transform.localScale = Vector3.one; }
+        /// <summary>Round 8: the size the button rests at (Settings › Touch controls › Button size).</summary>
+        float Rest => transform.parent != null && TouchControlsScale.Value > 0 ? TouchControlsScale.Value : 1f;
+        public void OnPointerDown(PointerEventData e) { Held = true; transform.localScale = Vector3.one * 0.92f * Rest; }
+        public void OnPointerUp(PointerEventData e) { Held = false; transform.localScale = Vector3.one * Rest; }
         void OnDisable() => Clear();
-        public void Clear() { Held = false; transform.localScale = Vector3.one; }
+        public void Clear() { Held = false; transform.localScale = Vector3.one * Rest; }
     }
+
+    /// <summary>Round 8: the touch buttons' resting scale, shared with HoldButton's press animation.</summary>
+    public static class TouchControlsScale { public static float Value = 1f; }
 
     public sealed class DragZone : MonoBehaviour, IDragHandler
     {
@@ -216,6 +252,8 @@ namespace NeonGateway
         Vector2 origin;
         /// <summary>The zone is on the right (left-handed layout): rest the stick near its right edge.</summary>
         public bool RightSide;
+        /// <summary>Round 8: multiplies the stick's own transparency (Settings › Touch controls › Button opacity).</summary>
+        public float Opacity = 1f;
 
         public void Release()
         {
@@ -244,7 +282,8 @@ namespace NeonGateway
             float w = ((RectTransform)transform).rect.width;
             baseRing.anchoredPosition = new Vector2(RightSide && w > 0 ? w - 230 : 230, 200);
             knob.anchoredPosition = Vector2.zero;
-            baseRing.GetComponent<Image>().color = new Color(1, 1, 1, 0.08f);
+            baseRing.GetComponent<Image>().color = new Color(1, 1, 1, 0.08f * Opacity);
+            knob.GetComponent<Image>().color = new Color(0.4f, 0.95f, 1f, 0.6f * Opacity);
         }
 
         Vector2 Local(PointerEventData e)
@@ -258,7 +297,7 @@ namespace NeonGateway
         {
             origin = Local(e);
             baseRing.anchoredPosition = origin;
-            baseRing.GetComponent<Image>().color = new Color(1, 1, 1, 0.16f);
+            baseRing.GetComponent<Image>().color = new Color(1, 1, 1, 0.16f * Opacity);
             OnDrag(e);
         }
 

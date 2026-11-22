@@ -114,3 +114,14 @@ to `lo` (and back, with hysteresis) by distance to the camera - shared meshes on
   full root-to-tip ramp their light tips made a pale patch among the long hair's dark roots.
 * `sheet.py <shots> Tools/people/round7_sheet.png` tiles the round 7 renders (wheel hands, cockpit, hair from above,
   UI audit sheets).
+
+## Round 8
+
+* Passengers: `DriveInput.Passenger` (hands rest on the thighs, feet still, no mirror glances). The Gullway rider
+  (`People/RiderVisuals.cs`: waits at the kerb on the phone, looks up at the car, walks to the rear kerb-side door, rides in
+  the back, gets out at the drop-off and walks off; the car is held on the brake while they get in or out, at most 6 s) and
+  the hangout friend in the front passenger seat (Meta/SocialFeatures.cs: walks round to the passenger door when you get in,
+  turns to talk to you - mouth moving - and looks out at the road or the side window, gets out with you).
+* Boats: `HumanView.SetBoat` (hands on the jet ski's bars / the speedboat's wheel).
+* The beach pitch's goalkeeper is a HumanView driven by Meta/Soccer3D.cs (set on his line, a dive: lateral move, lift, a roll
+  of up to ~80 degrees toward the side he guessed, the near hand reaching for the ball's line).

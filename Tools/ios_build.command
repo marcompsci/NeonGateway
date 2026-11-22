@@ -4,7 +4,8 @@
 #      profile "Neon Getaway Dev" 76558bca-ef0f-41f4-a012-af491bf71026, set by NGBuild.Setup)
 #   2. xcodebuild compiles and signs it
 #   3. installs and launches on every reachable iPhone, copying the last session's Documents/perf.txt
-#      (PerfLog's frame-time report) to Logs/ios/perf.txt between the install and the launch
+#      (PerfLog's frame-time report) to Logs/ios/perf.txt and Documents/errors.txt (CrashGuard's error log) to
+#      Logs/ios/errors.txt between the install and the launch
 # Results: Logs/ios/SUMMARY.txt
 cd "$(dirname "$0")/.." || exit 1
 pause_end() { [ -z "$NG_NO_PAUSE" ] && read -r -p "Press Return to close." _; }
@@ -80,6 +81,14 @@ pull_perf() {
     say "      perf.txt copied from $1 (Logs/ios/perf.txt): $(grep -m1 '^session' Logs/ios/perf.txt | cut -c14-)"
   else
     say "      no perf.txt yet on $1"
+  fi
+  # Round 8: the in-app error log (CrashGuard writes Documents/errors.txt; it never leaves the phone otherwise).
+  if xcrun devicectl device copy from --device "$1" --domain-type appDataContainer --domain-identifier "$BUNDLE" \
+       --source Documents/errors.txt --destination Logs/ios/errors.txt > "$OUT/errors_copy.log" 2>&1 && [ -s Logs/ios/errors.txt ]; then
+    say "      errors.txt copied (Logs/ios/errors.txt): $(grep -c '^20' Logs/ios/errors.txt) entries"
+  else
+    rm -f Logs/ios/errors.txt
+    say "      no errors.txt on $1 (nothing logged)"
   fi
 }
 for D in $DEV_IDS; do

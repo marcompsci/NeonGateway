@@ -30,6 +30,10 @@ namespace NeonGateway
         static readonly int NightId = Shader.PropertyToID("_NGNight");
         /// <summary>The camera's far plane: fog ends before it (Bootstrap sets it from the graphics setting).</summary>
         public float ViewDistance { get; set; } = 3000f;
+        /// <summary>Round 8 weather events: a dense marine fog bank (0…1, over the bay neighbourhoods at night) and a
+        /// heatwave (0…1: hazy, warm light). Set before SetHour.</summary>
+        public float FogBank { get; set; }
+        public float Heat { get; set; }
         /// <summary>The marine layer now, 0…1 (also drives the fog banks through CityBuilder.MarineLayer).</summary>
         public float Marine { get; private set; }
         ReflectionProbe probe;
@@ -207,7 +211,7 @@ namespace NeonGateway
             float marine = hour < 12f ? Mathf.Clamp01(Mathf.InverseLerp(11f, 8.5f, hour)) * Mathf.Clamp01(Mathf.InverseLerp(4f, 6f, hour)) : 0f;
             float lowland = Mathf.Clamp01(1f - (focus.z - 300f) / 300f) * 0.6f + (focus.x > 950f ? 0.4f : 0.2f);
             Marine = marine * Mathf.Clamp01(0.45f + lowland) * (1f - Overcast);
-            CityBuilder.MarineLayer = Marine;
+            CityBuilder.MarineLayer = Mathf.Max(Marine, FogBank);   // round 8: the fog bank rolls the banks in too
 
             var noon = new Color(1f, 0.97f, 0.92f);
             var dusk = evening ? new Color(1f, 0.56f, 0.26f) : new Color(1f, 0.7f, 0.45f);
@@ -247,6 +251,21 @@ namespace NeonGateway
                 start = Mathf.Lerp(start, 45f, Overcast);
                 end = Mathf.Lerp(end, 380f, Overcast);
             }
+            if (FogBank > 0.001f)
+            {
+                // Round 8: a fog night - a close grey wall, lit a little by the city at night.
+                var bank = Color.Lerp(new Color(0.74f, 0.76f, 0.79f), new Color(0.15f, 0.16f, 0.2f), Night);
+                RenderSettings.fogColor = Color.Lerp(RenderSettings.fogColor, bank, FogBank * 0.9f);
+                start = Mathf.Lerp(start, 6f, FogBank);
+                end = Mathf.Lerp(end, 115f, FogBank);
+            }
+            if (Heat > 0.001f)
+            {
+                // Round 8: a heatwave - a warm, dusty haze that eats the far distance.
+                RenderSettings.fogColor = Color.Lerp(RenderSettings.fogColor, new Color(0.93f, 0.8f, 0.62f), Heat * 0.45f * (1f - Night));
+                end = Mathf.Lerp(end, end * 0.55f, Heat * (1f - Night));
+                Sun.intensity *= 1f + 0.12f * Heat;
+            }
             RenderSettings.fogStartDistance = start;
             RenderSettings.fogEndDistance = Mathf.Min(end, ViewDistance - 60f);
             if (sky != null)
@@ -267,7 +286,8 @@ namespace NeonGateway
                 grade.contrast.value = 14f + 8f * (1f - golden) * (1f - Night) * (1f - Marine) + gradeContrast;
                 grade.saturation.value = -6f + 10f * (1f - Night) * (1f - Marine) + gradeSat;
             }
-            if (balance != null) balance.temperature.value = Mathf.Lerp(Mathf.Lerp(2f, evening ? 14f : 8f, golden), -10f, Night) - 6f * Overcast * (1f - Night) - 5f * Marine + gradeTemp;
+            if (balance != null) balance.temperature.value = Mathf.Lerp(Mathf.Lerp(2f, evening ? 14f : 8f, golden), -10f, Night) - 6f * Overcast * (1f - Night) - 5f * Marine + gradeTemp
+                                                             + 12f * Heat * (1f - Night) - 4f * FogBank;   // round 8 weather events
             if (grain != null) grain.intensity.value = Mathf.Lerp(0.1f, 0.22f, Night);
             currentHour = hour;
             UpdateSky(hour);

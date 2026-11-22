@@ -903,15 +903,16 @@ namespace NeonGateway
         // ---- vehicles
 
         /// <summary>Feeds the driver or rider with the vehicle's controls and forces (call before Pose with Sit or Ride).</summary>
-        public void SetVehicle(VehicleView v, float throttle, float brake)
+        public void SetVehicle(VehicleView v, float throttle, float brake, bool passenger = false)
         {
             if (v == null) { anim.Drive = default; return; }
             var d = new DriveInput
             {
                 LatAccel = v.LateralAccel, LonAccel = v.ForwardAccel, Speed = Mathf.Abs(v.Speed), YawRate = v.YawRate,
-                Throttle = throttle, Brake = brake,
+                Throttle = throttle, Brake = brake, Passenger = passenger && !v.IsBike,
             };
-            if (v.IsBike)
+            if (d.Passenger) { }
+            else if (v.IsBike)
             {
                 d.Bars = true;
                 v.Grips(out d.GripL, out d.GripR);
@@ -928,6 +929,31 @@ namespace NeonGateway
                 d.WheelUp = v.BodyUp;
                 d.WheelRadius = v.SteeringWheelRadius;
                 d.WheelAngle = v.SteeringWheelAngle;
+            }
+            anim.Drive = d;
+        }
+
+        /// <summary>Round 8: the rider of a rented jet ski (hands on the bars, feet in the footwells, leaning with the
+        /// hull) or the speedboat's driver (hands on the console wheel). Call before Pose with Ride (jet ski) or Sit.</summary>
+        public void SetBoat(BoatView b, float throttle)
+        {
+            if (b == null) { anim.Drive = default; return; }
+            var d = new DriveInput { Speed = b.Speed, YawRate = b.YawRate, LatAccel = b.LateralAccel, Throttle = throttle };
+            if (b.Straddle)
+            {
+                d.Bars = true;
+                b.Grips(out d.GripL, out d.GripR);
+                b.Footwells(out d.PegL, out d.PegR);
+                d.Lean = b.Lean;
+            }
+            else
+            {
+                d.Wheel = true;
+                d.WheelCentre = b.WheelWorld;
+                d.WheelAxis = b.WheelAxis;
+                d.WheelUp = b.WheelUp;
+                d.WheelRadius = BoatShapes.HelmRadius;
+                d.WheelAngle = b.WheelAngle;
             }
             anim.Drive = d;
         }

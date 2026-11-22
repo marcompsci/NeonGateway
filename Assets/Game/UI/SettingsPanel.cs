@@ -9,6 +9,8 @@ namespace NeonGateway
     /// weather and accessibility (text size, colour-blind markers, reduced motion, high contrast, subtitles).
     /// Every change is saved at once (own key,
     /// "neon.unity.settings.v1") and applied live through GameSession.SettingsChanged.
+    /// Round 8: language (System / English / Español), haptic strength (Off / Light / Full) and categories, touch button
+    /// size and opacity, the controller remap screen and the phone's "Show all apps".
     /// </summary>
     public sealed class SettingsPanel
     {
@@ -16,11 +18,20 @@ namespace NeonGateway
         public event Action Closed;
         readonly GameSession session;
         NeonSlider master, music, sfx, sensitivity, textSize;
+        // Round 8: battery saver and the error log in About.
+        NeonSwitch batterySaver;
+        UnityEngine.UI.Text errorLog;
         NeonSwitch haptics, invert, radio, clearWeather, colourBlind, reducedMotion, highContrast, subtitles, adaptive, perfOverlay;
         Segmented graphics, fps, units, hand;
         // Round 6: difficulty and street density (kept with the settings, applied live).
         Segmented difficulty;
         NeonSlider trafficDensity, peopleDensity;
+        // Round 8: language, all apps, haptic strength and categories, touch buttons, the controller map.
+        Segmented language, hapticLevel;
+        NeonSwitch allApps, hapticCrashes, hapticPunches, hapticUi, hapticEvents;
+        NeonSlider touchScale, touchOpacity;
+        /// <summary>REMAP CONTROLLER BUTTONS was tapped (Bootstrap opens the remap screen).</summary>
+        public event Action RemapRequested;
 
         public SettingsPanel(RectTransform parent, GameSession session)
         {
@@ -45,7 +56,23 @@ namespace NeonGateway
             music = Ui.Slider(list, "Radio volume", s.MusicVolume, v => session.ChangeSettings(x => x.MusicVolume = v));
             sfx = Ui.Slider(list, "Effects volume", s.SfxVolume, v => session.ChangeSettings(x => x.SfxVolume = v));
             radio = Ui.Switch(list, "Radio in cars", s.RadioOn, v => session.ChangeSettings(x => x.RadioOn = v));
-            haptics = Ui.Switch(list, "Haptics (vibration)", s.Haptics, v => session.ChangeSettings(x => x.Haptics = v));
+
+            // Round 8 (phase 29): the language. "System" follows the phone's own language.
+            Ui.Heading(list, "Language", Ui.Magenta, 32);
+            language = Ui.Choice(list, "Language / Idioma", new[] { "System", "English", "Español" }, LanguageIndex(session.Ux.Language),
+                                 i => session.ChangeUx(x => x.Language = i == 1 ? "en" : i == 2 ? "es" : "system"));
+            Ui.Body(list, "Menus, the HUD, settings and the phone are translated. Job briefs, texts from contacts and help articles stay in English for now.", 22);
+
+            // Round 8 (phase 28): haptic strength and what buzzes.
+            Ui.Heading(list, "Haptics", Ui.Magenta, 32);
+            hapticLevel = Ui.Choice(list, "Haptics (vibration)", new[] { "Off", "Light", "Full" }, HapticIndex(), SetHaptics);
+            haptics = Ui.Switch(list, "Haptics on", s.Haptics, v => session.ChangeSettings(x => x.Haptics = v));
+            haptics.Rt.gameObject.SetActive(false);   // kept for older scripts; the Off / Light / Full choice replaces it
+            hapticCrashes = Ui.Switch(list, "Crashes", session.Ux.HapticCrashes, v => session.ChangeUx(x => x.HapticCrashes = v));
+            hapticPunches = Ui.Switch(list, "Punches", session.Ux.HapticPunches, v => session.ChangeUx(x => x.HapticPunches = v));
+            hapticUi = Ui.Switch(list, "Menu taps", session.Ux.HapticUi, v => session.ChangeUx(x => x.HapticUi = v));
+            hapticEvents = Ui.Switch(list, "Events (jobs, rewards, busted)", session.Ux.HapticEvents, v => session.ChangeUx(x => x.HapticEvents = v));
+            Ui.Body(list, "Light keeps every buzz soft. Menu taps are always a light tick.", 22);
 
             Ui.Heading(list, "Difficulty", Ui.Magenta, 32);
             var u = session.Ux;
@@ -58,6 +85,15 @@ namespace NeonGateway
             sensitivity = Ui.Slider(list, "Camera sensitivity", s.CameraSensitivity, v => session.ChangeSettings(x => x.CameraSensitivity = v), 0.3f, 2f);
             invert = Ui.Switch(list, "Invert look (up/down)", s.InvertLook, v => session.ChangeSettings(x => x.InvertLook = v));
             hand = Ui.Choice(list, "Stick on the", new[] { "Left (default)", "Right" }, s.LeftHanded ? 1 : 0, i => session.ChangeSettings(x => x.LeftHanded = i == 1));
+            // Round 8 (phase 27): touch button size and opacity; the controller map.
+            touchScale = Ui.Slider(list, "Touch button size", u.TouchScale, v => session.ChangeUx(x => x.TouchScale = Mathf.Round(v * 20f) / 20f), UxPrefs.MinTouchScale, UxPrefs.MaxTouchScale);
+            touchOpacity = Ui.Slider(list, "Touch button opacity", u.TouchOpacity, v => session.ChangeUx(x => x.TouchOpacity = Mathf.Round(v * 20f) / 20f), UxPrefs.MinTouchOpacity, UxPrefs.MaxTouchOpacity);
+            Ui.Button(list, "REMAP CONTROLLER BUTTONS", Ui.Teal, () => RemapRequested?.Invoke(), 26, 70);
+
+            // Round 8 (phase 25): the phone's apps arrive as you play; this shows them all at once.
+            Ui.Heading(list, "Phone", Ui.Magenta, 32);
+            allApps = Ui.Switch(list, "Show all apps", u.AllApps, v => session.ChangeUx(x => x.AllApps = v));
+            Ui.Body(list, "Off: new apps appear on your phone as you play (your first job, your first business...). On: every app from the start.", 22);
 
             Ui.Heading(list, "Graphics", Ui.Magenta, 32);
             graphics = Ui.Choice(list, "Graphics", new[] { "Performance", "Quality" }, (int)s.Graphics, i => session.ChangeSettings(x => x.Graphics = (GraphicsQuality)i));
@@ -67,6 +103,9 @@ namespace NeonGateway
             adaptive = Ui.Switch(list, "Adaptive quality", s.AdaptiveQuality, v => session.ChangeSettings(x => x.AdaptiveQuality = v));
             Ui.Body(list, "Steps resolution, shadow distance and how far away people are drawn down (and back up) to hold the frame rate.", 22);
             perfOverlay = Ui.Switch(list, "Performance overlay", s.PerfOverlay, v => session.ChangeSettings(x => x.PerfOverlay = v));
+            // Round 8: battery saver (Render/PowerMode.cs keeps it; the phone also cools itself down automatically).
+            batterySaver = Ui.Switch(list, "Battery saver", PowerMode.BatterySaver, PowerMode.SetBatterySaver);
+            Ui.Body(list, "30 fps, a slightly softer picture and fewer people in the distance. When the phone gets hot the game does some of this on its own until it cools down.", 22);
 
             Ui.Heading(list, "Weather", Ui.Magenta, 32);
             clearWeather = Ui.Switch(list, "Clear weather only", s.ClearWeatherOnly, v => session.ChangeSettings(x => x.ClearWeatherOnly = v));
@@ -83,6 +122,9 @@ namespace NeonGateway
 
             Ui.Heading(list, "About", Ui.Magenta, 32);
             Ui.Body(list, "Neon Getaway is played offline. No accounts, no ads, nothing leaves your phone. Your progress is saved on this device.", 22);
+            // Round 8: the in-app error log (Core/CrashGuard.cs), refreshed each time Settings opens.
+            errorLog = Ui.Body(list, CrashGuard.AboutText(), 20);
+            Ui.Button(list, "CLEAR ERROR LOG", Ui.Teal, () => { CrashGuard.Clear(); errorLog.text = CrashGuard.AboutText(); }, 24, 60);
         }
 
         public void Open()
@@ -95,6 +137,10 @@ namespace NeonGateway
             highContrast.Set(s.HighContrastHud); subtitles.Set(s.Subtitles); adaptive.Set(s.AdaptiveQuality); perfOverlay.Set(s.PerfOverlay);
             var u = session.Ux;
             difficulty.Set((int)u.Difficulty); trafficDensity.Set(u.TrafficDensity); peopleDensity.Set(u.PeopleDensity);
+            language.Set(LanguageIndex(u.Language)); hapticLevel.Set(HapticIndex()); allApps.Set(u.AllApps);
+            hapticCrashes.Set(u.HapticCrashes); hapticPunches.Set(u.HapticPunches); hapticUi.Set(u.HapticUi); hapticEvents.Set(u.HapticEvents);
+            touchScale.Set(u.TouchScale); touchOpacity.Set(u.TouchOpacity);
+            batterySaver.Set(PowerMode.BatterySaver); errorLog.text = CrashGuard.AboutText();   // Round 8
             Fader.Rt.SetAsLastSibling();
             Fader.Show(true);
         }
@@ -110,7 +156,7 @@ namespace NeonGateway
         public void Tick(float dt) => Fader.Tick(dt);
 
         /// <summary>For the smoke test: flip a switch and a choice the way a tap would.</summary>
-        public void ScriptToggleHaptics() => haptics.Toggle();
+        public void ScriptToggleHaptics() { haptics.Toggle(); hapticLevel.Set(HapticIndex()); }
         public void ScriptChooseUnits(int i) => units.Click(i);
         public void ScriptToggleClearWeather() => clearWeather.Toggle();
         public void ScriptToggleReducedMotion() => reducedMotion.Toggle();
@@ -118,5 +164,21 @@ namespace NeonGateway
         public void ScriptToggleHighContrast() => highContrast.Toggle();
         public void ScriptToggleColourBlind() => colourBlind.Toggle();
         public void ScriptChooseDifficulty(int i) => difficulty.Click(i);
+        // Round 8.
+        public void ScriptChooseLanguage(int i) => language.Click(i);
+        public void ScriptChooseHaptics(int i) => hapticLevel.Click(i);
+        public void ScriptToggleAllApps() => allApps.Toggle();
+
+        static int LanguageIndex(string pref) => pref == "en" ? 1 : pref == "es" ? 2 : 0;
+        int HapticIndex() => session.Settings.Haptics ? (session.Ux.HapticLevel <= 1 ? 1 : 2) : 0;
+
+        /// <summary>Off is the Haptics setting itself; Light and Full also pick the strength.</summary>
+        void SetHaptics(int i)
+        {
+            if (i == 0) { session.ChangeSettings(x => x.Haptics = false); haptics.Set(false); return; }
+            session.ChangeUx(x => x.HapticLevel = i);
+            if (!session.Settings.Haptics) session.ChangeSettings(x => x.Haptics = true);
+            haptics.Set(true);
+        }
     }
 }

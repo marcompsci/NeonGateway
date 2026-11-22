@@ -240,15 +240,14 @@ namespace NeonGateway
             b.Beam(white, P(-hw, H), P(-hw, 0f, true), 0.035f);
             b.Beam(white, P(hw, H), P(hw, 0f, true), 0.035f);
             b.Beam(white, P(-hw, 0f, true), P(hw, 0f, true), 0.035f);
-            // Net: the back slope and two sides (both faces).
-            void Two(Vector3 a, Vector3 e, Vector3 c, Vector3 dd)
-            {
-                b.Quad(net, a, e, c, dd, Vector2.zero, Vector2.up, Vector2.one, Vector2.right);
-                b.Quad(net, dd, c, e, a, Vector2.zero, Vector2.up, Vector2.one, Vector2.right);
-            }
-            Two(P(-hw, 0f, true), P(-hw, H), P(hw, H), P(hw, 0f, true));
-            Two(P(-hw, 0f), P(-hw, H), P(-hw, 0f, true), P(-hw, 0f, true));
-            Two(P(hw, 0f), P(hw, H), P(hw, 0f, true), P(hw, 0f, true));
+            // Round 8: the net is its own mesh (a knotted-cord texture; goal A's ripples when a penalty goes in - Soccer3D).
+            var gn = new GoalNet(root, mouth, dir, W, H);
+            if (dir > 0f) GoalNetA = gn; else GoalNetB = gn;
+            _ = net;
         }
+
+        /// <summary>Round 8: the beach pitch's nets (A = the west goal, the penalty end).</summary>
+        public GoalNet GoalNetA { get; private set; }
+        public GoalNet GoalNetB { get; private set; }
     }
 }

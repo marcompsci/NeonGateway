@@ -107,12 +107,12 @@ namespace NeonGateway
         void OnEnteredCar(int index)
         {
             var s = Social;
-            // A friend along for the hangout hops in too.
+            // A friend along for the hangout hops in too: round 8, round to the front passenger door and in beside you.
             if (friendView != null && s.Active != null && !friendLeaving)
             {
                 if (s.Active.Now == Hangout.Stage.Coming) s.Active.Now = Hangout.Stage.Together;
                 friendRiding = true;
-                friendView.Root.SetActive(false);
+                BoardFriend(ViewOf(index), true);
             }
             if (!s.HasDog || s.DogAtHome || dogView == null) return;
             bool bike = index >= 0 && index < City.Vehicles.Count && City.Vehicles[index].Model.IsMotorcycle();
@@ -132,6 +132,8 @@ namespace NeonGateway
                 walker.Position = at + new Vec2(Math.Sin(City.Foot.Heading), -Math.Cos(City.Foot.Heading)) * (1.2 * Walker.PPM);
                 walker.Speed = 0;
                 friendView.Root.SetActive(true);
+                // Round 8: out of the passenger door, round to your side.
+                AlightFriend();
             }
             if (dog.Mode == DogMode.InCar)
             {
@@ -284,11 +286,11 @@ namespace NeonGateway
             trail.Reset(City.IsOnFoot ? City.Foot.Position : at);
             if (!City.IsOnFoot)
             {
-                // You're driving: they're waiting at the kerb and hop in (the HUD says so).
+                // You're driving: they're waiting at the kerb and hop in (the HUD says so) - round 8: already in the seat.
                 friendRiding = true;
-                friendView.Root.SetActive(false);
                 walker = new WalkerSim { Position = at };
                 Social.Active.Now = Hangout.Stage.Together;
+                BoardFriend(ViewOf(City.CurrentVehicleIndex ?? -1), false);
                 return;
             }
             friendRiding = false;
@@ -302,7 +304,16 @@ namespace NeonGateway
 
         void ReleaseFriend()
         {
-            if (friendView != null) { friendView.SetAttention(null); friendView.SetIdle(IdleActivity.None); friendView.Talk(false); humanPool.Release(friendView); }
+            if (friendView != null)
+            {
+                friendMove.Cancel(friendView);
+                friendView.Tilt = Quaternion.identity;
+                friendView.SetVehicle(null, 0f, 0f);
+                friendView.SetAttention(null); friendView.SetIdle(IdleActivity.None); friendView.Talk(false); humanPool.Release(friendView);
+            }
+            if (friendCar != null) { friendCar.SetDoor(1, 0f); friendCar.UsePassengerDoors(false); }
+            friendCar = null;
+            friendSeated = false;
             friendView = null;
             friendRiding = false;
             friendLeaving = false;
@@ -630,6 +641,7 @@ namespace NeonGateway
         void LateSocial(float dt, float realDt)
         {
             if (City == null) return;
+            LateSoccer(realDt);     // round 8: the 3D beach pitch takes the camera while its sheet is open (Meta/Soccer3D.cs)
             var s = Social;
             bool street = State == Mode.Playing || State == Mode.Title;
             if (s.HasDog && (dogView == null || dogView.Shape != Pets.Shape(s.Breed) || dogView.CoatId != s.Coat)) EnsureDog();
@@ -669,8 +681,10 @@ namespace NeonGateway
                 }
                 dogView.Visible = true;
                 var seat = view.Seat;
-                var local = new Vector3(-seat.x, seat.y - 0.05f, s.DogSeat == 1 ? seat.z - 0.85f : seat.z);
-                if (s.DogSeat == 1) local.x = 0;
+                // Round 8: a friend in the front passenger seat sends the dog to the back.
+                int dogSeat = friendRiding && friendSeated ? 1 : s.DogSeat;
+                var local = new Vector3(-seat.x, seat.y - 0.05f, dogSeat == 1 ? seat.z - 0.85f : seat.z);
+                if (dogSeat == 1) local.x = 0;
                 var rt = view.Root.transform;
                 var world = rt.TransformPoint(local);
                 dogView.Pose(world, rt.eulerAngles.y, 0, DogPose.Ride, null, realDt);
@@ -699,6 +713,102 @@ namespace NeonGateway
                          player.Root.transform.position + Vector3.up * 1.2f, realDt);
         }
 
+        // MARK: Round 8 - the friend in the passenger seat
+
+        readonly VehicleTransition friendMove = new VehicleTransition();
+        VehicleView friendCar;
+        bool friendSeated;
+        float friendHoldT, friendTalkT, friendLookT;
+        bool friendTalking;
+        Vector3? friendLook;
+
+        /// <summary>The friend is sitting in the front passenger seat (the smoke test and the shots read it).</summary>
+        public bool FriendSeated => friendRiding && friendSeated && !friendMove.Active;
+        public int FriendBoardings { get; private set; }
+        /// <summary>Getting in beside you: the car waits a moment (at most 5 s).</summary>
+        bool FriendHolds => friendMove.Active && friendMove.Entering && friendHoldT < 5f;
+
+        /// <summary>The friend gets into `view`'s front passenger seat: walking round to it (`walk`) or straight into it
+        /// (they were already waiting at the kerb). A bike has no seat for them: they wait, hidden, as before.</summary>
+        void BoardFriend(VehicleView view, bool walk)
+        {
+            friendMove.Cancel(friendView);
+            friendCar = view;
+            friendSeated = false;
+            if (view == null || view.IsBike || friendView == null) { if (friendView != null) friendView.Root.SetActive(false); return; }
+            friendView.Root.SetActive(true);
+            friendView.SetIdle(IdleActivity.None);
+            friendView.SetAttention(null);
+            var from = friendView.DrawnPosition;
+            if (walk && (from - view.Root.transform.position).sqrMagnitude < 18f * 18f)
+            {
+                friendMove.BeginEnter(view, from, friendView.Root.transform.eulerAngles.y, 1);
+                friendHoldT = 0f;
+            }
+            else friendSeated = true;
+        }
+
+        /// <summary>Out of the passenger door after you, then on with the walk.</summary>
+        void AlightFriend()
+        {
+            var view = friendCar;
+            friendSeated = false;
+            friendView.SetAttention(null);
+            friendView.Talk(false);
+            friendTalking = false;
+            if (view == null || view.IsBike || !view.Root.activeSelf) { friendMove.Cancel(friendView); friendView.Tilt = Quaternion.identity; friendView.SetVehicle(null, 0f, 0f); return; }
+            var outAt = view.DoorOutWorldOf(1) + view.Root.transform.right * (view.DoorSideOf(1) * 1.2f) + view.Root.transform.forward * 0.4f;
+            outAt.y = HumanView.GroundHeight != null ? HumanView.GroundHeight(outAt) : 0f;
+            walker.Position = Units.ToSim(outAt);
+            friendMove.BeginExit(view, outAt, view.Root.transform.eulerAngles.y, 1);
+        }
+
+        /// <summary>Seated beside you: swaying with the car, now and then turning to you to talk (mouth moving), or
+        /// looking out at the road or the side window. False when there's no car to sit in (a bike).</summary>
+        bool PoseFriendInCar(CityVehicle car, float realDt)
+        {
+            var view = car != null ? ViewOf(City.CurrentVehicleIndex ?? -1) : null;
+            if (view == null || view.IsBike) return false;
+            if (view != friendCar) { BoardFriend(view, false); }
+            if (!friendView.Root.activeSelf) friendView.Root.SetActive(true);
+            if (friendMove.Active && friendMove.Entering)
+            {
+                friendHoldT += realDt;
+                if (friendMove.Pose(friendView, realDt, out _)) return true;
+                friendMove.Cancel(friendView);
+                friendSeated = true;
+                FriendBoardings++;
+            }
+            friendSeated = true;
+            float yaw = view.Root.transform.eulerAngles.y;
+            friendView.Tilt = Quaternion.Inverse(Quaternion.Euler(0f, yaw, 0f)) * view.SeatRotation;
+            friendView.SetVehicle(view, 0f, 0f, true);
+            // Idle head turns and chat: turn to you and talk for a few seconds, then look ahead or out of the window.
+            friendTalkT -= realDt;
+            if (friendTalkT <= 0f)
+            {
+                friendTalking = !friendTalking;
+                friendTalkT = friendTalking ? 2.6f + (float)(socialRng.Next() % 100) * 0.02f : 3.5f + (float)(socialRng.Next() % 100) * 0.035f;
+                friendView.Talk(friendTalking);
+                friendLookT = 0f;
+            }
+            friendLookT -= realDt;
+            if (friendLookT <= 0f)
+            {
+                friendLookT = 1.6f + (float)(socialRng.Next() % 100) * 0.02f;
+                var seatAt = view.SeatWorldOf(1);
+                int pick = (int)(socialRng.Next() % 3);
+                friendLook = friendTalking ? player.HeadPosition
+                           : pick == 0 ? seatAt + view.Root.transform.forward * 12f + Vector3.up * 0.8f
+                           : pick == 1 ? seatAt + view.Root.transform.right * (view.DoorSideOf(1) * 6f) + view.Root.transform.forward * 3f + Vector3.up * 0.7f
+                           : (Vector3?)null;
+            }
+            friendView.SetAttention(friendTalking ? player.HeadPosition : friendLook);
+            friendView.Pose(view.SeatWorldOf(1), yaw, 0f, HumanMotion.Sit, realDt);
+            walker.Position = car.State.Position;
+            return true;
+        }
+
         void PoseFriend(SocialState s, bool show, CityVehicle car, Vec2 ownerAt, float dt, float realDt)
         {
             if (friendView == null) return;
@@ -716,6 +826,16 @@ namespace NeonGateway
             var h = s.Active;
             if (h == null) { ReleaseFriend(); return; }
             if (Indoors && PoseFriendInDiner(h, realDt)) return;
+            // Round 8: in the front passenger seat (or getting in / out of it).
+            if (show && friendRiding && PoseFriendInCar(car, realDt)) return;
+            if (show && !friendRiding && friendMove.Active && !friendMove.Entering)
+            {
+                if (!friendView.Root.activeSelf) friendView.Root.SetActive(true);
+                if (friendMove.Pose(friendView, realDt, out var outAt)) { walker.Position = Units.ToSim(outAt); return; }
+                friendMove.Cancel(friendView);
+                friendView.SetVehicle(null, 0f, 0f);
+                friendCar = null;
+            }
             if (!show || friendRiding) { if (friendView.Root.activeSelf) friendView.Root.SetActive(false); return; }
             if (!friendView.Root.activeSelf) friendView.Root.SetActive(true);
             var head = player.Root.transform.position + Vector3.up * 1.6f;

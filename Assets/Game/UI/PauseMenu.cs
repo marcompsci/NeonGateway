@@ -41,7 +41,8 @@ namespace NeonGateway
 
         public void Open(string where)
         {
-            detail.text = where;
+            // Round 8: "rep level" in the player's language (the line is built by the game in English).
+            detail.text = Loc.Code == Loc.English || where == null ? where : where.Replace("rep level", Loc.T("rep level"));
             Fader.Show(true);
         }
 

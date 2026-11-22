@@ -72,15 +72,49 @@ namespace NeonGateway
             var root = new GameObject("Spatial").transform;
             root.SetParent(parent, false);
             ones = AudioClip.Create("spatial.ones", rate, 1, rate, false);
+            Perf.Note(PerfCause.AudioClip);   // Round 8: hitch journal
             var data = new float[rate];
             for (int i = 0; i < data.Length; i++) data[i] = 1f;
             ones.SetData(data, 0);
-            Slots = new Slot[Engines + Sirens + Crowds + Radios];
+            Slots = new Slot[Engines + Sirens + Crowds + Radios + 1];
             int k = 0;
             for (int i = 0; i < Engines; i++) Slots[k++] = Make(root, VoiceKind.Engine, 3f, EngineRange, (uint)(i + 1));
             for (int i = 0; i < Sirens; i++) Slots[k++] = Make(root, VoiceKind.Siren, 6f, SirenRange, (uint)(i + 11));
             for (int i = 0; i < Crowds; i++) Slots[k++] = Make(root, VoiceKind.Crowd, 2f, CrowdRange, (uint)(i + 21));
             for (int i = 0; i < Radios; i++) Slots[k++] = Make(root, VoiceKind.CarRadio, 3f, RadioRange, (uint)(i + 31));
+            // Round 8: the player's rented boat (an engine voice tuned per craft: SetBoat).
+            Slots[k++] = Boat = Make(root, VoiceKind.Engine, 4f, BoatRange, 41u);
+        }
+
+        // MARK: Round 8 - the boat engine
+
+        const float BoatRange = 90f;
+        /// <summary>The rented boat's engine voice (the last slot).</summary>
+        public readonly Slot Boat;
+        bool boatOn, boatJetSki;
+        Vector3 boatAt, boatVel;
+        float boatRpm;
+
+        /// <summary>Where the rented boat is and how hard it's running (rpm 0..1); off ashore. A jet ski is a high, buzzy
+        /// two-stroke whine (the engine voice pitched up ~1.9x), the speedboat's outboard a deep burble (~0.7x).</summary>
+        public void SetBoat(bool on, Vector3 at, Vector3 velocity, float rpm, bool jetSki)
+        {
+            boatOn = on; boatAt = at; boatVel = velocity; boatRpm = Mathf.Clamp01(rpm); boatJetSki = jetSki;
+        }
+
+        /// <summary>The boat voice's pitch factor for a craft (before doppler).</summary>
+        public static float BoatPitch(bool jetSki, float rpm) => jetSki ? 1.55f + 0.4f * rpm : 0.62f + 0.18f * rpm;
+
+        void TickBoat(Vector3 lp, float sfx)
+        {
+            var s = Boat;
+            if (!boatOn) { s.Voice.Active = false; s.Bound = -1; return; }
+            s.Bound = 0;
+            Place(s, boatAt, boatVel, lp);
+            s.Voice.Rpm = boatRpm;
+            s.Voice.Pitch *= BoatPitch(boatJetSki, boatRpm);
+            s.Voice.Gain = (boatJetSki ? 0.3f + 0.45f * boatRpm : 0.38f + 0.42f * boatRpm) * sfx * s.Falloff;
+            s.Voice.Active = true;
         }
 
         Slot Make(Transform root, VoiceKind kind, float min, float max, uint seed)
@@ -225,6 +259,8 @@ namespace NeonGateway
                 s.Voice.Gain = 0.45f * music * s.Falloff;
                 s.Voice.Active = music > 0.01f;
             }
+
+            TickBoat(lp, sfx);
 
             Occlusion(lp);
             for (int i = 0; i < Slots.Length; i++)

@@ -31,7 +31,7 @@ namespace NeonGateway
         public CrowdDirector CrowdLife => crowdLife;
 
         /// <summary>A body is busy (getting in or out of a vehicle, getting up): the controls wait.</summary>
-        public bool AnimHoldsInput => ride.Active || (player != null && player.Animator != null && player.Animator.GettingUp);
+        public bool AnimHoldsInput => ride.Active || (player != null && player.Animator != null && player.Animator.GettingUp) || RiderHolds || FriendHolds;
 
         void InitAnimation()
         {
@@ -276,6 +276,8 @@ namespace NeonGateway
         {
             UpdateLookArea(camPos, dt);
             PoseDrivers(camPos, dt);
+            PoseRider(camPos, dt);      // round 8: the Gullway rider (People/RiderVisuals.cs)
+            UpdateTacoTruck(dt);        // round 8: the Tacoluna conversion on your van (Vehicles/TacoTruck.cs)
             var seats = crowdLife.Seats;
             // Drop sitters whose seat went out of range.
             for (int i = sitters.Count - 1; i >= 0; i--)
@@ -351,6 +353,19 @@ namespace NeonGateway
             h.Pose(v.SeatWorld, yaw, 0f, v.IsBike ? HumanMotion.Ride : HumanMotion.Sit, dt);
         }
 
+        /// <summary>Round 8: the van you drive wears the Tacoluna box while you own the taco truck business; its hatch
+        /// opens into an awning while you're selling (Truck.Open).</summary>
+        void UpdateTacoTruck(float dt)
+        {
+            if (Session?.Progress == null || Truck == null) return;
+            var own = OwnCar(out _, out int index);
+            var view = own != null ? CarView(index) : null;
+            if (view == null) return;
+            bool taco = FoodTruck.IsTruck(own.Model) && Properties.Owned(PropertyID.TacoTruck, Session.Progress) != null;
+            view.SetTacoTruck(taco);
+            view.Taco?.SetSelling(Truck.Open);
+        }
+
         /// <summary>A new game: hand back the drivers and sitters (the city they sat in is gone).</summary>
         void ResetAnimation()
         {
@@ -359,6 +374,7 @@ namespace NeonGateway
             for (int i = 0; i < sitters.Count; i++) humanPool.Release(sitters[i]);
             sitters.Clear(); sitterSeat.Clear();
             if (player != null) ride.Cancel(player);
+            DropRider();
             playerKnocked = playerBusted = false;
         }
 

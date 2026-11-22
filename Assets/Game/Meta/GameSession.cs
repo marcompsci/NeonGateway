@@ -85,6 +85,7 @@ namespace NeonGateway
         /// <summary>Writes progress and settings (Unity keys only).</summary>
         public void Save()
         {
+            long t0 = System.Diagnostics.Stopwatch.GetTimestamp();   // Round 8: perf.txt reports the main-thread cost
             Progress.Settings = Settings.Clone();
             var json = SaveCodec.Encode(Progress);
             SaveBridge.Write(SaveCodec.UnityProgressKey, json);
@@ -95,7 +96,13 @@ namespace NeonGateway
                 SaveBridge.Write(SaveSlots.Key(Ux.ActiveSlot), SaveSlots.Encode(SaveSlots.Make(Progress, json, LastArea, Slot, DateTime.Now)));
             HasSave = true;
             Saves++;
+            SaveCount++;
+            SaveMs += (System.Diagnostics.Stopwatch.GetTimestamp() - t0) * 1000.0 / System.Diagnostics.Stopwatch.Frequency;
         }
+
+        /// <summary>Round 8: every Save this session and the main-thread milliseconds they took (perf.txt).</summary>
+        public static int SaveCount;
+        public static double SaveMs;
 
         public void SaveSettings()
         {

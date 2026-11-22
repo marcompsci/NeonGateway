@@ -71,6 +71,7 @@ namespace NeonGateway
             Results.Continue += () => Missions.ForgetRetry();
             Session.UxChanged += ApplyUx;
             RefreshPlaces();
+            InitUx8();   // Round 8 (UI/UxFeatures8.cs): unlocks, notification centre, remapping, haptics, language
             ApplyUx();
         }
 
@@ -78,6 +79,7 @@ namespace NeonGateway
         {
             uxClock = 0;   // densities re-checked on the next tick
             Hud?.Minimap.SetPlaces(Places, Session.Ux.MapFilters);
+            if (Remap != null) ApplyUx8();
         }
 
         void RefreshPlaces()
@@ -127,8 +129,8 @@ namespace NeonGateway
         {
             ReplayUi.Tick(realDt);
             Slots.Tick(realDt);
-            Pad.Override = ReplayActive ? ReplayUi.Fader : Slots.IsOpen ? Slots.Fader : null;
-            if (Pad.Back) { if (ReplayActive) CloseReplay(); else if (Slots.IsOpen) Slots.Close(); }
+            Pad.Override = ReplayActive ? ReplayUi.Fader : Slots.IsOpen ? Slots.Fader : Remap.IsOpen ? Remap.Fader : null;
+            if (Pad.Back) { if (ReplayActive) CloseReplay(); else if (Slots.IsOpen) Slots.Close(); else if (Remap.IsOpen) Remap.Close(); }
             if (City != uxCity)
             {
                 // A new city (new game, slot loaded): forget the old city's stashed people and replay.
@@ -138,7 +140,9 @@ namespace NeonGateway
                 hullCarry = 0;
                 RefreshPlaces();
             }
-            Hud.SetUnread(Inbox.Unread(Session.Slot));
+            // Round 8: unread texts plus unread notices (texts aren't counted twice).
+            Hud.SetUnread(Inbox.Unread(Session.Slot) + NoticeRules.Unread(Session.Slot, "MESSAGES"));
+            UxLateTick8(realDt);
 
             if (ReplayActive || replayPhoto) { PlayReplay(realDt); return; }
             if (State != Mode.Playing) return;

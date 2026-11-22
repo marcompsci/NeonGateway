@@ -119,7 +119,8 @@ vertex-coloured material (`Mats.PlainCity`), steel, glass, lamps and sign faces 
   rows 44-45): `cabinet` (= `cabinet1`, the playable Neon Lane Dash), `cabinet2`..`cabinet8`, `prizes`, `change`, `exit`.
   The cabinet screen is `ArcadeScreen.Shared` (a 96x128 emissive texture). `Bootstrap.OpenArcade()` plays it full screen
   (also the PLAY prompt at the arcade door); the game is `NeonCore.LaneDash` (pure, seeded; `SuggestMove()` attract player).
-  Note: the business `PropertyID.Arcade` is called "Pixel Palace arcade" - a different, older name.
+  Round 8: the business `PropertyID.Arcade` is now "Pixel Pier Arcade" too (one name for the spec, the interior sign, the
+  front, the map place and the help text; the interior sign's top line was clipped at scale 4 and is now scale 3).
 
 ### Sundial Beach pitch (for the street-soccer game)
 * 32 x 18 m on the sand between the pier and the skate plaza (world x 1035-1067, z 221-239), goals 5 x 2 m at the west
@@ -132,3 +133,25 @@ vertex-coloured material (`Mats.PlainCity`), steel, glass, lamps and sign faces 
 Everything static is baked into the chunk layers (ground/marks/props/blocks/far) with the shared atlas and plain
 materials; the bay buoys are one object; a boat view is ~4-6 draws plus one for its wake. Smoke logs
 `[NG Perf] world7 view <place>` estimates; the shots log theirs.
+
+## Round 8: the hill over the tunnel, the beach nets, the marina wake
+
+### Ember Hill over the tunnel (`CityRound7.cs` `TunnelHill`, `HillH`)
+* The roof park is gone: the tunnel now runs through a hill. A 2.5 m heightfield over the tunnel's footprint (x 520-580,
+  z 160-200) rises from the portal cornices (roof + 0.75 m) to a rounded crown ~16 m up (`HillH`: smoothstep from each
+  portal over 17 m, lower along the flanks, Perlin lumps); grass and dry grass where gentle, rock (tinted sand cell) where a
+  quad rises more than 1.35 m. Rubble-stone retaining walls with a coping along both flanks hold it back from the houses
+  either side; boulders at the portals' shoulders; 16 oaks, cypresses and shrubs on top. `TunnelHillQuads/Trees` count it.
+* Portals: a deep concrete collar standing 0.9 m proud of the headwall, pilasters down to the footpaths, a cornice, the name,
+  lamps under the lintel and an amber light on each pilaster (lit day and night), stepped wing walls along both footpaths.
+* The far layer draws the same hill on a 10 m grid.
+
+### The beach pitch's nets (`CityRound7Coast.Goal`, `Meta/Soccer3D.cs` `GoalNet`)
+* Each goal's net is its own small mesh with a knotted-cord texture (see-through, both faces): `CityBuilder.GoalNetA` (the
+  west goal, the penalty end) and `GoalNetB`. `Ripple(point, power)` bulges the back slope where the ball hit and sends rings
+  out; the mesh is only rewritten while a ripple lives (about 2.5 s).
+
+### The wake (`Vehicles/BoatView.cs` `WakeTrail`)
+* The marina shot's pale rectangle was the wake ribbon: a flat untextured sheet 4 cm over the mean water level, so in open
+  water it sat under the NGWater swell (~0.15 m RMS, ~0.33 m peak) and only showed in patches. It is now 0.2 m up
+  (`BoatView.WakeLift`) with a foam texture (soft edges, two wash lines, streaks along the run) and explicit bounds.

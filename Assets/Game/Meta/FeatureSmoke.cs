@@ -14,8 +14,11 @@ namespace NeonGateway
     /// Challenge ghost recorded and played back, adaptive quality stepping both ways, and the accessibility
     /// switches. One "[NG Smoke] ... ok" line per area; any failure throws. Editor only.
     /// </summary>
-    public static class FeatureSmoke
+    public static partial class FeatureSmoke
     {
+        /// <summary>Round 8 events smoke (Meta/EventsSmoke.cs; compiles away without it).</summary>
+        static partial void RunEvents8(Bootstrap game, float dt);
+
         static void Ticks(Bootstrap game, int n, float dt) { for (int i = 0; i < n; i++) game.Tick(dt); }
 
         static void Need(bool ok, string what) { if (!ok) throw new Exception(what); }
@@ -295,6 +298,10 @@ namespace NeonGateway
             WorldSmoke7.Run(game, dt);   // Round 7 world: boats, marina course, canyon road, tunnel echo, diner, arcade
             SocialSmoke.Run(game, dt);   // Round 7: friends + a perk, the dog, photo stickers, a daily challenge, new trophies
             HustleSmoke.Run(game, dt);   // Round 7: rideshare, fuel, staff, food truck, penalties, skate comp, flips, dashboard, schema 5
+            VisualSmoke8.Run(game, dt, shots);   // Round 8 visuals (Meta/VisualSmoke8.cs): 3D penalty + keeper, rider, friend seat, boat voice, taco livery
+            RunEvents8(game, dt);   // Round 8 (Meta/EventsSmoke.cs): weather events, festival, market, finals, helicopter, stunts, tags, photos, calendar, save
+            PerfSmoke.Run(game, dt);   // Round 8 (Render/PerfSmoke.cs): shader prewarm, hitch journal, crash guard, atomic saves, battery saver
+            UxSmoke8.Run(game, dt);   // Round 8 UX: app unlocks, notification centre, controller remap, haptics, Spanish
             Animation(game, dt);
             game.Weather.Release();
         }

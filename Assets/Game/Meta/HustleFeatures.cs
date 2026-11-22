@@ -429,6 +429,7 @@ namespace NeonGateway
             City.Foot = new VehicleState(at, goal.Length > 1 ? Math.Atan2(goal.Y, goal.X) : City.Foot.Heading);
             Controls.SetVisible(false);
             HustleUi.OpenPitch();
+            BeginSoccer();      // round 8: the 3D pitch (Meta/Soccer3D.cs)
         }
 
         public Shootout StartShootout()
@@ -442,7 +443,9 @@ namespace NeonGateway
         {
             var s = CurrentShootout;
             if (s == null || s.Done) return null;
-            var r = power is double pw ? s.ShootWith(pw) : s.Shoot();
+            double used = power ?? s.Power;
+            var r = s.ShootWith(used);
+            SoccerKicked(s, r, used);
             Hud.Caption(r == KickResult.Goal ? "[Net ripples]" : r == KickResult.Post ? "[Clang]" : r == KickResult.Saved ? "[Glove smack]" : "[Whoosh]");
             Audio.MenuCue(r == KickResult.Goal ? Cue.Checkpoint : Cue.Failure);
             if (r == KickResult.Goal) Haptics.Selection();
@@ -471,7 +474,7 @@ namespace NeonGateway
             var j = CurrentJuggle;
             if (j == null || j.Done) return false;
             bool ok = j.Tap();
-            if (ok) Haptics.Selection();
+            if (ok) { Haptics.Selection(); Soccer?.Touch(); }
             if (j.Done) HustleUi.Said(FinishJuggle());
             return ok;
         }
@@ -529,6 +532,7 @@ namespace NeonGateway
             if (CurrentShootout != null && CurrentShootout.Taken > 0) Hud.Toast(FinishShootout(), Ui.Gold);
             if (CurrentJuggle != null && CurrentJuggle.Touches > 0) Hud.Toast(FinishJuggle(), Ui.Gold);
             EndPitch();
+            EndSoccer();
             if (State == Mode.Playing && !Indoors && !Phone.IsOpen && !Pause.IsOpen && !LifeBusy) Controls.SetVisible(true);
             Camera.Snap();
         }

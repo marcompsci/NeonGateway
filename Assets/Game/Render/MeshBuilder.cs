@@ -336,6 +336,7 @@ namespace NeonGateway
             var go = new GameObject(name);
             go.transform.SetParent(parent, false);
             var mesh = new Mesh { name = name, indexFormat = v.Count > 65000 ? IndexFormat.UInt32 : IndexFormat.UInt16 };
+            Perf.Note(PerfCause.Mesh);   // Round 8: hitch journal
             mesh.SetVertices(v);
             mesh.SetNormals(n);
             mesh.SetUVs(0, uv);

@@ -86,6 +86,7 @@ namespace NeonCore
                 ["cityLog"] = EncodeLog(p.Log),
                 ["life"] = LifeCodec.Encode(p.Life),
                 ["round7"] = Round7Codec.Encode(p.Round7),
+                ["round8"] = Round8Codec.Encode(p.Round8),
             };
             return Json.Write(root);
         }
@@ -155,6 +156,9 @@ namespace NeonCore
             // Round 7 (schema 5): side hustles and the other round-7 blocks. Older saves start a fresh block.
             p.Round7 = Round7Codec.Decode(d.Obj("round7")) ?? new Round7State();
             if (schema < 5 || d.Obj("round7") == null) Round7Codec.Migrate(p);
+            // Round 8 (same schema): events, collectibles and the calendar. A save without the block starts one.
+            p.Round8 = Round8Codec.Decode(d.Obj("round8"));
+            if (p.Round8 == null) Round8Codec.Migrate(p);
             p.SchemaVersion = PlayerProgress.CurrentSchema;
             // A save from before trophies were announced: don't toast everything at once.
             if (d.Arr("notifiedAchievements") == null || schema < 3) Achievements.MarkAllAnnounced(p);
@@ -222,6 +226,7 @@ namespace NeonCore
             MigrateLog(p);
             LifeCodec.Migrate(p);
             Round7Codec.Migrate(p);
+            Round8Codec.Migrate(p);
             Achievements.MarkAllAnnounced(p);
             return p;
         }

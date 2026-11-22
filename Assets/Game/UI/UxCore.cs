@@ -150,8 +150,27 @@ namespace NeonGateway
         public int ActiveSlot = 1;
         /// <summary>The single save has been moved into the slots (after this the slots are the truth).</summary>
         public bool SlotsReady;
+        // Round 8 (kept in the settings key under "round8").
+        /// <summary>"system", "en" or "es".</summary>
+        public string Language = "system";
+        /// <summary>Settings › Phone › Show all apps: skips the progressive unlocks.</summary>
+        public bool AllApps;
+        /// <summary>Haptic strength while haptics are on: 1 light, 2 full (off is GameSettings.Haptics = false).</summary>
+        public int HapticLevel = 2;
+        public bool HapticCrashes = true, HapticPunches = true, HapticUi = true, HapticEvents = true;
+        /// <summary>Touch buttons: size and opacity.</summary>
+        public float TouchScale = 1f, TouchOpacity = 1f;
+        /// <summary>Controller map: button index per PadAction (PadMapRules).</summary>
+        public int[] PadMap = PadMapRules.Defaults();
 
-        public UxPrefs Clone() => (UxPrefs)MemberwiseClone();
+        public const float MinTouchScale = 0.8f, MaxTouchScale = 1.3f, MinTouchOpacity = 0.3f, MaxTouchOpacity = 1f;
+
+        public UxPrefs Clone()
+        {
+            var c = (UxPrefs)MemberwiseClone();
+            c.PadMap = (int[])(PadMap ?? PadMapRules.Defaults()).Clone();
+            return c;
+        }
 
         public UxPrefs Normalized()
         {
@@ -161,6 +180,11 @@ namespace NeonGateway
             p.PeopleDensity = float.IsNaN(PeopleDensity) ? 1f : Math.Max(DifficultyRules.MinPeopleDensity, Math.Min(DifficultyRules.MaxPeopleDensity, PeopleDensity));
             p.MapFilters &= MapPlaces.AllFilters;
             p.ActiveSlot = Math.Max(1, Math.Min(SaveSlots.Count, ActiveSlot));
+            p.Language = Language == "en" || Language == "es" ? Language : "system";
+            p.HapticLevel = HapticLevel <= 1 ? 1 : 2;
+            p.TouchScale = float.IsNaN(TouchScale) ? 1f : Math.Max(MinTouchScale, Math.Min(MaxTouchScale, TouchScale));
+            p.TouchOpacity = float.IsNaN(TouchOpacity) ? 1f : Math.Max(MinTouchOpacity, Math.Min(MaxTouchOpacity, TouchOpacity));
+            p.PadMap = PadMapRules.Normalize(PadMap);
             return p;
         }
 
@@ -193,10 +217,57 @@ namespace NeonGateway
         {
             var d = Json.ParseObject(settingsJson) ?? new Dictionary<string, object>();
             d["round6"] = prefs.ToObject();
+            d["round8"] = prefs.Round8Object();
             return Json.Write(d);
         }
 
-        public static UxPrefs FromSettings(string settingsJson) => From(Json.ParseObject(settingsJson)?.Obj("round6"));
+        public static UxPrefs FromSettings(string settingsJson)
+        {
+            var d = Json.ParseObject(settingsJson);
+            var p = From(d?.Obj("round6"));
+            p.ReadRound8(d?.Obj("round8"));
+            return p.Normalized();
+        }
+
+        // Round 8: language, all apps, haptics, touch buttons, the controller map.
+        public Dictionary<string, object> Round8Object()
+        {
+            var map = new List<object>();
+            foreach (var b in PadMap ?? PadMapRules.Defaults()) map.Add(b);
+            return new Dictionary<string, object>
+            {
+                ["language"] = Language ?? "system",
+                ["allApps"] = AllApps,
+                ["hapticLevel"] = HapticLevel,
+                ["hapticCrashes"] = HapticCrashes,
+                ["hapticPunches"] = HapticPunches,
+                ["hapticUi"] = HapticUi,
+                ["hapticEvents"] = HapticEvents,
+                ["touchScale"] = (double)TouchScale,
+                ["touchOpacity"] = (double)TouchOpacity,
+                ["padMap"] = map,
+            };
+        }
+
+        public void ReadRound8(Dictionary<string, object> d)
+        {
+            if (d == null) return;
+            Language = d.Str("language", "system");
+            AllApps = d.Bool("allApps", false);
+            HapticLevel = d.Int("hapticLevel", 2);
+            HapticCrashes = d.Bool("hapticCrashes", true);
+            HapticPunches = d.Bool("hapticPunches", true);
+            HapticUi = d.Bool("hapticUi", true);
+            HapticEvents = d.Bool("hapticEvents", true);
+            TouchScale = (float)d.Double("touchScale", 1);
+            TouchOpacity = (float)d.Double("touchOpacity", 1);
+            if (d.Arr("padMap") is List<object> list)
+            {
+                var m = new int[list.Count];
+                for (int i = 0; i < list.Count; i++) m[i] = list[i] is double v ? (int)v : list[i] is int iv ? iv : -1;
+                PadMap = m;
+            }
+        }
     }
 
     // MARK: Save slots (phase 28)
@@ -267,13 +338,22 @@ namespace NeonGateway
         public readonly Dictionary<string, double> ArrivedAt = new Dictionary<string, double>();
         public readonly HashSet<string> Read = new HashSet<string>();
         public double LastDelivered = -1e9;
+        // Round 8 (saved under "round8"): the apps this player has, the intro cards seen, the notification centre.
+        public bool UnlockReady;
+        public readonly HashSet<string> Unlocked = new HashSet<string>();
+        public readonly HashSet<string> IntroSeen = new HashSet<string>();
+        public readonly List<Notice> Notices = new List<Notice>();
+        public int NoticeSerial;
 
         public SlotState Clone()
         {
-            var s = new SlotState { LastDelivered = LastDelivered };
+            var s = new SlotState { LastDelivered = LastDelivered, UnlockReady = UnlockReady, NoticeSerial = NoticeSerial };
             s.Arrived.AddRange(Arrived);
             foreach (var kv in ArrivedAt) s.ArrivedAt[kv.Key] = kv.Value;
             foreach (var r in Read) s.Read.Add(r);
+            foreach (var a in Unlocked) s.Unlocked.Add(a);
+            foreach (var a in IntroSeen) s.IntroSeen.Add(a);
+            foreach (var n in Notices) s.Notices.Add(n.Clone());
             return s;
         }
 
@@ -285,7 +365,15 @@ namespace NeonGateway
             foreach (var r in Read) read.Add(r);
             var arrived = new List<object>();
             foreach (var a in Arrived) arrived.Add(a);
-            return new Dictionary<string, object> { ["arrived"] = arrived, ["arrivedAt"] = at, ["read"] = read, ["lastDelivered"] = LastDelivered };
+            var unlocked = new List<object>();
+            foreach (var a in Unlocked) unlocked.Add(a);
+            var intro = new List<object>();
+            foreach (var a in IntroSeen) intro.Add(a);
+            var notices = new List<object>();
+            foreach (var n in Notices)
+                notices.Add(new Dictionary<string, object> { ["id"] = n.Id, ["kind"] = n.Kind.ToString(), ["text"] = n.Text ?? "", ["app"] = n.App ?? "", ["at"] = n.At, ["read"] = n.Read });
+            var round8 = new Dictionary<string, object> { ["ready"] = UnlockReady, ["unlocked"] = unlocked, ["introSeen"] = intro, ["notices"] = notices, ["serial"] = NoticeSerial };
+            return new Dictionary<string, object> { ["arrived"] = arrived, ["arrivedAt"] = at, ["read"] = read, ["lastDelivered"] = LastDelivered, ["round8"] = round8 };
         }
 
         public static SlotState From(Dictionary<string, object> d)
@@ -296,6 +384,25 @@ namespace NeonGateway
             if (d.Obj("arrivedAt") is Dictionary<string, object> at) foreach (var kv in at) if (kv.Value is double t) s.ArrivedAt[kv.Key] = t;
             if (d.Arr("read") is List<object> r) foreach (var o in r) if (o is string id) s.Read.Add(id);
             s.LastDelivered = d.Double("lastDelivered", -1e9);
+            // Round 8. A slot saved before round 8 has none of this: AppUnlocks.Init migrates it on first look.
+            if (d.Obj("round8") is Dictionary<string, object> r8)
+            {
+                s.UnlockReady = r8.Bool("ready", false);
+                if (r8.Arr("unlocked") is List<object> u) foreach (var o in u) if (o is string id) s.Unlocked.Add(id);
+                if (r8.Arr("introSeen") is List<object> iv) foreach (var o in iv) if (o is string id) s.IntroSeen.Add(id);
+                s.NoticeSerial = r8.Int("serial", 0);
+                if (r8.Arr("notices") is List<object> ns)
+                    foreach (var o in ns)
+                    {
+                        if (!(o is Dictionary<string, object> nd)) continue;
+                        var text = nd.Str("text", "");
+                        if (string.IsNullOrEmpty(text)) continue;
+                        Enum.TryParse(nd.Str("kind", "Other"), out NoticeKind kind);
+                        var app = nd.Str("app", "");
+                        s.Notices.Add(new Notice { Id = nd.Int("id", 0), Kind = kind, Text = text, App = app.Length == 0 ? null : app, At = nd.Double("at", 0), Read = nd.Bool("read", false) });
+                        if (s.Notices.Count > NoticeRules.Max) s.Notices.RemoveAt(0);
+                    }
+            }
             return s;
         }
     }
@@ -455,6 +562,22 @@ namespace NeonGateway
             new TextMessage("marisol.mentor", ContactID.Marisol,
                 "Come and train with me any time. Each day we do, I'll give you one tip for the shops and a little boost for the books.",
                 p => Friends.Level(SocialState.Of(p), FriendID.Marisol) >= 2, LinkKind.OpenApp, app: "BUSINESS", linkLabel: "OPEN BUSINESS"),
+            // Round 8 (NeonCore Events/*): the festival, the night market, the league, stunt ramps and neon tags.
+            new TextMessage("marisol.market", ContactID.Marisol,
+                "Friday and Saturday nights the Aurora Night Market sets up in the plaza: good food, crafts, and a used-parts stall that sometimes has paint you won't find in any body shop. Check the CALENDAR.",
+                p => p.Profile != null && p.PlaytimeSeconds > 240, LinkKind.OpenApp, app: "CALENDAR", linkLabel: "OPEN CALENDAR"),
+            new TextMessage("benny.tidelight", ContactID.Benny,
+                "The Tidelight Festival's three days of lanterns on Brisa and fireworks over the bay. My truck never sells more. Own a business? Those days pay. And the lantern crew always needs drivers.",
+                p => p.Profile != null && p.PlaytimeSeconds > 480, LinkKind.OpenApp, app: "CALENDAR", linkLabel: "OPEN CALENDAR"),
+            new TextMessage("rook.league", ContactID.Rook,
+                "The series is a league now. Every week's a season: race my three routes for points, and on Thursday the best race the finals against all three rivals at once, over the canyon and along the Harborline. Your points are in the CALENDAR.",
+                p => RaceSeries.IsUnlocked(p) && p.PlaytimeSeconds > 600, LinkKind.OpenApp, app: "CALENDAR", linkLabel: "OPEN CALENDAR"),
+            new TextMessage("tavi.stunts", ContactID.Tavi,
+                "Seen the yellow-and-black kickers around town? Somebody's been building stunt ramps. Hit one fast and straight and you'll fly. You didn't hear it from me. The COLLECT app keeps score.",
+                p => p.Profile != null && p.PlaytimeSeconds > 900, LinkKind.OpenApp, app: "COLLECT", linkLabel: "OPEN COLLECT"),
+            new TextMessage("juno.tags", ContactID.Juno,
+                "Somebody's been leaving little neon murals on walls all over town. Thirty of them, the regulars say. Easiest to spot at night: they glow.",
+                p => p.Profile != null && p.PlaytimeSeconds > 1200, LinkKind.OpenApp, app: "COLLECT", linkLabel: "OPEN COLLECT"),
         };
 
         public static TextMessage Find(string id)
@@ -717,7 +840,8 @@ namespace NeonGateway
             foreach (var t in Topics)
             {
                 if (section != null && t.Section != section) continue;
-                string hay = (t.Section + " " + t.Title + " " + t.Body).ToLowerInvariant();
+                // Round 8: the translated section and title match too (the bodies are English).
+                string hay = (t.Section + " " + t.Title + " " + t.Body + " " + Loc.T(t.Section) + " " + Loc.T(t.Title)).ToLowerInvariant();
                 bool all = true;
                 foreach (var w in words) if (hay.IndexOf(w, StringComparison.Ordinal) < 0) { all = false; break; }
                 if (all) list.Add(t);

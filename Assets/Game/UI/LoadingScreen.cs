@@ -130,7 +130,7 @@ namespace NeonGateway
         public void Step(float progress, string what)
         {
             target = Mathf.Clamp01(Mathf.Max(target, progress));
-            if (what != null && status != null) status.text = what;
+            if (what != null && status != null) status.text = Loc.T(what);   // Round 8
         }
 
         /// <summary>Per frame while visible (real time). Returns false once it has faded out and removed itself.</summary>
@@ -162,7 +162,7 @@ namespace NeonGateway
             shown = 1f;
             fill.fillAmount = 1f;
             percent.text = "100%";
-            status.text = "Ready";
+            status.text = Loc.T("Ready");
             group.blocksRaycasts = false;
             fade = 0f;
         }

@@ -12,7 +12,9 @@ namespace NeonGateway
     {
         public enum Kind { Map, Jobs, Garage, Business, Radio, Settings, Dealer, Homes, Mechanic, Trophies, Gallery, Star, StarOutline, Diamond, Dot, Player, House, Back, Photo, Pad, Taxi, Compass,
             // Round 6: map places and the new phone apps.
-            Shop, Food, Gym, Court, Fish, CarMeet, Paint, Messages, Help, Replay }
+            Shop, Food, Gym, Court, Fish, CarMeet, Paint, Messages, Help, Replay,
+            // Round 8: the notification centre's bell.
+            Bell }
 
         static readonly Dictionary<Kind, Sprite> cache = new Dictionary<Kind, Sprite>();
 
@@ -155,6 +157,7 @@ namespace NeonGateway
                 case Kind.Paint: return (x, y) => RBox(x, y, -0.1f, 0.5f, 0.75f, 0.25f, 0.08f) || Box(x, y, 0.6f, 0.05f, 0.07f, 0.25f) || Box(x, y, 0.2f, -0.2f, 0.45f, 0.06f) || RBox(x, y, 0.2f, -0.6f, 0.1f, 0.3f, 0.05f);
                 case Kind.Messages: return (x, y) => (RBox(x, y, 0, 0.12f, 0.88f, 0.6f, 0.25f) && !(Circle(x, y, -0.4f, 0.12f, 0.1f) || Circle(x, y, 0, 0.12f, 0.1f) || Circle(x, y, 0.4f, 0.12f, 0.1f))) || Poly(x, y, Bubble);
                 case Kind.Help: return (x, y) => Ring(x, y, 0, 0, 0.88f, 0.14f) || (Ring(x, y, 0, 0.22f, 0.32f, 0.13f) && (y > 0.22f || x > 0)) || Box(x, y, 0.02f, -0.18f, 0.07f, 0.12f) || Circle(x, y, 0.02f, -0.52f, 0.1f);
+                case Kind.Bell: return (x, y) => (Circle(x, y, 0, 0.18f, 0.55f) && y > 0.05f) || Box(x, y, 0, -0.18f, 0.55f, 0.24f) || Box(x, y, 0, -0.48f, 0.8f, 0.08f) || Circle(x, y, 0, -0.68f, 0.17f) || Circle(x, y, 0, 0.8f, 0.11f);
                 case Kind.Replay: return (x, y) => (Ring(x, y, 0, 0, 0.8f, 0.15f) && !(x < 0 && y > 0 && x > -0.5f)) || Poly(x, y, ReplayHead) || Poly(x, y, PlayTri);
                 default: return (x, y) => RBox(x, y, 0, 0, 0.9f, 0.55f, 0.4f) && !Circle(x, y, 0.45f, 0.05f, 0.15f) && !Box(x, y, -0.45f, 0.05f, 0.2f, 0.06f) && !Box(x, y, -0.45f, 0.05f, 0.06f, 0.2f);
             }

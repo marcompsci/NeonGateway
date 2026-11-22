@@ -330,14 +330,28 @@ namespace NeonCore
         public Rect RectOf(int c0, int c1, int r0, int r1) =>
             new Rect(c0 * TileSize, (Rows - 1 - r1) * TileSize, (c1 - c0 + 1) * TileSize, (r1 - r0 + 1) * TileSize);
 
+        /// <summary>Round 8: `Solids` into one list this district reuses - for the per-step collision checks, which use
+        /// the result at once (valid until the next call; the simulation's thread only). Saves a list per car per step.</summary>
+        public List<Rect> SolidsNear(Vec2 p, double radius)
+        {
+            solidsScratch.Clear();
+            return FillSolids(p, radius, solidsScratch);
+        }
+        readonly List<Rect> solidsScratch = new List<Rect>(16);
+
+        /// <summary>Round 8: the zones as an array (looping the dictionary's values through its interface allocates).</summary>
+        public Zone[] ZoneArray => zoneArray ??= System.Linq.Enumerable.ToArray(Zones.Values);
+        Zone[] zoneArray;
+
         /// <summary>Solid tile rects a circle at `p` with `radius` could touch, plus the map edge.</summary>
-        public List<Rect> Solids(Vec2 p, double radius)
+        public List<Rect> Solids(Vec2 p, double radius) => FillSolids(p, radius, new List<Rect>());
+
+        List<Rect> FillSolids(Vec2 p, double radius, List<Rect> result)
         {
             int minCol = (int)Math.Floor((p.X - radius) / TileSize);
             int maxCol = (int)Math.Floor((p.X + radius) / TileSize);
             int minYIndex = (int)Math.Floor((p.Y - radius) / TileSize);
             int maxYIndex = (int)Math.Floor((p.Y + radius) / TileSize);
-            var result = new List<Rect>();
             for (int col = minCol; col <= maxCol; col++)
             {
                 for (int yIndex = minYIndex; yIndex <= maxYIndex; yIndex++)
@@ -441,10 +455,12 @@ namespace NeonCore
                     }
                 return Tile(c).IsOffRoad() ? 2 : 1;
             }
-            var cost = new Dictionary<TileCoord, int> { [a] = 0 };
-            var previous = new Dictionary<TileCoord, TileCoord>();
-            var done = new HashSet<TileCoord>();
-            var heap = new RouteHeap();
+            // Round 8: the search's tables are kept and cleared (traffic replans all the time; each new set of
+            // tables was most of the street's garbage). The simulation's thread only.
+            var cost = routeCost; cost.Clear(); cost[a] = 0;
+            var previous = routePrevious; previous.Clear();
+            var done = routeDone; done.Clear();
+            var heap = routeHeap; heap.Clear();
             heap.Push(new RouteHeap.Entry(0, a.Col, a.Row));
             while (heap.Pop() is RouteHeap.Entry top)
             {
@@ -477,6 +493,11 @@ namespace NeonCore
             route.Reverse();
             return route;
         }
+
+        readonly Dictionary<TileCoord, int> routeCost = new Dictionary<TileCoord, int>();
+        readonly Dictionary<TileCoord, TileCoord> routePrevious = new Dictionary<TileCoord, TileCoord>();
+        readonly HashSet<TileCoord> routeDone = new HashSet<TileCoord>();
+        readonly RouteHeap routeHeap = new RouteHeap();
 
         /// <summary>Shortest drivable path length in tile steps, or null if none.</summary>
         public int? PathLength(TileCoord a, TileCoord b)
@@ -511,6 +532,7 @@ namespace NeonCore
         }
 
         readonly List<Entry> items = new List<Entry>();
+        public void Clear() => items.Clear();
 
         void Swap(int i, int j)
         {

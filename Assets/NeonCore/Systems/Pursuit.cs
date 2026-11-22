@@ -252,6 +252,13 @@ namespace NeonCore
             return true;
         }
 
+        bool InZone(ZoneKind kind, Vec2 pos)
+        {
+            var zones = District.ZoneArray;
+            for (int i = 0; i < zones.Length; i++) if (zones[i].Kind == kind && zones[i].Rect.Contains(pos)) return true;
+            return false;
+        }
+
         public List<PursuitEvent> Step(ref VehicleState player, double dt, bool onFoot = false)
         {
             if (IsBusted) return new List<PursuitEvent>();
@@ -323,8 +330,9 @@ namespace NeonCore
 
             // Heat.
             var pos = player.Position;
-            bool inRestricted = District.Zones.Values.Any(z => z.Kind == ZoneKind.Restricted && z.Rect.Contains(pos));
-            bool inSafehouse = District.Zones.Values.Any(z => z.Kind == ZoneKind.Safehouse && z.Rect.Contains(pos));
+            // Round 8: plain loops (the lambdas captured `pos` and allocated every step).
+            bool inRestricted = InZone(ZoneKind.Restricted, pos);
+            bool inSafehouse = InZone(ZoneKind.Safehouse, pos);
             Heat = HeatSystem.Step(Heat, dt, seen || dispatching, inRestricted, inSafehouse);
             if (inSafehouse) DispatchTime = 0;
             if (Tactics) TacticsStep(ref player, dt, seen || dispatching, onFoot, events);
@@ -332,7 +340,9 @@ namespace NeonCore
             IsSeen = seen;
 
             // Bust meter: stopped right next to a chasing patrol.
-            bool cornered = Patrols.Any(p => p.Mode == PatrolMode.Chase && (p.Car.Position - pos).Length < BustDistance);
+            bool cornered = false;
+            for (int i = 0; i < Patrols.Count && !cornered; i++)
+                cornered = Patrols[i].Mode == PatrolMode.Chase && (Patrols[i].Car.Position - pos).Length < BustDistance;
             if (cornered && playerSpeed < BustSpeed) BustProgress += dt;
             else BustProgress = Math.Max(0, BustProgress - dt * 2);
             if (BustProgress >= BustSeconds) events.Add(Caught());

@@ -319,7 +319,7 @@ namespace NeonCore
                 }
 
                 v.State = VehicleDynamics.Step(state, input, v.Spec, dt);
-                v.State = Collision.Resolve(v.State, v.Spec.Radius, District.Solids(v.State.Position, v.Spec.Radius)).State;
+                v.State = Collision.Resolve(v.State, v.Spec.Radius, District.SolidsNear(v.State.Position, v.Spec.Radius)).State;
                 for (int j = 0; j < Vehicles.Count; j++)
                 {
                     if (j == car.Vehicle || j == CurrentVehicleIndex || Vehicles[j].Retired) continue;

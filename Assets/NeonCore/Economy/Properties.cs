@@ -40,7 +40,7 @@ namespace NeonCore
             [PropertyID.CarWash] = new PropertySpec(PropertyID.CarWash, "Suds car wash", "Water and soap are cheap; the machines do the hard work.", 4_000, 260, 0.35, 1),
             [PropertyID.Laundromat] = new PropertySpec(PropertyID.Laundromat, "Spin City laundromat", "Steady customers every day. Rent and power are the big costs.", 7_500, 420, 0.40, 2),
             [PropertyID.PrintShop] = new PropertySpec(PropertyID.PrintShop, "Inkwell print shop", "Flyers, posters, menus. High margins once the press is paid for.", 12_000, 640, 0.30, 3),
-            [PropertyID.Arcade] = new PropertySpec(PropertyID.Arcade, "Pixel Palace arcade", "The big one: lots of customers, staff on every shift.", 20_000, 1_000, 0.35, 4),
+            [PropertyID.Arcade] = new PropertySpec(PropertyID.Arcade, "Pixel Pier Arcade", "The big one on the Sundial boardwalk: lots of customers, staff on every shift.", 20_000, 1_000, 0.35, 4),
         };
 
         public static PropertySpec Spec(this PropertyID id) => Specs[id];

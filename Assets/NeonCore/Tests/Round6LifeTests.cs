@@ -351,7 +351,7 @@ namespace NeonCore.Tests
         {
             // The heat respray picks any colour; it must never land on a locked meet paint.
             for (int c = 0; c < 40; c++) Check.True(((c % PaintShop.BaseColourCount) + PaintShop.BaseColourCount) % PaintShop.BaseColourCount < PaintShop.BaseColourCount);
-            Check.Equal(PaintShop.BaseColourCount + 3, PaintShop.Colours.Count);
+            Check.Equal(PaintShop.BaseColourCount + 3 + EventPaints.Count, PaintShop.Colours.Count);   // + round 8's event paints
             Check.True(PaintShop.Unlocked(0, new PlayerProgress()));
             Check.False(PaintShop.Unlocked(PaintShop.BaseColourCount, new PlayerProgress()));
         }

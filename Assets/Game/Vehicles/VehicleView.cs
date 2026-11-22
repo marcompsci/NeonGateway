@@ -600,7 +600,9 @@ namespace NeonGateway
         {
             ShowDamage(null);
             SetRims(null);
-            DoorOpen = 0f;
+            for (int d = 0; d < 4; d++) SetDoor(d, 0f);
+            UsePassengerDoors(false);
+            SetTacoTruck(false);
             HasRider = false;
             posed = false;
             throttleIn = brakeIn = 0f;
@@ -679,6 +681,7 @@ namespace NeonGateway
             UpdateLook();
             TickWash(dt);
             if (split != null) UpdateParts(dt);
+            Taco?.Tick(dt);
             UpdateNeedles(speed, dt);
         }
 
@@ -865,25 +868,67 @@ namespace NeonGateway
         /// <summary>Stopped on a bike: where the left foot goes down (world, on the road).</summary>
         public Vector3 FootDownPoint => Root.transform.TransformPoint(new Vector3(-0.36f, 0f, Seat.z + 0.25f));
 
-        // MARK: Door and steering wheel (cut from the body mesh when first needed)
+        // MARK: Round 8 - the taco truck conversion (Vehicles/TacoTruck.cs)
+
+        /// <summary>The Tacoluna kitchen box on this van (null when it's a plain van).</summary>
+        public TacoTruckKit Taco { get; private set; }
+
+        /// <summary>Fits (or removes) the taco truck's box, livery, hatch and menu: the player's own van while they own
+        /// the taco truck business. The hatch is on the kerb side.</summary>
+        public void SetTacoTruck(bool on)
+        {
+            if (on == (Taco != null) || bike) return;
+            if (on) { ForceNear(); Taco = new TacoTruckKit(body, model.Bounds, -DoorSide); }
+            else { Taco.Destroy(); Taco = null; }
+        }
+
+        // MARK: Doors and steering wheel (cut from the body mesh when first needed)
+        //
+        // Round 8: every side door can be cut out, not just the driver's. Door ids: 0 the driver's (front, left), 1 the
+        // front passenger's (right), 3 the rear passenger's on the kerb side (right; four-door bodies only), 2 the rear
+        // door behind the driver (cut with the others, kept shut). Seats: 0 the driver, 1 the front passenger (the
+        // driver's seat mirrored), 2 the rear seat on the kerb side (falls back to seat 1 in a two-door). A car keeps
+        // the driver-only cut (fewer draw calls) until someone uses a passenger door (`UsePassengerDoors`), then swaps to
+        // the all-doors cut; four-door bodies use the same front door line either way, so the swap doesn't show.
+
+        sealed class DoorCut
+        {
+            public Mesh Mesh;
+            public int[] Subs;
+            public Vector3 Hinge;
+            public float Side, Rear, Front, Top;
+        }
 
         sealed class Split
         {
-            public Mesh Body, Door, Wheel, Jamb;
+            public Mesh Body, Wheel, Jamb;
             public int[][] BodyTris;
-            /// <summary>Round 6: the body sub-mesh (material) each sub-mesh of the door, wheel and jamb parts uses -
-            /// the parts carry only the sub-meshes they need (fewer draw calls).</summary>
-            public int[] DoorSubs, WheelSubs, JambSubs;
-            public Vector3 Hinge, WheelCentre;
-            public float Side, DoorRear, DoorTop, DoorFront;
+            /// <summary>Round 6: the body sub-mesh (material) each sub-mesh of the wheel and jamb parts uses - the parts
+            /// carry only the sub-meshes they need (fewer draw calls).</summary>
+            public int[] WheelSubs, JambSubs;
+            public Vector3 WheelCentre;
+            public readonly DoorCut[] Doors = new DoorCut[4];
         }
 
+        /// <summary>Rear bench z (model metres, Tools/vehicles cockpit(rear=...)) of the bodies that have one, and whether
+        /// they have rear doors (a convertible's rear bench is reached through the front door).</summary>
+        static readonly Dictionary<string, (float z, bool doors)> rearSeats = new Dictionary<string, (float, bool)>
+        {
+            ["meridian"] = (-0.85f, true), ["haulmark"] = (-0.25f, true), ["pipit"] = (-0.95f, true), ["bastion"] = (-0.85f, true),
+            ["metrocab"] = (-0.85f, true), ["aerin"] = (-0.9f, true), ["seabreeze"] = (-0.95f, false),
+        };
+
         static readonly Dictionary<string, Split> splits = new Dictionary<string, Split>();
+        static readonly Dictionary<string, Split> splitsAll = new Dictionary<string, Split>();
         Split split;
-        Transform doorPivot, swPivot;
-        MeshRenderer doorRenderer, swRenderer, jambRenderer;
-        Material[] doorMats, swMats, jambMats;
-        float doorOpen;
+        bool splitAll;
+        readonly Transform[] doorPivots = new Transform[4];
+        readonly MeshRenderer[] doorRenderers = new MeshRenderer[4];
+        readonly Material[][] doorMats = new Material[4][];
+        Transform swPivot;
+        MeshRenderer swRenderer, jambRenderer;
+        Material[] swMats, jambMats;
+        readonly float[] doorOpen = new float[4];
 
         /// <summary>The door, wheel and jamb parts take their materials from the body's (by sub-mesh), no allocation.</summary>
         void PartMaterials(Material[] from)
@@ -891,11 +936,11 @@ namespace NeonGateway
             if (split == null) return;
             void Set(MeshRenderer r, Material[] mats, int[] subs)
             {
-                if (r == null || mats == null) return;
+                if (r == null || mats == null || subs == null) return;
                 for (int i = 0; i < subs.Length; i++) mats[i] = subs[i] < from.Length ? from[subs[i]] : from[0];
                 r.sharedMaterials = mats;
             }
-            Set(doorRenderer, doorMats, split.DoorSubs);
+            for (int d = 0; d < 4; d++) if (split.Doors[d] != null) Set(doorRenderers[d], doorMats[d], split.Doors[d].Subs);
             Set(swRenderer, swMats, split.WheelSubs);
             Set(jambRenderer, jambMats, split.JambSubs);
         }
@@ -903,40 +948,77 @@ namespace NeonGateway
         /// <summary>Driver's door: 0 shut .. 1 open (about 68 degrees on its front hinge).</summary>
         public float DoorOpen
         {
-            get => doorOpen;
-            set
-            {
-                doorOpen = Mathf.Clamp01(value);
-                if (doorOpen > 0f && !bike) EnsureSplit();
-                if (doorPivot != null) doorPivot.localRotation = Quaternion.Euler(0f, -split.Side * 68f * doorOpen, 0f);
-            }
+            get => doorOpen[0];
+            set => SetDoor(0, value);
         }
 
+        /// <summary>Door `door` (0 driver, 1 front passenger, 2 rear left, 3 rear right): 0 shut .. 1 open.</summary>
+        public float GetDoor(int door) => door >= 0 && door < 4 ? doorOpen[door] : 0f;
+
+        public void SetDoor(int door, float value)
+        {
+            if (door < 0 || door > 3 || bike) return;
+            value = Mathf.Clamp01(value);
+            if (door != 0 && value > 0f) UsePassengerDoors(true);
+            doorOpen[door] = value;
+            if (doorOpen[door] > 0f) EnsureSplit();
+            if (split != null && doorPivots[door] != null && split.Doors[door] != null)
+                doorPivots[door].localRotation = Quaternion.Euler(0f, -split.Doors[door].Side * 68f * doorOpen[door], 0f);
+        }
+
+        /// <summary>Round 8: cut every side door (true) - before a passenger opens one - or go back to the driver-only
+        /// cut once they're all shut (false; ignored while a passenger door is open).</summary>
+        public void UsePassengerDoors(bool on)
+        {
+            if (bike) return;
+            if (!on && (doorOpen[1] > 0f || doorOpen[2] > 0f || doorOpen[3] > 0f)) return;
+            if (on == splitAll) return;
+            splitAll = on;
+            if (split != null) { TearDownParts(); split = null; EnsureSplit(); }
+        }
+
+        public bool PassengerDoorsCut => splitAll && split != null;
         public bool HasDoor => !bike;
+        /// <summary>A rear seat (the rideshare rider's) and whether it has its own doors.</summary>
+        public bool HasRearSeat => !bike && rearSeats.ContainsKey(ModelName);
+        public bool HasRearDoors => !bike && rearSeats.TryGetValue(ModelName, out var r) && r.doors;
         /// <summary>+1 if the driver's door is on the right (+x), -1 on the left.</summary>
         public float DoorSide => Seat.x >= 0f ? 1f : -1f;
+        /// <summary>The side door `door` is on (+1 right, -1 left).</summary>
+        public float DoorSideOf(int door) => door == 0 || door == 2 ? DoorSide : -DoorSide;
+        /// <summary>The door someone uses to reach `seat` (see the MARK above).</summary>
+        public int DoorForSeat(int seat) => seat <= 0 ? 0 : seat == 2 && HasRearDoors ? 3 : 1;
+        float RearZ => rearSeats.TryGetValue(ModelName, out var r) ? r.z : seatRig.z;
+        /// <summary>The model-space hip point of `seat` (0 driver, 1 front passenger, 2 rear kerb side).</summary>
+        public Vector3 SeatLocal(int seat)
+        {
+            if (seat <= 0 || bike) return bike ? Seat + new Vector3(0f, 0.07f, 0f) : Seat;
+            if (seat == 2 && HasRearSeat) return new Vector3(-Seat.x * 0.94f, Seat.y + 0.03f, RearZ);
+            return new Vector3(-Seat.x, Seat.y, Seat.z);
+        }
+        public Vector3 SeatWorldOf(int seat) => seat <= 0 ? SeatWorld : body.TransformPoint(SeatLocal(seat));
 
         /// <summary>Where someone stands to open the driver's door (world, on the road, behind the door's swing).</summary>
-        public Vector3 DoorStandWorld
+        public Vector3 DoorStandWorld => DoorStandWorldOf(0);
+
+        public Vector3 DoorStandWorldOf(int door)
         {
-            get
-            {
-                var b = model.Bounds;
-                if (bike) return Root.transform.TransformPoint(new Vector3(-0.62f, 0f, Seat.z - 0.05f));
-                float rear = split != null ? split.DoorRear : seatRig.z - 0.5f;
-                return Root.transform.TransformPoint(new Vector3(DoorSide * (b.extents.x + 0.4f), 0f, rear - 0.24f));
-            }
+            var b = model.Bounds;
+            if (bike) return Root.transform.TransformPoint(new Vector3(-0.62f, 0f, Seat.z - 0.05f));
+            var cut = split != null ? split.Doors[door] : null;
+            float rear = cut != null ? cut.Rear : DoorRange(door, out _);
+            return Root.transform.TransformPoint(new Vector3(DoorSideOf(door) * (b.extents.x + 0.4f), 0f, rear - 0.24f));
         }
 
         /// <summary>Where a driver getting out stands once clear of the seat, beside the open door (world, road level).</summary>
-        public Vector3 DoorOutWorld
+        public Vector3 DoorOutWorld => DoorOutWorldOf(0);
+
+        public Vector3 DoorOutWorldOf(int door)
         {
-            get
-            {
-                var b = model.Bounds;
-                if (bike) return Root.transform.TransformPoint(new Vector3(-0.6f, 0f, Seat.z - 0.05f));
-                return Root.transform.TransformPoint(new Vector3(DoorSide * (b.extents.x + 0.36f), 0f, seatRig.z - 0.05f));
-            }
+            var b = model.Bounds;
+            if (bike) return Root.transform.TransformPoint(new Vector3(-0.6f, 0f, Seat.z - 0.05f));
+            float z = door >= 2 ? RearZ : seatRig.z;
+            return Root.transform.TransformPoint(new Vector3(DoorSideOf(door) * (b.extents.x + 0.36f), 0f, z - 0.05f));
         }
 
         /// <summary>Half the body's length and width (for walking round it).</summary>
@@ -944,49 +1026,109 @@ namespace NeonGateway
         public Vector3 CentreWorld => Root.transform.TransformPoint(new Vector3(0f, 0f, model.Bounds.center.z));
 
         /// <summary>The outside door handle (world; moves with the door).</summary>
-        public Vector3 DoorHandleWorld => DoorPoint(new Vector3(0.03f, 0f, 0.15f), 0.6f);
+        public Vector3 DoorHandleWorld => DoorPoint(0, new Vector3(0.03f, 0f, 0.15f), 0.6f);
         /// <summary>The inside of the door near its rear edge, where a seated driver pulls it shut.</summary>
-        public Vector3 DoorInsideWorld => DoorPoint(new Vector3(-0.1f, 0f, 0.28f), 0.55f);
+        public Vector3 DoorInsideWorld => DoorPoint(0, new Vector3(-0.1f, 0f, 0.28f), 0.55f);
         /// <summary>The top of the door's rear edge (where a hand pushes it shut from outside).</summary>
-        public Vector3 DoorEdgeWorld => DoorPoint(new Vector3(0.02f, 0f, 0.03f), 0.92f);
+        public Vector3 DoorEdgeWorld => DoorPoint(0, new Vector3(0.02f, 0f, 0.03f), 0.92f);
+        public Vector3 DoorHandleWorldOf(int door) => DoorPoint(door, new Vector3(0.03f, 0f, 0.15f), 0.6f);
+        public Vector3 DoorInsideWorldOf(int door) => DoorPoint(door, new Vector3(-0.1f, 0f, 0.28f), 0.55f);
+        public Vector3 DoorEdgeWorldOf(int door) => DoorPoint(door, new Vector3(0.02f, 0f, 0.03f), 0.92f);
 
-        /// <summary>A point on the door: x outward, z forward from the rear edge (model metres), y as a
-        /// fraction of the way from the sill to the top of the door.</summary>
-        Vector3 DoorPoint(Vector3 off, float yFrac)
+        /// <summary>A door's z range (model metres): front edge returned, rear edge out. Four-door bodies get a shorter
+        /// front door and a rear door from its rear edge to the rear wheel arch.</summary>
+        float DoorRange(int door, out float front)
+        {
+            float zf = float.MaxValue, zr = float.MinValue, rr = 0.33f;
+            foreach (var (_, p) in wheels)
+            {
+                rr = p.Radius;
+                if (p.Front) zf = Mathf.Min(zf, p.Position.z); else zr = Mathf.Max(zr, p.Position.z);
+            }
+            var b = model.Bounds;
+            if (zf == float.MaxValue) zf = b.max.z - 0.9f;
+            if (zr == float.MinValue) zr = b.min.z + 0.9f;
+            return CutRange(door, seatRig, zf, zr, rr, HasRearDoors, RearZ, out front);
+        }
+
+        static float CutRange(int door, Vector3 seat, float zf, float zr, float rr, bool fourDoor, float rearZ, out float front)
+        {
+            float doorFront = Mathf.Min(seat.z + 0.95f, zf - rr - 0.1f);
+            float doorRear = Mathf.Max(seat.z - 0.5f, zr + rr + 0.1f);
+            if (fourDoor)
+            {
+                // A shorter front door (its rear edge just behind the front seat's back) and a rear door to the wheel arch.
+                doorRear = Mathf.Max(Mathf.Min(seat.z - 0.32f, rearZ + 0.45f), zr + rr + 0.1f);
+                if (door >= 2)
+                {
+                    front = doorRear - 0.012f;
+                    return Mathf.Min(front - 0.45f, Mathf.Max(rearZ - 0.55f, zr + rr + 0.06f));
+                }
+            }
+            front = doorFront;
+            return doorRear;
+        }
+
+        /// <summary>A point on a door: x outward, z forward from the rear edge (model metres), y as a fraction of the way
+        /// from the sill to the top of the door.</summary>
+        Vector3 DoorPoint(int door, Vector3 off, float yFrac)
         {
             var b = model.Bounds;
             if (bike) return Root.transform.TransformPoint(Handlebar);
-            if (split == null)
+            var cut = split != null ? split.Doors[door] : null;
+            float side = DoorSideOf(door);
+            if (cut == null || doorPivots[door] == null)
             {
-                float rear = seatRig.z - 0.45f, top = b.max.y * 0.78f;
-                return body.TransformPoint(new Vector3(DoorSide * (b.extents.x + off.x), Mathf.Lerp(0.35f, top, yFrac), rear + off.z));
+                float rear = DoorRange(door, out _) + 0.05f, top = b.max.y * 0.78f;
+                return body.TransformPoint(new Vector3(side * (b.extents.x + off.x), Mathf.Lerp(0.35f, top, yFrac), rear + off.z));
             }
-            float y = Mathf.Lerp(0.35f, split.DoorTop, yFrac);
-            var local = new Vector3(split.Hinge.x + split.Side * (0.04f + off.x), y, split.DoorRear + off.z) - split.Hinge;
-            return doorPivot.TransformPoint(local);
+            float y = Mathf.Lerp(0.35f, cut.Top, yFrac);
+            var local = new Vector3(cut.Hinge.x + cut.Side * (0.04f + off.x), y, cut.Rear + off.z) - cut.Hinge;
+            return doorPivots[door].TransformPoint(local);
+        }
+
+        void TearDownParts()
+        {
+            void Kill(Object o) { if (o == null) return; if (Application.isPlaying) Object.Destroy(o); else Object.DestroyImmediate(o); }
+            for (int d = 0; d < 4; d++)
+            {
+                if (doorPivots[d] != null) Kill(doorPivots[d].gameObject);
+                doorPivots[d] = null; doorRenderers[d] = null; doorMats[d] = null;
+            }
+            if (swPivot != null) Kill(swPivot.gameObject);
+            if (jambRenderer != null) Kill(jambRenderer.gameObject);
+            swPivot = null; swRenderer = null; jambRenderer = null; swMats = null; jambMats = null;
         }
 
         void EnsureSplit()
         {
             if (split != null || bike) return;
             ForceNear();
-            if (!splits.TryGetValue(model.Name, out split))
+            var cache = splitAll ? splitsAll : splits;
+            if (!cache.TryGetValue(model.Name, out split))
             {
-                split = BuildSplit(model, baseMesh, seatRig, SteeringWheel, wheelRadiusRig, hasWheelRig, wheels);
-                splits[model.Name] = split;
+                split = BuildSplit(model, baseMesh, seatRig, SteeringWheel, wheelRadiusRig, hasWheelRig, wheels, splitAll, HasRearDoors, RearZ);
+                cache[model.Name] = split;
             }
             if (split == null) return;
-            if (bodyFilter.sharedMesh == baseMesh) bodyFilter.sharedMesh = split.Body;
-            else if (dented != null && bodyFilter.sharedMesh == dented)
+            if (dented != null && bodyFilter.sharedMesh == dented)
                 for (int k = 0; k < split.BodyTris.Length; k++) dented.SetTriangles(split.BodyTris[k], k, false);
-            doorPivot = new GameObject("Door").transform;
-            doorPivot.SetParent(body, false);
-            doorPivot.localPosition = split.Hinge;
-            var dgo = new GameObject("Panel");
-            dgo.transform.SetParent(doorPivot, false);
-            dgo.AddComponent<MeshFilter>().sharedMesh = split.Door;
-            doorRenderer = dgo.AddComponent<MeshRenderer>();
-            doorMats = new Material[split.DoorSubs.Length];
+            else bodyFilter.sharedMesh = split.Body;
+            for (int d = 0; d < 4; d++)
+            {
+                var cut = split.Doors[d];
+                if (cut == null) continue;
+                var pivot = new GameObject(d == 0 ? "Door" : "Door" + d).transform;
+                pivot.SetParent(body, false);
+                pivot.localPosition = cut.Hinge;
+                var dgo = new GameObject("Panel");
+                dgo.transform.SetParent(pivot, false);
+                dgo.AddComponent<MeshFilter>().sharedMesh = cut.Mesh;
+                doorRenderers[d] = dgo.AddComponent<MeshRenderer>();
+                doorMats[d] = new Material[cut.Subs.Length];
+                doorPivots[d] = pivot;
+                pivot.localRotation = Quaternion.Euler(0f, -cut.Side * 68f * doorOpen[d], 0f);
+            }
             if (split.Wheel != null)
             {
                 swPivot = new GameObject("SteeringWheel").transform;
@@ -1001,7 +1143,7 @@ namespace NeonGateway
             }
             if (split.Jamb != null)
             {
-                // Round 6: the door opening's jambs, sill, header and floor (solid with the door open).
+                // Round 6: the door openings' jambs, sills, headers and floor (solid with a door open).
                 var jgo = new GameObject("Jamb");
                 jgo.transform.SetParent(body, false);
                 jgo.AddComponent<MeshFilter>().sharedMesh = split.Jamb;
@@ -1021,7 +1163,8 @@ namespace NeonGateway
             if (swPivot != null) swPivot.localRotation = Quaternion.Euler(0f, 0f, -SteeringWheelAngle);
         }
 
-        static Split BuildSplit(VehicleLibrary.Model m, Mesh mesh, Vector3 seat, Vector3 sw, float swR, bool hasWheel, List<(Transform t, VehicleLibrary.RigPoint p)> wheels)
+        static Split BuildSplit(VehicleLibrary.Model m, Mesh mesh, Vector3 seat, Vector3 sw, float swR, bool hasWheel, List<(Transform t, VehicleLibrary.RigPoint p)> wheels,
+                                bool all, bool fourDoor, float rearZ)
         {
             var verts = mesh.vertices;
             var norms = mesh.normals;
@@ -1035,22 +1178,27 @@ namespace NeonGateway
             }
             if (zf == float.MaxValue) zf = b.max.z - 0.9f;
             if (zr == float.MinValue) zr = b.min.z + 0.9f;
-            float doorFront = Mathf.Min(seat.z + 0.95f, zf - rr - 0.1f);
-            float doorRear = Mathf.Max(seat.z - 0.5f, zr + rr + 0.1f);
+            // The doors to cut: (side, front, rear).
+            int nd = all ? (fourDoor ? 4 : 2) : 1;
+            var dSide = new float[4]; var dFront = new float[4]; var dRear = new float[4];
+            for (int d = 0; d < nd; d++)
+            {
+                dSide[d] = d == 0 || d == 2 ? side : -side;
+                dRear[d] = CutRange(d, seat, zf, zr, rr, fourDoor, rearZ, out dFront[d]);
+            }
             float yMin = rr * 0.6f, yMax = b.max.y - 0.05f;
             float xMin = b.extents.x * 0.45f;
             int subs = mesh.subMeshCount;
             var bodyTris = new int[subs][];
-            var doorTris = new List<int>[subs];
+            var doorTris = new List<int>[4][];
+            for (int d = 0; d < 4; d++) { doorTris[d] = new List<int>[subs]; for (int k = 0; k < subs; k++) doorTris[d][k] = new List<int>(); }
             var wheelTris = new List<int>[subs];
-            float doorTop = 0f, hingeX = 0f;
-            int doorCount = 0;
+            var doorTop = new float[4]; var hingeX = new float[4]; var doorCount = new int[4];
             var uvs = mesh.uv;
             for (int k = 0; k < subs; k++)
             {
                 var idx = mesh.GetTriangles(k);
                 var keep = new List<int>(idx.Length);
-                doorTris[k] = new List<int>();
                 wheelTris[k] = new List<int>();
                 var subSlot = m.Slots[k];
                 bool atlas = subSlot == VehicleLibrary.Slot.Atlas;
@@ -1070,51 +1218,70 @@ namespace NeonGateway
                         wheelTris[k].Add(i0); wheelTris[k].Add(i1); wheelTris[k].Add(i2);
                         continue;
                     }
+                    bool taken = false;
                     if (doorSlot || cardSlot)
                     {
-                        bool inside = true;
-                        for (int q = 0; q < 3 && inside; q++)
-                        {
-                            var v = q == 0 ? a : q == 1 ? c1 : c2;
-                            inside = v.x * side > xMin && v.z < doorFront && v.z > doorRear && v.y > yMin && v.y < yMax;
-                        }
                         var n = norms[i0] + norms[i1] + norms[i2];
-                        if (inside && (doorSlot ? n.x * side > 0.35f * n.magnitude : n.x * side < -0.35f * n.magnitude && Mathf.Min(a.x * side, Mathf.Min(c1.x * side, c2.x * side)) > b.extents.x * 0.7f))
+                        for (int d = 0; d < nd && !taken; d++)
                         {
-                            doorTris[k].Add(i0); doorTris[k].Add(i1); doorTris[k].Add(i2);
-                            doorTop = Mathf.Max(doorTop, Mathf.Max(a.y, Mathf.Max(c1.y, c2.y)));
-                            hingeX = side > 0 ? Mathf.Max(hingeX, Mathf.Max(a.x, Mathf.Max(c1.x, c2.x))) : Mathf.Min(hingeX, Mathf.Min(a.x, Mathf.Min(c1.x, c2.x)));
-                            doorCount++;
-                            continue;
+                            float s = dSide[d];
+                            bool inside = true;
+                            for (int q = 0; q < 3 && inside; q++)
+                            {
+                                var v = q == 0 ? a : q == 1 ? c1 : c2;
+                                inside = v.x * s > xMin && v.z < dFront[d] && v.z > dRear[d] && v.y > yMin && v.y < yMax;
+                            }
+                            if (!inside) continue;
+                            if (!(doorSlot ? n.x * s > 0.35f * n.magnitude : n.x * s < -0.35f * n.magnitude && Mathf.Min(a.x * s, Mathf.Min(c1.x * s, c2.x * s)) > b.extents.x * 0.7f)) continue;
+                            doorTris[d][k].Add(i0); doorTris[d][k].Add(i1); doorTris[d][k].Add(i2);
+                            doorTop[d] = Mathf.Max(doorTop[d], Mathf.Max(a.y, Mathf.Max(c1.y, c2.y)));
+                            hingeX[d] = s > 0 ? Mathf.Max(hingeX[d], Mathf.Max(a.x, Mathf.Max(c1.x, c2.x))) : Mathf.Min(hingeX[d], Mathf.Min(a.x, Mathf.Min(c1.x, c2.x)));
+                            doorCount[d]++;
+                            taken = true;
                         }
                     }
+                    if (taken) continue;
                     keep.Add(i0); keep.Add(i1); keep.Add(i2);
                 }
                 bodyTris[k] = keep.ToArray();
             }
-            if (doorCount < 6) return null;
-            var split = new Split
+            if (doorCount[0] < 6) return null;
+            // A door with too few triangles to be one goes back into the body.
+            for (int d = 1; d < nd; d++)
             {
-                BodyTris = bodyTris, Side = side, DoorRear = doorRear, DoorFront = doorFront, DoorTop = doorTop,
-                Hinge = new Vector3(hingeX - side * 0.04f, 0f, doorFront),
-                WheelCentre = sw,
-            };
+                if (doorCount[d] >= 6) continue;
+                for (int k = 0; k < subs; k++)
+                {
+                    if (doorTris[d][k].Count == 0) continue;
+                    var l = new List<int>(bodyTris[k]); l.AddRange(doorTris[d][k]); bodyTris[k] = l.ToArray();
+                    doorTris[d][k].Clear();
+                }
+                doorCount[d] = 0;
+            }
+            var split = new Split { BodyTris = bodyTris, WheelCentre = sw };
             split.Body = Object.Instantiate(mesh);
-            split.Body.name = mesh.name + " (doorless)";
+            split.Body.name = mesh.name + (all ? " (doorless)" : " (driver door cut)");
             for (int k = 0; k < subs; k++) split.Body.SetTriangles(bodyTris[k], k, false);
-            var door = new PartMesh(verts, norms, uvs, split.Hinge);
-            for (int k = 0; k < subs; k++) door.Copy(k, doorTris[k]);
             int paintSub = System.Array.IndexOf(m.Slots, VehicleLibrary.Slot.Paint);
             if (paintSub < 0) paintSub = System.Array.IndexOf(m.Slots, VehicleLibrary.Slot.Livery);
             int atlasSub = System.Array.IndexOf(m.Slots, VehicleLibrary.Slot.Atlas);
             int glassSub = System.Array.IndexOf(m.Slots, VehicleLibrary.Slot.Glass);
-            Mesh jamb = null;
-            int[] jambSubs = null;
-            if (paintSub >= 0 && atlasSub >= 0)
-                jamb = Openings(verts, doorTris, glassSub, paintSub, atlasSub, side, doorRear, doorFront, doorTop, seat, b, split.Hinge, door, out jambSubs);
-            split.Door = door.Bake(mesh.name + " door", out split.DoorSubs);
-            split.Jamb = jamb;
-            split.JambSubs = jambSubs;
+            var jamb = new PartMesh(null, null, null, Vector3.zero);
+            for (int d = 0; d < nd; d++)
+            {
+                if (doorCount[d] < 6) continue;
+                var cut = new DoorCut { Side = dSide[d], Rear = dRear[d], Front = dFront[d], Top = doorTop[d] };
+                // The hinge on the door's front edge (every door here is front-hinged).
+                cut.Hinge = new Vector3(hingeX[d] - dSide[d] * 0.04f, 0f, dFront[d]);
+                var door = new PartMesh(verts, norms, uvs, cut.Hinge);
+                for (int k = 0; k < subs; k++) door.Copy(k, doorTris[d][k]);
+                var seatHere = d >= 2 ? new Vector3(seat.x, seat.y, rearZ) : seat;
+                if (paintSub >= 0 && atlasSub >= 0)
+                    Openings(verts, doorTris[d], glassSub, paintSub, atlasSub, dSide[d], dRear[d], dFront[d], doorTop[d], seatHere, b, cut.Hinge, door, jamb);
+                cut.Mesh = door.Bake(mesh.name + " door" + d, out cut.Subs);
+                split.Doors[d] = cut;
+            }
+            if (jamb.Count > 0) split.Jamb = jamb.Bake("jamb", out split.JambSubs);
             bool anyWheel = false;
             foreach (var l in wheelTris) anyWheel |= l.Count > 0;
             if (anyWheel)
@@ -1127,14 +1294,14 @@ namespace NeonGateway
         }
 
         /// <summary>
-        /// Round 6: what the cut-out door leaves behind, so the opening looks solid from outside and in. The body gets
+        /// Round 6: what a cut-out door leaves behind, so the opening looks solid from outside and in. The body gets
         /// the hinge-pillar and lock-pillar faces (painted, the door's depth deep), the header over the window, a sill
         /// with a dark scuff plate and a carpeted floor across to the tunnel; the door gets its own depth - front, rear
         /// and bottom edges, the window ledge (rubber) and an inner card - all following the door skin's measured
-        /// profile (outer half-width per height). Returns the jamb mesh (body space, two sub-meshes: paint, atlas).
+        /// profile (outer half-width per height). Adds to `j` (body space, sub-meshes paint and atlas).
         /// </summary>
-        static Mesh Openings(Vector3[] verts, List<int>[] doorTris, int glassSub, int paintSub, int atlasSub, float side,
-                             float rear, float front, float top, Vector3 seat, Bounds b, Vector3 hinge, PartMesh door, out int[] jambSubs)
+        static void Openings(Vector3[] verts, List<int>[] doorTris, int glassSub, int paintSub, int atlasSub, float side,
+                             float rear, float front, float top, Vector3 seat, Bounds b, Vector3 hinge, PartMesh door, PartMesh j)
         {
             // The door skin's outer half-width per height (14 bands), from its own vertices.
             const int Bands = 14;
@@ -1145,7 +1312,7 @@ namespace NeonGateway
                     yBot = Mathf.Min(yBot, verts[i].y);
                     if (k == glassSub) belt = Mathf.Min(belt, verts[i].y);
                 }
-            if (yBot >= top) { jambSubs = null; return null; }
+            if (yBot >= top) return;
             if (belt == float.MaxValue || belt < yBot + 0.2f) belt = Mathf.Lerp(yBot, top, 0.55f);
             float band = (top - yBot) / Bands;
             // per height band: the outermost door-skin vertex within a slice of z (the edge being modelled), gaps
@@ -1198,7 +1365,6 @@ namespace NeonGateway
             var outward = new Vector3(side, 0f, 0f);
 
             // --- the body: pillars, header, sill, floor
-            var j = new PartMesh(null, null, null, Vector3.zero);
             float sill = Mathf.Clamp(seat.y - 0.24f, yBot + 0.07f, belt - 0.15f);
             float floorY = Mathf.Max(yBot + 0.02f, sill - 0.09f);
             float zf = front - 0.004f, zr = rear + 0.004f;
@@ -1230,7 +1396,6 @@ namespace NeonGateway
             // floor: carpet from the sill across to the middle of the car, the length of the opening
             float fx = sx - Depth - 0.05f;
             j.Quad(atlasSub, P(fx, floorY, zr - 0.1f), P(0.02f, floorY, zr - 0.1f), P(0.02f, floorY, zf + 0.15f), P(fx, floorY, zf + 0.15f), Vector3.up, carpet);
-            var jamb = j.Bake("jamb", out jambSubs);
 
             // --- the door: its depth and inner card (door space = body space minus the hinge)
             var o = -hinge;
@@ -1258,7 +1423,6 @@ namespace NeonGateway
             door.Quad(paintSub, P(xb, yBot, dr) + o, P(xb - Depth, yBot, dr) + o, P(xb - Depth, yBot, df) + o, P(xb, yBot, df) + o, Vector3.down, Vector2.zero);
             float xl = X(belt);
             door.Quad(atlasSub, P(xl, belt, dr) + o, P(xl - Depth, belt, dr) + o, P(xl - Depth, belt, df) + o, P(xl, belt, df) + o, Vector3.up, trim);
-            return jamb;
         }
 
         /// <summary>A compact mesh from some triangles of the body plus extra quads: only the sub-meshes that have
@@ -1273,6 +1437,7 @@ namespace NeonGateway
             readonly List<Vector2> u = new List<Vector2>();
             readonly List<List<int>> t = new List<List<int>>();
             readonly List<int> src = new List<int>();
+            public int Count => v.Count;
 
             public PartMesh(Vector3[] verts, Vector3[] norms, Vector2[] uvs, Vector3 origin)
             {

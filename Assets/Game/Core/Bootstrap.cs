@@ -187,6 +187,7 @@ namespace NeonGateway
             ApplySettings();
             yield return (0.9f, "Almost there");
             InitUx();   // Round 6 (UI/UxFeatures.cs)
+            foreach (var step in PerfBootSteps()) yield return step;   // Round 8 (Render/PerfFeatures.cs): rooms, spares, shader warm-up
             Application.lowMemory -= OnLowMemory;
             Application.lowMemory += OnLowMemory;
 
@@ -322,7 +323,7 @@ namespace NeonGateway
             Haptics.Enabled = s.Haptics;
             Audio.Apply(s);
             Controls.SetLeftHanded(s.LeftHanded);
-            Application.targetFrameRate = s.FrameRate;
+            Application.targetFrameRate = PowerMode.FrameRate(s.FrameRate);   // Round 8: battery saver / heat cap
             ApplyQuality();
             // Round 4: the hills, the mountains and the bridge are on the skyline (the chunks' LODs keep it cheap).
             Camera.Cam.farClipPlane = s.Graphics == GraphicsQuality.Performance ? 1800f : 3000f;
@@ -337,7 +338,7 @@ namespace NeonGateway
             // The URP asset is shared with the Editor project, so only change it on the device.
             if (!Application.isEditor && GraphicsSettings.currentRenderPipeline is UniversalRenderPipelineAsset urp)
             {
-                urp.renderScale = s.RenderScale * Quality.RenderScale;
+                urp.renderScale = s.RenderScale * Quality.RenderScale * PowerMode.RenderScale;
                 urp.shadowDistance = (s.Graphics == GraphicsQuality.Performance ? 35f : 70f) * Quality.ShadowScale;
             }
         }
@@ -347,6 +348,7 @@ namespace NeonGateway
             if (!paused || Session == null || !bootDone) return;
             if (State == Mode.Playing) OpenPause();
             Session.Save();
+            SaveBridge.Flush();   // Round 8: the background save worker finishes before iOS may suspend us
         }
 
         void OnApplicationFocus(bool focused)
@@ -355,7 +357,7 @@ namespace NeonGateway
             if (!focused && !Application.isEditor && State == Mode.Playing && Session != null && bootDone) OpenPause();
         }
 
-        void OnApplicationQuit() => Session?.Save();
+        void OnApplicationQuit() { Session?.Save(); SaveBridge.Flush(); }
 
         void OnLowMemory()
         {
@@ -413,6 +415,7 @@ namespace NeonGateway
 
         public void Tick(float dt)
         {
+            PerfFrame(dt);   // Round 8: spawn budget, hitch counters, screen name, power (Render/PerfFeatures.cs)
             ReadKeyboard();
             bool frozen = Frozen;
             if (!frozen)
@@ -773,7 +776,7 @@ namespace NeonGateway
             bool night = sky.Night > 0.35f;
             var camPos = Camera.Cam.transform.position;
             var camSim = Units.ToSim(camPos);
-            float cullCars = CullCars * Units.PointsPerMetre, cullPeople = CullPeople * Quality.CrowdScale * Units.PointsPerMetre;
+            float cullCars = CullCars * Units.PointsPerMetre, cullPeople = CullPeople * Quality.CrowdScale * PowerMode.CrowdScale * Units.PointsPerMetre;
             carsDrawn = peopleDrawn = 0;
             Fx.BeginFrame(Camera.Cam);
             int mine = City.CurrentVehicleIndex ?? -1;
@@ -792,10 +795,14 @@ namespace NeonGateway
                 if (far) { view?.SetVisible(false); continue; }
                 if (view == null)
                 {
+                    // Round 8: building cars is spread over frames (near ones and the player's never wait).
+                    if (i != mine && !FrameBudget.TrySpawn(camDist < cullCars * 0.25f)) continue;
+                    long built = FrameBudget.Begin();
                     view = vehiclePool.Get(ModelFor(v.Model), ColourFor(v), v.Model == VehicleID.HarborPatrol);
                     carViews[i] = view;
                     if (ownedSlot.TryGetValue(i, out int slot)) ApplyPaint(view, slot);
                     ApplyLook(view, i);
+                    FrameBudget.End(built);
                 }
                 view.SetVisible(true);
                 carsDrawn++;
@@ -864,17 +871,24 @@ namespace NeonGateway
                 var p = crowd[i];
                 if (!p.IsOut && p.Mode != PedestrianMode.Down) continue;
                 seen.Add(p.Id);
-                bool far = (p.Position - camSim).Length > cullPeople;
+                double dist = (p.Position - camSim).Length;
+                bool far = dist > cullPeople;
                 people.TryGetValue(p.Id, out var h);
                 if (far)
                 {
                     if (h != null && h.Root.activeSelf) h.Root.SetActive(false);
+                    // Round 8: on a frame that built nothing, dress someone just beyond the draw distance (hidden).
+                    else if (h == null && dist < cullPeople * 1.3f && FrameBudget.Ahead()) PrebuildPerson(p);
                     continue;
                 }
                 if (h == null)
                 {
-                    h = humanPool.Get(HumanLook.Random((ulong)(p.Id * 7919 + p.Look * 31 + 1)));
+                    // Round 8: one body per frame (more within the 3 ms budget; anyone close never waits).
+                    if (!FrameBudget.TrySpawn(dist < cullPeople * 0.35f)) continue;
+                    long built = FrameBudget.Begin();
+                    h = humanPool.Get(PedestrianLook(p));
                     people[p.Id] = h;
+                    FrameBudget.End(built);
                 }
                 else if (!h.Root.activeSelf) h.Root.SetActive(true);
                 PosePedestrian(p, h, dt);

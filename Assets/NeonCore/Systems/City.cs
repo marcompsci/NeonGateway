@@ -546,7 +546,7 @@ namespace NeonCore
             spec.TurnRate *= NeonCore.Skills.SteeringMultiplier(Skills.Driving);
             v.State = VehicleDynamics.Step(v.State, input, spec, dt);
             Stats.Driven += v.State.Speed * dt;
-            var contact = Collision.Resolve(v.State, v.Spec.Radius, District.Solids(v.State.Position, v.Spec.Radius));
+            var contact = Collision.Resolve(v.State, v.Spec.Radius, District.SolidsNear(v.State.Position, v.Spec.Radius));
             v.State = contact.State;
             if (contact.ImpactSpeed > 90 && impactCooldown <= 0)
             {
@@ -632,7 +632,7 @@ namespace NeonCore
                 body.Heading = Math.IEEERemainder(
                     Math.Abs(error) <= turn ? wanted : body.Heading + (error > 0 ? turn : -turn), 2 * Math.PI);
             }
-            body = Collision.Resolve(body, FootDynamics.Radius, District.Solids(body.Position, FootDynamics.Radius), 0).State;
+            body = Collision.Resolve(body, FootDynamics.Radius, District.SolidsNear(body.Position, FootDynamics.Radius), 0).State;
             // Vehicles are solid to walk into.
             foreach (var v in Vehicles)
             {
@@ -645,10 +645,15 @@ namespace NeonCore
             Foot = body;
         }
 
+        readonly HashSet<int> drivenScratch = new HashSet<int>();
+
         /// <summary>Parked vehicles that got shoved slide to a stop and stay out of walls.</summary>
         void SettleParkedVehicles()
         {
-            var driven = TrafficVehicles;
+            // Round 8: a kept set (TrafficVehicles builds a new one, through LINQ, every call).
+            var driven = drivenScratch;
+            driven.Clear();
+            for (int t = 0; t < Traffic.Count; t++) driven.Add(Traffic[t].Vehicle);
             for (int j = 0; j < Vehicles.Count; j++)
             {
                 if (j == CurrentVehicleIndex || Vehicles[j].Retired || driven.Contains(j)) continue;
@@ -656,7 +661,7 @@ namespace NeonCore
                 if (!(s.Velocity.Length > 0.5)) continue;
                 s.Velocity = s.Velocity * 0.9;
                 s.Position += s.Velocity * VehicleDynamics.FixedStep;
-                s = Collision.Resolve(s, Vehicles[j].Spec.Radius, District.Solids(s.Position, Vehicles[j].Spec.Radius)).State;
+                s = Collision.Resolve(s, Vehicles[j].Spec.Radius, District.SolidsNear(s.Position, Vehicles[j].Spec.Radius)).State;
                 Vehicles[j].State = s;
             }
         }
@@ -997,9 +1002,13 @@ namespace NeonCore
             return new List<CityEvent> { CityEvent.PickedUp(pickup.Weapon, Inventory.AmmoFor(pickup.Weapon) - before) };
         }
 
+        readonly HashSet<int> pickupsGone = new HashSet<int>();
+
         void CollectPickups(List<CityEvent> events, double dt)
         {
-            var gone = new HashSet<int>();
+            // Round 8: a kept set, and the RemoveAll below reads the field (a captured local cost a set and a closure every step).
+            var gone = pickupsGone;
+            gone.Clear();
             for (int i = 0; i < Pickups.Count; i++)
             {
                 var p = Pickups[i];
@@ -1053,7 +1062,7 @@ namespace NeonCore
                 Pickups[i] = p;
                 events.Add(CityEvent.PickedUp(weapon, gained));
             }
-            if (gone.Count > 0) Pickups.RemoveAll(p => gone.Contains(p.Id));
+            if (gone.Count > 0) Pickups.RemoveAll(p => pickupsGone.Contains(p.Id));
         }
     }
 }

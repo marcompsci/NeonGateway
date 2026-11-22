@@ -10,6 +10,7 @@ Run this before every TestFlight upload. A failing or skipped step never counts 
    - EditMode tests: `failed="0"` (the NeonCore tests: 330 in the cloud run of 21 Nov)
    - renders OK
    - smoke test `OK`, including `knockout ... recovered=True` and the nine round-6 lines (`messages`, `map filters`, `retry`, `difficulty`, `spatial audio`, `stations`, `replay`, `save slots`, `help` ... `ok`)
+   - from 0.21.0 also the five round-8 UX lines (`app unlocks`, `notification centre`, `controller remap`, `haptics`, `spanish` ... `ok`) and the round-8 performance lines (`prewarm`, `hitch journal`, `crash guard`, `atomic save`, `battery saver` ... `ok`)
 3. Build, archive and gate without installing:
    `touch Logs/ios_noinstall Logs/ios_archive Logs/ios_request Logs/check_request`
    and wait for `DONE.` in `Logs/ios/SUMMARY.txt`.
@@ -28,6 +29,7 @@ What the gate checks:
 - 1024 px icon with no alpha
 - signing type and a Release archive
 - scans: secrets, key or profile files in the project, networking code, brand names, Unity data services switched off
+- round 8: no system-notification code anywhere (the notification centre is in-game), the localization tables are plain data with matching placeholders, Spanish declared in Info.plist (MANUAL until it is)
 
 ## B. Manual (Omari)
 
@@ -39,6 +41,8 @@ What the gate checks:
   - get knocked out
   - switch to another app and back
   - lock and unlock the phone
+- [ ] From 0.21.0, Settings › Language › Español on an iPhone with a 1334x750 screen (SE / 8) and on a notch iPhone: title, pause, every settings row, the phone's tiles, bell and notification centre, the remap screen, help chips, results and toasts fit (no text spilling out or cut off). Then back to English.
+- [ ] From 0.21.0, App Store Connect → the Spanish (Mexico) listing (see `app-review-notes.md`), once the binary declares Spanish.
 - [ ] No Unity logo anywhere: the home-screen icon is the Neon Getaway sunset.
 - [ ] Signing for upload: App Store distribution (needs your OK before the project's signing changes).
 - [ ] App Store Connect → Agreements: the Free/Paid apps agreement is active (external testing needs it).

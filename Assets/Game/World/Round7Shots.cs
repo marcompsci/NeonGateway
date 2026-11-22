@@ -54,6 +54,7 @@ namespace NeonGateway
             for (int k = 0; k < 60; k++) boat.Pose(new Vector3(845f, 0f, 8f - k * 0.25f), 180f, 0.3f, 0.5f, k / 30f, 1f / 30f);
             Debug.Log($"[NG R7] marina: {city?.MarinaBoats} moored, {city?.Buoys} buoys, jet ski {ski.DrawCalls} draws, boat {boat.DrawCalls} draws");
             var at = city != null ? city.MarinaPoint : new Vector3(825f, 0f, 14f);
+            Round8Shots.ScanLongEdges(new Vector3(840f, 0f, 5f), 40f, 25f);   // round 8: the stray line across the water
             return (new Vector3(852f, 5.5f, -12f), at + new Vector3(-3f, 0.5f, 12f), 50f);
         }
 
@@ -78,7 +79,9 @@ namespace NeonGateway
             }
             Debug.Log($"[NG R7] boats: wake points boat {boat.WakePoints}, jet ski {ski.WakePoints}");
             var focus = (boat.Position + ski.Position) * 0.5f;
-            return (focus + new Vector3(22f, 4.5f, 26f), focus + new Vector3(-2f, 0f, -4f), 46f);
+            // Round 8: closer and from the side, so the hulls fill the frame and the wakes run back from them.
+            var dir = new Vector3(0.59f, 0f, 0.8f); var left = new Vector3(-0.8f, 0f, 0.59f);
+            return (focus + dir * 13f + left * 15f + Vector3.up * 5f, focus - dir * 5f, 46f);
         }
 
         static (Vector3, Vector3, float) CanyonRoad(Transform root)

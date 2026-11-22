@@ -24,7 +24,7 @@ namespace NeonGateway.EditorTools
         public const string Bundle = "com.phoronomicstudios.neongetaway";
         public const string Team = "X6LZQ3FS36";
         public const string Profile = "76558bca-ef0f-41f4-a012-af491bf71026";
-        public const string Version = "0.20.0";
+        public const string Version = "0.21.0";
         const string MainScene = "Assets/Scenes/Main.unity";
 
         [MenuItem("Neon Getaway/Setup Project")]
@@ -62,6 +62,10 @@ namespace NeonGateway.EditorTools
                 PlayerSettings.SplashScreen.show = false;
                 PlayerSettings.SplashScreen.backgroundColor = LoadingScreen.Background;
                 Application.targetFrameRate = 60;
+                // Round 8: CPU (main/render thread) and GPU frame times in release builds for PerfLog's report and
+                // hitch journal, and the incremental garbage collector (collections in slices, not one long pause).
+                PlayerSettings.enableFrameTimingStats = true;
+                PlayerSettings.gcIncremental = true;
 
                 // URP: the mobile asset everywhere (the template's PC asset stays for the Editor's Game view).
                 var mobile = AssetDatabase.LoadAssetAtPath<RenderPipelineAsset>("Assets/Settings/Mobile_RPAsset.asset");
@@ -93,6 +97,7 @@ namespace NeonGateway.EditorTools
                 SetIcon();
                 DisableEngineDiagnostics();
                 MakeMaterials();
+                MakeShaderVariants();   // Round 8
                 MakeScene();
                 AssetDatabase.SaveAssets();
                 Debug.Log("[NG Setup] OK");
@@ -231,6 +236,42 @@ namespace NeonGateway.EditorTools
             }
             var ui = Shader.Find("UI/Default");
             if (ui != null) Save(new Material(ui) { name = "NGUI" }, "NGUI");
+        }
+
+        /// <summary>
+        /// Round 8: Resources/NGShaderVariants - every base material's keyword set (plus the keyword sets the game turns
+        /// on at runtime: emission, normal maps, alpha-clipped hair cards), each with the main-light-shadow and
+        /// additional-light keyword sets the city uses by day and by night, for the forward, unlit and shadow passes.
+        /// ShaderPrewarm compiles these behind the loading screen. Variants a shader doesn't have are skipped.
+        /// </summary>
+        static void MakeShaderVariants()
+        {
+            var svc = new ShaderVariantCollection();
+            var extras = new[] { new string[0], new[] { "_EMISSION" }, new[] { "_NORMALMAP" }, new[] { "_ALPHATEST_ON" }, new[] { "_NORMALMAP", "_ALPHATEST_ON" } };
+            var globals = new[] { new string[0], new[] { "_MAIN_LIGHT_SHADOWS_CASCADE" }, new[] { "_MAIN_LIGHT_SHADOWS_CASCADE", "_ADDITIONAL_LIGHTS" },
+                                  new[] { "_MAIN_LIGHT_SHADOWS_CASCADE", "_SHADOWS_SOFT" }, new[] { "_MAIN_LIGHT_SHADOWS_CASCADE", "_SHADOWS_SOFT", "_ADDITIONAL_LIGHTS" } };
+            var passes = new[] { PassType.ScriptableRenderPipeline, PassType.ScriptableRenderPipelineDefaultUnlit, PassType.ShadowCaster };
+            int tried = 0;
+            foreach (var path in Directory.GetFiles("Assets/Resources/Materials", "*.mat"))
+            {
+                var m = AssetDatabase.LoadAssetAtPath<Material>(path.Replace('\\', '/'));
+                if (m == null || m.shader == null || m.shader.name.StartsWith("UI/") || m.shader.name.StartsWith("Skybox/")) continue;
+                bool lit = m.shader.name == "Universal Render Pipeline/Lit";
+                foreach (var extra in lit ? extras : new[] { new string[0] })
+                    foreach (var g in globals)
+                        foreach (var pass in passes)
+                        {
+                            var kws = m.shaderKeywords.Concat(extra).Concat(g).Distinct().ToArray();
+                            tried++;
+                            try { svc.Add(new ShaderVariantCollection.ShaderVariant(m.shader, pass, kws)); }
+                            catch (Exception) { }   // the shader has no such pass or keyword set
+                        }
+            }
+            const string path0 = "Assets/Resources/NGShaderVariants.shadervariants";
+            var old = AssetDatabase.LoadAssetAtPath<ShaderVariantCollection>(path0);
+            if (old != null) { EditorUtility.CopySerialized(svc, old); EditorUtility.SetDirty(old); }
+            else AssetDatabase.CreateAsset(svc, path0);
+            Debug.Log($"[NG Setup] shader variants: {svc.variantCount} in {svc.shaderCount} shaders ({tried} combinations tried)");
         }
 
         static void Save(Material m, string name)

@@ -23,7 +23,9 @@ namespace NeonGateway
             // Round 7 (UI/SocialPhone.cs).
             Friends, Challenges, Dog,
             // Round 7 side hustles (UI/HustlePhone.cs).
-            Rideshare, Hustle, Flips }
+            Rideshare, Hustle, Flips,
+            // Round 8 events and collectibles (UI/EventsPhone.cs).
+            Calendar, Collect }
 
         public readonly Fader Fader;
         public event Action Closed;
@@ -74,6 +76,9 @@ namespace NeonGateway
             (App.Rideshare, Rideshare.AppName.ToUpperInvariant(), Icons.Kind.Taxi, new Color(1f, 0.84f, 0.3f)),
             (App.Hustle, "HUSTLE", Icons.Kind.Jobs, new Color(0.45f, 1f, 0.6f)),
             (App.Flips, "FLIPS", Icons.Kind.Homes, new Color(0.25f, 0.96f, 0.93f)),
+            // Round 8 events and collectibles (UI/EventsPhone.cs).
+            (App.Calendar, "CALENDAR", Icons.Kind.Star, new Color(1f, 0.62f, 0.25f)),
+            (App.Collect, "COLLECT", Icons.Kind.Compass, new Color(1f, 0.3f, 0.72f)),
             (App.Home, "SETTINGS", Icons.Kind.Settings, new Color(0.8f, 0.8f, 0.9f)),
         };
 
@@ -118,6 +123,7 @@ namespace NeonGateway
                 var name = Ui.Label(tile.rectTransform, a.name, 21, Ui.Cream, TextAnchor.LowerCenter);
                 Ui.Stretch(name.rectTransform, 0, 0, 0, 12);
                 if (a.app == App.Messages) AddBadge(tile.rectTransform);
+                RegisterTile(a.app, a.name, tile.rectTransform);   // Round 8: unlocks and badges (UI/PhoneRound8.cs)
                 var b = tile.gameObject.AddComponent<Button>();
                 b.transition = Selectable.Transition.None;
                 b.onClick.AddListener(() =>
@@ -139,6 +145,7 @@ namespace NeonGateway
             message.rectTransform.pivot = new Vector2(0.5f, 0);
             message.rectTransform.sizeDelta = new Vector2(-40, 60);
             message.rectTransform.anchoredPosition = new Vector2(0, 6);
+            BuildRound8(screen.rectTransform, bar);   // Round 8: bell, notification centre, intro cards, swipe down
             Open(App.Home);
         }
 
@@ -160,6 +167,9 @@ namespace NeonGateway
 
         void Say(string s) => message.text = s ?? "";
 
+        /// <summary>Round 8 pages (UI/EventsPhone.cs; compiles away without it).</summary>
+        partial void BuildEvents8(App app);
+
         public void Open(App app)
         {
             Current = app;
@@ -173,7 +183,8 @@ namespace NeonGateway
             page.gameObject.SetActive(!isHome && app != App.Map);
             mapHolder.gameObject.SetActive(app == App.Map);
             back.Active = !isHome;
-            title.text = isHome ? "PHONE" : app.ToString().ToUpperInvariant();
+            title.text = Loc.T(isHome ? "PHONE" : app.ToString().ToUpperInvariant());
+            BeforeOpen8(app);   // Round 8: unlock if opened another way, read its notices, intro card, tiles
             Ui.Clear(pageContent);
             pageContent.anchoredPosition = Vector2.zero;
             switch (app)
@@ -200,6 +211,7 @@ namespace NeonGateway
                 case App.Rideshare: BuildRideshare(); break;
                 case App.Hustle: BuildHustle(); break;
                 case App.Flips: BuildFlips(); break;
+                case App.Calendar: case App.Collect: BuildEvents8(app); break;   // Round 8 (UI/EventsPhone.cs)
             }
             Opened?.Invoke();
         }
@@ -212,6 +224,7 @@ namespace NeonGateway
             Fader.Tick(dt);
             if (!Fader.Visible) return;
             TickRound6(dt);
+            Tick8(dt);   // Round 8: tile and bell badges
             TickHustlePages(dt);   // Round 7: the dashboard charts, the Gullway page
             refreshClock -= dt;
             if (refreshClock <= 0) { refreshClock = 1f; clock.text = game.ClockText; }
@@ -438,7 +451,7 @@ namespace NeonGateway
             {
                 var r = game.Session.Respray(paintSlot, paintColour, (PaintFinish)paintFinish);
                 if (r == null) { game.RefreshOwnedPaint(); game.Audio.MenuCue(Cue.Cash); Say($"Fresh paint: {PaintShop.Colours[paintColour].Name} {((PaintFinish)paintFinish).Label().ToLowerInvariant()}."); Open(App.Garage); }
-                else Say(r == PaintShop.Refusal.SameAsNow ? "That's the paint it has now." : r == PaintShop.Refusal.NotEnoughCredits ? $"You need {Ui.Credits(PaintShop.Price((PaintFinish)paintFinish))} for that." : r == PaintShop.Refusal.Locked ? "A meet paint: earn it with rep at the Ironside Night Meet (see LIFE)." : "Can't do that one.");
+                else Say(r == PaintShop.Refusal.SameAsNow ? "That's the paint it has now." : r == PaintShop.Refusal.NotEnoughCredits ? $"You need {Ui.Credits(PaintShop.Price((PaintFinish)paintFinish))} for that." : r == PaintShop.Refusal.Locked ? PaintShop.LockedHint(paintColour) : "Can't do that one.");
             }, 28, 72);
             ShowPrice();
         }

@@ -19,6 +19,8 @@ namespace NeonGateway
         /// <summary>Stopped on a bike: the left foot goes down to the road here (world).</summary>
         public bool FootDown;
         public Vector3 FootDownAt;
+        /// <summary>Round 8: a passenger - hands rest on the thighs, feet still, no mirror glances.</summary>
+        public bool Passenger;
     }
 
     public sealed partial class HumanAnimator
@@ -57,7 +59,7 @@ namespace NeonGateway
                 Rot(foot[s], Ax(-8f, X));
             }
             // Right foot: on the throttle (ankle down), across to the brake.
-            float thr = Mathf.Clamp01(Drive.Throttle), brk = Mathf.Clamp01(Drive.Brake);
+            float thr = Drive.Passenger ? 0f : Mathf.Clamp01(Drive.Throttle), brk = Drive.Passenger ? 0f : Mathf.Clamp01(Drive.Brake);
             Rot(thigh[1], Ax(-3f * brk, X) * Ax(-6f * brk, Y));
             Rot(foot[1], Ax(14f * thr + 8f * brk, X));
             Rot(foot[0], Ax(4f, X));
@@ -83,6 +85,19 @@ namespace NeonGateway
                     ClampTwist(hand[s], 30f);
                     ClampBend(hand[s], 35f);
                     if (!Cheap) Curl(s, 1.25f);
+                }
+            }
+            else if (Drive.Passenger)
+            {
+                // Round 8: a passenger's hands rest on the thighs, swaying a little with the car.
+                for (int s = 0; s < 2; s++)
+                {
+                    float side = s == 0 ? -1f : 1f;
+                    var tgt = ToWorld(new Vector3(side * 0.13f + drRoll * 0.002f, 0.07f, 0.3f));
+                    var pole = root.rotation * new Vector3(side * 1f, -0.4f, -0.5f);
+                    SolveTwoBone(upper[s], fore[s], hand[s], tgt, pole);
+                    ClampBend(hand[s], 30f);
+                    if (!Cheap) Curl(s, 0.5f);
                 }
             }
             else

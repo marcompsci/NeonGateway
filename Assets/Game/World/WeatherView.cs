@@ -31,6 +31,8 @@ namespace NeonGateway
         public bool Raining { get; private set; }
         /// <summary>How wet the streets are, 0...1 (lags the rain both ways).</summary>
         public float Wetness { get; private set; }
+        /// <summary>Round 8 thunderstorms: wind 0...1 blows the streaks sideways and drives them down faster.</summary>
+        public float Wind { get; set; }
         /// <summary>The sim's weather: wet-road grip once the road is properly wet.</summary>
         public Weather SimWeather => Wetness > 0.5f ? Weather.Rain : Weather.Clear;
 
@@ -143,8 +145,8 @@ namespace NeonGateway
             float yaw = ct.eulerAngles.y;
             var localVel = Quaternion.Euler(0, -yaw, 0) * vel;
             float lean = Mathf.Clamp(localVel.z * (reducedMotion ? 0.3f : 0.9f), -25f, 25f);
-            rig.SetPositionAndRotation(camPos + Vector3.down * (BoxH * 0.45f), Quaternion.Euler(-lean, yaw, 0));
-            fall = (fall + dt * 11f) % BoxH;
+            rig.SetPositionAndRotation(camPos + Vector3.down * (BoxH * 0.45f), Quaternion.Euler(-lean, yaw, Wind * 24f));
+            fall = (fall + dt * 11f * (1f + 0.6f * Wind)) % BoxH;
             layers[0].localPosition = new Vector3(0, -fall, 0);
             layers[1].localPosition = new Vector3(0, BoxH - fall, 0);
         }

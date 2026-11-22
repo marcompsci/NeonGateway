@@ -32,8 +32,10 @@ namespace NeonCore
         {
             var s = state;
             double impact = 0;
-            foreach (var rect in solids)
+            // An index loop: foreach over the interface would box an enumerator every call (round 8 allocation pass).
+            for (int k = 0; k < solids.Count; k++)
             {
+                var rect = solids[k];
                 var closest = new Vec2(Math.Min(Math.Max(s.Position.X, rect.MinX), rect.MaxX),
                                        Math.Min(Math.Max(s.Position.Y, rect.MinY), rect.MaxY));
                 var delta = s.Position - closest;

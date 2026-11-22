@@ -243,7 +243,7 @@ namespace NeonCore
             }
 
             patrol.Car = VehicleDynamics.Step(patrol.Car, input, Spec, dt);
-            patrol.Car = Collision.Resolve(patrol.Car, Spec.Radius, district.Solids(patrol.Car.Position, Spec.Radius)).State;
+            patrol.Car = Collision.Resolve(patrol.Car, Spec.Radius, district.SolidsNear(patrol.Car.Position, Spec.Radius)).State;
             return sees;
         }
 

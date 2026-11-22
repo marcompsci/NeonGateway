@@ -99,7 +99,7 @@ namespace NeonGateway
             Report = r;
             Ui.Clear(lines);
             rows.Clear();
-            verdict.text = Title(r.Outcome);
+            verdict.text = Loc.T(Title(r.Outcome));   // Round 8
             var colour = r.Success ? Ui.Gold : r.Outcome == MissionOutcome.Quit ? Ui.Cream : Ui.Danger;
             verdict.color = colour;
             panel.transform.Find("Rim").GetComponent<Image>().color = new Color(colour.r, colour.g, colour.b, 0.8f);

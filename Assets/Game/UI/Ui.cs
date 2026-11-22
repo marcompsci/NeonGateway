@@ -54,6 +54,7 @@ namespace NeonGateway
                 if (mark == null) { mark = t.gameObject.AddComponent<ScaledText>(); mark.BaseSize = t.fontSize; mark.Applied = 1f; }
                 if (Mathf.Approximately(mark.Applied, TextScale)) continue;
                 t.fontSize = Mathf.RoundToInt(mark.BaseSize * TextScale);
+                if (t.resizeTextForBestFit) FitButtonText(t);
                 mark.Applied = TextScale;
             }
         }
@@ -190,7 +191,7 @@ namespace NeonGateway
             var rt = Rect("Label", parent);
             var t = rt.gameObject.AddComponent<Text>();
             t.font = TouchControls.Font;
-            t.text = text;
+            t.text = LocUi.Label(t, text);   // Round 8: the current language (follows later language changes)
             t.fontSize = Mathf.RoundToInt(size * TextScale);
             var mark = rt.gameObject.AddComponent<ScaledText>();
             mark.BaseSize = size;
@@ -360,6 +361,15 @@ namespace NeonGateway
             return safe;
         }
 
+        /// <summary>Round 8: a button label shrinks (down to 60%) rather than spill out of its button, which longer
+        /// Spanish labels can do; it never grows past its design size.</summary>
+        public static void FitButtonText(Text t)
+        {
+            t.resizeTextForBestFit = true;
+            t.resizeTextMaxSize = t.fontSize;
+            t.resizeTextMinSize = Mathf.Max(10, Mathf.RoundToInt(t.fontSize * 0.6f));
+        }
+
         public static string Credits(int n) => n < 0 ? "-¢" + (-n).ToString("N0") : "¢" + n.ToString("N0");
         public static string Signed(int n) => n > 0 ? "+" + n.ToString("N0") : n < 0 ? "−" + (-n).ToString("N0") : "0";
     }
@@ -418,6 +428,7 @@ namespace NeonGateway
             rim = Rt.Find("Rim").GetComponent<Image>();
             Text = Ui.Label(Rt, label, fontSize, colour, TextAnchor.MiddleCenter);
             Ui.Stretch(Text.rectTransform, 16, 16, 0, 0);
+            Ui.FitButtonText(Text);
             Button = Rt.gameObject.AddComponent<Button>();
             Button.transition = Selectable.Transition.None;
             Button.targetGraphic = fill;
@@ -446,7 +457,7 @@ namespace NeonGateway
             set { enabled = value; Button.interactable = value; Paint(); }
         }
 
-        public void SetLabel(string s) => Text.text = s;
+        public void SetLabel(string s) => Text.text = Loc.T(s);
         public void SetColour(Color c) { colour = c; Paint(); }
         public void Click() => Button.onClick.Invoke();
         public bool Active { set => Rt.gameObject.SetActive(value); }

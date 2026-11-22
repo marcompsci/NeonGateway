@@ -299,7 +299,7 @@ namespace NeonGateway
             Ui.Clear(helpResults);
             var found = HelpHub.Search(helpQuery, helpSection);
             HelpShown = found.Count;
-            if (found.Count == 0) { Ui.Body(helpResults, $"Nothing found for \"{helpQuery}\". Try another word.", 22, Ui.Cream); return; }
+            if (found.Count == 0) { Ui.Body(helpResults, Loc.F("Nothing found for \"{0}\". Try another word.", helpQuery), 22, Ui.Cream); return; }
             string section = null;
             foreach (var t in found)
             {

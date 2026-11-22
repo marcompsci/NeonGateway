@@ -204,11 +204,12 @@ namespace NeonGateway
         /// <summary>Per frame.</summary>
         public void Show(CityVehicle car, float hour, City city, int creditsNow, bool mph, MissionDirector job, float cameraYaw, float playerYaw, float dt)
         {
+            LocStrings();   // Round 8: an int compare unless the language just changed
             int h = (int)hour, m = (int)((hour - h) * 60);
             if (h * 60 + m != lastMinute)
             {
                 lastMinute = h * 60 + m;
-                clock.text = $"{(h % 12 == 0 ? 12 : h % 12)}:{m:00} {(h < 12 ? "AM" : "PM")}";
+                clock.text = $"{(h % 12 == 0 ? 12 : h % 12)}:{m:00} {(h < 12 ? amText : pmText)}";
             }
             int sp = car != null ? Mathf.RoundToInt(Mathf.Abs(Units.Speed(car.State.Speed)) * (mph ? 2.23694f : 3.6f)) : -1;
             if (sp != lastSpeed || mph != lastMph)
@@ -267,7 +268,7 @@ namespace NeonGateway
             if (jobPanel.gameObject.activeSelf != active) jobPanel.gameObject.SetActive(active);
             if (active)
             {
-                var line = job.WaitingForCalm ? "Lose the heat first: the drop won't happen with patrols on you" : job.ObjectiveLine;
+                var line = job.WaitingForCalm ? loseHeatText : job.ObjectiveLine;
                 if (!ReferenceEquals(line, lastObjective)) { lastObjective = line; objective.text = line; }
                 var left = job.TimeLeft;
                 int secs = left is double l ? Mathf.CeilToInt((float)l) : -1;
@@ -329,7 +330,7 @@ namespace NeonGateway
         /// <summary>"COOLING", "HIDDEN" or "ROADBLOCK AHEAD" under the stars (null hides).</summary>
         public void HeatStatus(string line, Color colour)
         {
-            if (!ReferenceEquals(line, shownHeat)) { shownHeat = line; heatStatus.text = line ?? ""; }
+            if (!ReferenceEquals(line, shownHeat)) { shownHeat = line; heatStatus.text = Loc.T(line ?? ""); }
             if (line != null) heatStatus.color = colour;
         }
 
@@ -344,8 +345,16 @@ namespace NeonGateway
             }
         }
 
+        /// <summary>Round 8: every toast, in English as the game wrote it (the notification centre listens).</summary>
+        public event Action<string> Toasted;
+        /// <summary>The last toast as shown on screen (in the player's language).</summary>
+        public string LastToastShown { get; private set; }
+
         public void Toast(string text, Color? colour = null)
         {
+            Toasted?.Invoke(text);
+            text = Loc.Toast(text);   // Round 8: shown in the player's language
+            LastToastShown = text;
             toast.text = text;
             var c = colour ?? Ui.Teal;
             toast.color = c;
@@ -445,9 +454,29 @@ namespace NeonGateway
             if (!on) { lastTutorial = -1; return; }
             if (step == lastTutorial) return;
             lastTutorial = step;
-            tutorialStep.text = $"TUTORIAL {step + 1}/{NeonCore.Tutorial.StepCount}";
-            tutorial.text = prompt;
+            tutorialStep.text = $"{Loc.T("TUTORIAL")} {step + 1}/{NeonCore.Tutorial.StepCount}";
+            tutorial.text = Loc.T(prompt);
         }
+
+        // Round 8: per-frame strings, looked up again only when the language changes (no allocation per frame).
+        int locVersion = -1;
+        string amText = "AM", pmText = "PM", loseHeatText = "Lose the heat first: the drop won't happen with patrols on you";
+
+        void LocStrings()
+        {
+            if (locVersion == Loc.Version) return;
+            locVersion = Loc.Version;
+            amText = Loc.T("AM");
+            pmText = Loc.T("PM");
+            loseHeatText = Loc.T("Lose the heat first: the drop won't happen with patrols on you");
+            lastMinute = -1;
+            lastObjective = null;
+            lastTutorial = -1;
+        }
+
+        /// <summary>For the smoke test: the clock and the job line as the HUD would show them now.</summary>
+        public string ScriptClockSuffix(bool morning) { LocStrings(); return morning ? amText : pmText; }
+        public string ScriptLoseHeatLine() { LocStrings(); return loseHeatText; }
 
         public void Events(List<CityEvent> events)
         {

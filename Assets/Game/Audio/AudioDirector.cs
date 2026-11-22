@@ -74,6 +74,7 @@ namespace NeonGateway
             go.transform.SetParent(parent, false);
             var src = go.AddComponent<AudioSource>();
             var silence = AudioClip.Create(name + ".silence", rate, 1, rate, false);
+            Perf.Note(PerfCause.AudioClip);   // Round 8: hitch journal
             src.clip = silence;
             src.loop = true;
             src.spatialBlend = 0;
@@ -246,7 +247,7 @@ namespace NeonGateway
                         if (punchCooldown > 0) break;
                         punchCooldown = 0.1f;
                         Street.Trigger(e.Hit ? Cue.PunchHit : Cue.Punch, 1);
-                        if (e.Hit) Haptics.Impact(0.5f);
+                        if (e.Hit) Haptics.Punch();   // Round 8: its own haptics category
                         break;
                     case CityEventKind.Entered:
                     case CityEventKind.Exited:

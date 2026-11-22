@@ -10,7 +10,7 @@ namespace NeonGateway
     /// vehicle line-up, a street at day and at night, and the people line-up. Each shot builds what
     /// it needs into a fresh root, renders one frame to a texture and returns PNG bytes.
     /// </summary>
-    public static class Shots
+    public static partial class Shots
     {
         public sealed class Shot
         {
@@ -22,6 +22,9 @@ namespace NeonGateway
             public int Frames;
             public Func<int, (Vector3 eye, Vector3 at, float fov)> Frame;
         }
+
+        /// <summary>Round 8 event previews (World/FestivalShots.cs; compiles away without it).</summary>
+        static partial void AddRound8(List<Shot> list);
 
         public static List<Shot> All()
         {
@@ -51,6 +54,8 @@ namespace NeonGateway
             VehicleShots.Add(list);
             Round6Shots.Add(list);
             Round7Shots.Add(list);   // round 7 world: marina, boats, canyon road, tunnel, diner, arcade, pitch
+            Round8Shots.Add(list);   // round 8 visuals: penalty + keeper, rider, friend seat, jet ski hands, taco livery, tunnel hill
+            AddRound8(list);   // round 8 events (World/FestivalShots.cs): festival night, night market, helicopter, stunt jump, neon tag
             return list;
         }
 

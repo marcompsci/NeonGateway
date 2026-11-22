@@ -109,7 +109,25 @@ namespace NeonCore
             new Achievement("truckCircuit", "On the circuit", "Take the food truck to 5 events.", 5, 500, p => p.Round7?.Hustle?.TruckEvents ?? 0),
             new Achievement("coach", "Coach", "Run 3 pickup clinics at the beach pitch.", 3, 400, p => p.Round7?.Hustle?.Clinics ?? 0),
             new Achievement("houseFlipper", "Flipped it", "Sell a renovated house for a profit.", 1, 800, p => p.Round7?.Hustle?.FlipsSold ?? 0),
+            // Round 8 events and collectibles (read from the events block, Events/EventsState.cs).
+            new Achievement("fogRunner", "Into the murk", "Be out on a marine fog night.", 1, 150, p => R8(p).WeatherSeen[(int)WeatherEvent.MarineFog]),
+            new Achievement("stormChaser", "Storm chaser", "Be out in three thunderstorms.", 3, 300, p => R8(p).WeatherSeen[(int)WeatherEvent.Thunderstorm]),
+            new Achievement("tidelight", "Lights on the water", "Go to the Tidelight Festival.", 1, 200, p => R8(p).FestivalsVisited),
+            new Achievement("fireworks", "Ooh, aah", "Watch the festival fireworks over the bay.", 1, 150, p => R8(p).FireworksSeen),
+            new Achievement("festivalCrew", "Festival crew", "Finish 3 Tidelight festival jobs.", 3, 400, p => R8(p).FestivalJobs),
+            new Achievement("marketRegular", "Night market regular", "Visit the Aurora Night Market on 3 nights.", 3, 250, p => R8(p).MarketsVisited),
+            new Achievement("souvenirShelf", "Souvenir shelf", "Collect every souvenir from the night market's craft stall.", NightMarket.Souvenirs, 600, p => R8(p).Souvenirs.Count),
+            new Achievement("leaguePodium", "On the podium", "Finish in the top three at the Harborline League Finals.", 1, 500, p => R8(p).Podiums),
+            new Achievement("leagueChampion", "League champion", "Win the Harborline League Finals.", 1, 1_500, p => R8(p).Championships),
+            new Achievement("outOfTheLight", "Out of the spotlight", "Lose the police helicopter at five stars.", 1, 500, p => R8(p).HeliEscapes),
+            new Achievement("airtime", "Airtime", "Clear a stunt jump.", 1, 200, p => R8(p).Stunts.Count),
+            new Achievement("stuntCity", "Stunt city", "Clear all ten stunt jumps.", StuntJumps.All.Length, 1_000, p => R8(p).Stunts.Count),
+            new Achievement("tagHunter", "Tag hunter", "Find 10 neon tags.", NeonTags.RewardEvery, 300, p => R8(p).Tags.Count),
+            new Achievement("neonComplete", "Every last glow", "Find all 30 neon tags.", NeonTags.All.Length, 1_500, p => R8(p).Tags.Count),
+            new Achievement("postcards", "Postcards from Port Aurora", "Photograph all ten landmarks for the photo hunt.", 10, 800, p => R8(p).Photos.Count),
         };
+
+        static EventsState R8(PlayerProgress p) => Round8State.Of(p);
 
         static int FishCaught(PlayerProgress p)
         {

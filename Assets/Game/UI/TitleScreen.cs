@@ -108,7 +108,7 @@ namespace NeonGateway
         public void Open(bool hasSave)
         {
             continueButton.Enabled = hasSave;
-            continueButton.SetLabel(hasSave ? "CONTINUE" : "CONTINUE (no save yet)");
+            continueButton.SetLabel(hasSave ? "CONTINUE" : "CONTINUE (no save yet)");   // SetLabel translates (round 8)
             menuShown = false;
             menu.gameObject.SetActive(false);
             confirm.gameObject.SetActive(false);

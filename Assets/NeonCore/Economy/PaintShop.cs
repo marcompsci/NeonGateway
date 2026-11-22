@@ -82,6 +82,11 @@ namespace NeonCore
             new Swatch("Candy Apple", 0.78f, 0.02f, 0.06f),
             new Swatch("Liquid Chrome", 0.8f, 0.82f, 0.86f),
             new Swatch("Aurora Pearl", 0.86f, 0.8f, 0.95f),
+            // Round 8 (EventPaints): three rare night-market paints and the league champion's Finals Flare.
+            new Swatch("Market Copper", 0.62f, 0.3f, 0.14f),
+            new Swatch("Fogline Silver", 0.66f, 0.7f, 0.74f),
+            new Swatch("Ember Glow", 0.9f, 0.22f, 0.04f),
+            new Swatch("Finals Flare", 0.98f, 0.12f, 0.42f),
         };
 
         /// <summary>The colours every body shop sells; the ones after these are the meet paints.</summary>
@@ -93,7 +98,12 @@ namespace NeonCore
 
         public static bool IsMeetColour(int colour) => colour >= BaseColourCount && colour < Colours.Count;
 
-        public static bool Unlocked(int colour, PlayerProgress p) => !(MeetTag(colour) is string tag) || p.Life.Has(tag);
+        public static bool Unlocked(int colour, PlayerProgress p) =>
+            MeetTag(colour) is string tag ? p.Life.Has(tag) : !(EventPaints.TagOf(colour) is string ev) || (p.Round8?.Has(ev) ?? false);
+
+        /// <summary>Why a locked colour is locked (for the body shop's message).</summary>
+        public static string LockedHint(int colour) => EventPaints.TagOf(colour) != null ? EventPaints.Hint(colour)
+            : "A meet paint: earn it with rep at the Ironside Night Meet (see LIFE).";
 
         public const int ResprayPrice = 200;
         public static int FinishPrice(PaintFinish f) => f == PaintFinish.Gloss ? 0 : f == PaintFinish.Metallic ? 150 : 100;

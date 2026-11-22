@@ -231,3 +231,19 @@ Trophies: 24 more in `Economy/Achievements.cs`. Tests: `Round7SocialTests`.
 
 Map: gen_region.py `CANYON` (Gull Point re-cut; the `GullLookout` zone, a parked car and a pickup moved to the new overlook).
 Tests: `Round7WorldTests` (13).
+
+## Round 8 events, collectibles, calendar (phases 17-24; Unity-only, in `Events/`)
+
+| Area | NeonCore | Unity |
+|---|---|---|
+| Calendar | `EventCalendar`: the city day (the sky's 13-minute day, counted when the clock passes midnight; day 0 is a Friday), festival / market / finals days, `Forecast` (fog night, heatwave, thunderstorm; same for every save), `WeatherNow` windows, `Upcoming`, morning `Reminders`, the weather log | `Meta/EventsFeatures.cs` (Bootstrap partial; hooks declared in GameFeatures.cs), CALENDAR app (`UI/EventsPhone.cs`) |
+| Weather events | `CityWeather`: fog thicker over the bay neighbourhoods, `Shade`/`SeekShade` (heatwave walkers head for plaza/park shade), `PaceTraffic` (storm caps everyday drivers' cruise at 78%), `BeachSpots` | `Atmosphere.FogBank/Heat`, `WeatherView.Wind`, `World/FestivalWeather.cs` (puddle splashes, heat shimmer), beach crowd |
+| Tidelight Festival | `Festival`: three days every 28, string lights / stalls / pier lanterns / fireworks positions, `Visit`, `SawFireworks`, `ApplyMarket` (festival week for the businesses while it runs, put back after), two festival jobs (`Jobs`, pay ×1.5) | `World/FestivalDressing.cs`, pooled crowd |
+| Night market | `NightMarket`: Friday/Saturday 6 PM-2 AM in Aurora Plaza, six stalls, food (heal, sprint boost), crafts (souvenirs), Second Gear Swap (three rare paints, a weekly used rim deal at 45%); `EventPaints` (PaintShop.Colours 15-18; `PaintShop.Unlocked/LockedHint`) | stall sheet (`UI/EventsPanels.cs`) |
+| Race league | `RaceLeague`: weekly seasons, points per series race (10/7/4/2, best counts), qualify at 14, Thursday finals (canyon road, Tidewater Drive, the Harborline; 8 gates; rivals as ghosts at 1.07/1.03/0.99 of a reference line), prizes once a season, Finals Flare paint | finals countdown, three ghost cars, HUD place |
+| Helicopter | `PoliceHelicopter`: arrives at 5★, circles the last sighting, searchlight spot moves at 22 m/s; `Covered` (Ember Hill tunnel, Hideout garages, the hill parks' groves, forest); leaves at ≤3★ | `Police/PoliceHeliView.cs`; while it sees the player the heat can't cool and searching patrols get the position |
+| Stunt jumps | `StuntJumps` (10 ramps, two on the canyon road), `Detect`, `Flight`, `StuntRun` (arc, landing, score; crash when the sim stops the car mid-air) | `World/CollectiblesView.cs` ramps, view lift + slow motion (Time.timeScale, live game only) |
+| Neon tags, photo hunt | `NeonTags` (30, rewards per 10, map reveal after 20), `PhotoHunt` (`Verify` by camera position/angle against Discovery's ten landmarks) | murals atlas (`CollectiblesView`), `Photo.CaptureTapped` → `SnapHunt` |
+| Save | `Round8State` ("round8" beside "round7", partial with `CloneExtra/EncodeExtra/DecodeExtra/MigrateExtra` hooks for other round-8 blocks), `EventsCodec`; no schema bump: a save without the block is migrated (series wins seed the first season's points) | — |
+
+Trophies: 15 more in `Economy/Achievements.cs`. Tests: `Round8EventsTests` (14).
