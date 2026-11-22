@@ -572,7 +572,7 @@ namespace NeonCore.Tests
             var json = SaveCodec.Encode(p);
             var back = SaveCodec.Decode(json);
             Check.NotNull(back);
-            Check.Equal(4, back.SchemaVersion);
+            Check.Equal(PlayerProgress.CurrentSchema, back.SchemaVersion);
             var b = back.Life;
             Check.True(b.Owned.SequenceEqual(l.Owned));
             Check.True(b.HasOutfit);
@@ -601,7 +601,7 @@ namespace NeonCore.Tests
         {
             var old = new PlayerProgress { Credits = 700, Profile = new PlayerProfile { Top = 2, TopColour = 5, Jacket = false } };
             old.Career.Driven = 40_000; old.Career.Run = 1e9; old.Career.HitsLanded = 10;
-            var json = SaveCodec.Encode(old).Replace("\"schemaVersion\":4", "\"schemaVersion\":3");
+            var json = SaveCodec.Encode(old).Replace("\"schemaVersion\":" + PlayerProgress.CurrentSchema, "\"schemaVersion\":3");
             int cut = json.IndexOf(",\"life\"", StringComparison.Ordinal);
             Check.True(cut > 0);
             json = json.Substring(0, cut) + "}";
@@ -625,7 +625,7 @@ namespace NeonCore.Tests
             if (swift.Profile != null) Check.True(Wardrobe.OwnsAll(swift.Life, swift.Life.Worn));
             Check.True(swift.Life.Xp.All(x => x >= 0 && x <= LifeStats.Thresholds[1]));
             // Newer than this build: refused.
-            Check.Null(SaveCodec.Decode("{\"schemaVersion\":5}"));
+            Check.Null(SaveCodec.Decode("{\"schemaVersion\":" + (PlayerProgress.CurrentSchema + 1) + "}"));
         }
 
         public void TestCloneCopiesLife()

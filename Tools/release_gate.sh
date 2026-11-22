@@ -40,6 +40,12 @@ else
     grep -q "\[NG Smoke\] $area ok" "$S" || missing="$missing [$area]"
   done
   [ -z "$missing" ] && PASS "smoke test round 6: texts + job links, map filters + GPS, checkpoint retry, difficulty + density, 3D voices + doppler + echo, new stations, instant replay, save slots, help" || FAIL "round-6 smoke areas missing from $S:$missing"
+  # Round 7 social: one smoke line per area (Assets/Game/Meta/SocialSmoke.cs).
+  missing=""
+  for area in friends dog stickers challenges "round 7 trophies" "round 7 social save"; do
+    grep -q "\[NG Smoke\] $area ok" "$S" || missing="$missing [$area]"
+  done
+  [ -z "$missing" ] && PASS "smoke test round 7 social: hangout + perk, dog follows/rides, sticker in a captured photo, daily challenge paid, new trophies, social save" || FAIL "round-7 social smoke areas missing from $S:$missing"
 fi
 
 # --- 2. Exported Xcode project -----------------------------------------------------------------
@@ -130,6 +136,18 @@ grep -q 'Path.Combine(Application.persistentDataPath, "Photos")' Assets/Game/Met
   && PASS "photo gallery is in the app's own data folder (persistentDataPath/Photos)" || FAIL "photo gallery location changed: check Assets/Game/Meta/PhotoGallery.cs"
 brand=$(grep -rIniE "ferrari|porsche|lamborghini|chevrolet|toyota|honda|ducati|yamaha|kawasaki|\bbmw\b|mercedes|nike|adidas|rockstar|\bgta\b|grand theft|vice city|los santos|liberty city" Assets/Game Assets/NeonCore Tools/vehicles Tools/people 2>/dev/null | grep -v release_gate.sh | grep -v "/Tests/" | head -3)
 [ -z "$brand" ] && PASS "no real brand or franchise names in game text or asset generators" || FAIL "brand names: $brand"
+# Round 7 social: friendships stay platonic (no dating or romance in the friend systems, the dog or the texts).
+rom=$(grep -rIliE "dating|romanc|flirt|girlfriend|boyfriend|\bkiss|sweetheart|valentine|crush on|date night|wedding|marry" Assets/NeonCore/Social Assets/Game/Meta/Social*.cs Assets/Game/UI/Social*.cs Assets/Game/UI/UxCore.cs Assets/Game/Pets 2>/dev/null)
+[ -z "$rom" ] && PASS "friends are platonic: no dating or romance words in the social code or the texts" || FAIL "romance/dating wording in: $rom"
+# Round 7: the dog is generated in code (no imported model, texture or sound files to license).
+pets=$(find Assets/Game/Pets -type f \( -iname '*.fbx' -o -iname '*.obj' -o -iname '*.blend' -o -iname '*.png' -o -iname '*.jpg' -o -iname '*.psd' -o -iname '*.wav' -o -iname '*.mp3' \) 2>/dev/null)
+[ -z "$pets" ] && PASS "the dog is procedural (no imported model or texture files in Assets/Game/Pets)" || FAIL "imported pet assets need licence checks: $pets"
+# Round 7: photo stickers are drawn into the in-app gallery photo; the sticker code itself writes no files and shares nothing.
+stk=$(grep -nE "File\.|Directory\.|ScreenCapture|UIActivity|PHPhotoLibrary|Application\.OpenURL" Assets/Game/UI/SocialPhoto.cs 2>/dev/null)
+[ -z "$stk" ] && PASS "photo stickers save only through the in-app gallery (no file, share or Photos code in SocialPhoto.cs)" || FAIL "sticker code touches files or sharing: $stk"
+# Round 7: challenges and streaks only ever pay in-game credits (nothing is taken away for a missed day).
+take=$(grep -nE "Credits *-=|Charge|Spend" Assets/NeonCore/Social/Challenges.cs 2>/dev/null)
+[ -z "$take" ] && PASS "challenge streaks never take credits away (gentle streaks, in-game credits only)" || FAIL "challenge code takes credits: $take"
 cs=ProjectSettings/UnityConnectSettings.asset
 on=$(grep -E "m_EngineDiagnosticsEnabled: 1|m_EnableCloudDiagnosticsReporting: 1" "$cs"; awk '/UnityAnalyticsSettings:|UnityAdsSettings:|UnityPurchasingSettings:|PerformanceReportingSettings:|InsightsSettings:/{s=$1} /^    m_Enabled: 1/{print s}' "$cs")
 [ -z "$on" ] && PASS "Unity analytics, ads, purchasing, diagnostics and reporting all off" || FAIL "Unity services on: $on"
@@ -138,6 +156,7 @@ on=$(grep -E "m_EngineDiagnosticsEnabled: 1|m_EnableCloudDiagnosticsReporting: 1
 MANUAL "fresh install on an iPhone: cold start, drive, get out, walk, punch, get busted, background/foreground"
 MANUAL "on an iPhone: rain at night, photo mode capture/delete, a game controller (connect, drive, menus, disconnect), text size at 1.4x"
 MANUAL "on an iPhone (round 6): sirens and passing cars pan and pitch past you, echo in a garage, all four stations, instant replay + snapshot, three save slots after a relaunch, Help search with the keyboard"
+MANUAL "on an iPhone (round 7 social): invite a friend from Messages and finish a hangout (they walk over, ride along, join in); adopt a dog and watch it trot, run, sit, sniff, ride in the car (front and back seat) and lie at home - look closely at the dog's body and gait; stickers + a frame show in the saved Gallery photo; a challenge toast and the streak line"
 MANUAL "App Store Connect: Paid Applications / beta agreement active (external testing needs it)"
 MANUAL "App Store Connect: age rating questionnaire matches docs/app-review-notes.md"
 MANUAL "App Store Connect: App Privacy = Data Not Collected; privacy policy URL works"

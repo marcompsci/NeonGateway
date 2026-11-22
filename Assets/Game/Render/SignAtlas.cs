@@ -24,6 +24,9 @@ namespace NeonGateway
             "SALT HOUSE", "SURF SHACK", "TACOS PLAYA", "ICE CREAM", "BIKE RENTALS", "SUNDIAL SNACKS",
             "SHAVE ICE", "BEACH GEAR", "FISH TACOS", "CASA PALOMA", "SUNBURST", "SUNDIAL PIER",
             "OPEN 24 HRS", "COCKTAILS", "AURORA FM",
+            // Round 7: the marina, the canyon road, the tunnel, the arcade.
+            "BRIGHTWATER MARINA", "BOATS & JET SKIS", "PALOMA CANYON RD", "GULL POINT OVERLOOK", "EMBER HILL TUNNEL",
+            "PIXEL PIER ARCADE",
         };
 
         /// <summary>The first names are generic shops (the city picks from these for shopfronts at random).</summary>
@@ -47,7 +50,7 @@ namespace NeonGateway
             return c[i % c.Length];
         }
 
-        public const int Columns = 4, Rows = 16;
+        public const int Columns = 4, Rows = 18;   // round 7: two more rows for the new names
         const int SlotW = 400, SlotH = 60, Scale = 3, Pad = 10;
         static Texture2D albedo, emission;
 

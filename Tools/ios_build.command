@@ -3,7 +3,8 @@
 #   1. Unity exports the Xcode project to Builds/iOS (manual signing: team X6LZQ3FS36,
 #      profile "Neon Getaway Dev" 76558bca-ef0f-41f4-a012-af491bf71026, set by NGBuild.Setup)
 #   2. xcodebuild compiles and signs it
-#   3. installs and launches on every reachable iPhone
+#   3. installs and launches on every reachable iPhone, copying the last session's Documents/perf.txt
+#      (PerfLog's frame-time report) to Logs/ios/perf.txt between the install and the launch
 # Results: Logs/ios/SUMMARY.txt
 cd "$(dirname "$0")/.." || exit 1
 pause_end() { [ -z "$NG_NO_PAUSE" ] && read -r -p "Press Return to close." _; }
@@ -67,13 +68,29 @@ PY
 )
 say "      devices: ${DEV_IDS:-none reachable}"
 : > "$OUT/install.log"
+PERF_DONE=""
+# Round 7: the last play session's frame-time report (PerfLog writes Documents/perf.txt on pause/background and once a
+# minute). Installing an update keeps the app's data container, so it is copied after the install and before the new
+# build launches (a launch starts a fresh report). Absent on a first install or before any play: "no perf.txt yet".
+pull_perf() {
+  [ -n "$PERF_DONE" ] && return
+  if xcrun devicectl device copy from --device "$1" --domain-type appDataContainer --domain-identifier "$BUNDLE" \
+       --source Documents/perf.txt --destination Logs/ios/perf.txt > "$OUT/perf_copy.log" 2>&1 && [ -s Logs/ios/perf.txt ]; then
+    PERF_DONE=1
+    say "      perf.txt copied from $1 (Logs/ios/perf.txt): $(grep -m1 '^session' Logs/ios/perf.txt | cut -c14-)"
+  else
+    say "      no perf.txt yet on $1"
+  fi
+}
 for D in $DEV_IDS; do
   if xcrun devicectl device install app --device "$D" "$APP" >> "$OUT/install.log" 2>&1; then
     say "      installed on $D"
+    pull_perf "$D"
     xcrun devicectl device process launch --device "$D" --terminate-existing "$BUNDLE" > "$OUT/launch.log" 2>&1
     say "      launch exit $? (fails if the phone is locked)"
   else
     say "      install FAILED on $D: $(grep -m1 -iE 'error' "$OUT/install.log" | tail -c 200)"
+    pull_perf "$D"
   fi
 done
 say "DONE."

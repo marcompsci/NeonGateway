@@ -102,11 +102,71 @@ def wrist_weights(Gw, F):
 
 
 
+WRIST_CUT = 0.045      # round 7: the hand skin group starts this far up the forearm from the wrist joint
+
+
+def wrist_cut_labels(F, labels):
+    """Round 7: the wrist spikes in the cockpit view were not skinning. Every sleeved top hides the forearm skin
+    group (HumanView.Hides), and the forearm/hand boundary followed the dominant bone weight, which zigzags 3.4 cm up
+    the arm and 4.4 cm into the hand on the decimated mesh: long slivers of hand skin with holes between them where
+    the hidden forearm group was cut out - spikes once the cuff rides up on the wheel. The skin's hand group now starts
+    on a straight ring WRIST_CUT up the forearm (under every cuff, which end within 1.2 cm of the wrist), and the
+    decimator keeps that ring fine. Returns (per-vertex skin labels, the vertices of the band round the cut)."""
+    lab = labels.copy()
+    band = np.zeros(len(lab), bool)
+    for s in ("L", "R"):
+        fore, hand = B.PART["forearm" + s], B.PART["hand" + s]
+        side = (labels == fore) | (labels == hand)
+        cut = F.wrist_a - WRIST_CUT
+        lab[side & (F.a >= cut)] = hand
+        lab[side & (F.a < cut)] = fore
+        band |= side & (np.abs(F.a - cut) < 0.022)
+    return lab, band
+
+
+def wrist_face_parts(T, skin_labels, F):
+    """Face part = the majority of its corners' labels, except across the wrist cut, where the face's centre decides
+    (a straight edge at triangle resolution, not a majority-vote zigzag)."""
+    lab = skin_labels[T]
+    fp = np.array([np.bincount(r).argmax() for r in lab])
+    for s in ("L", "R"):
+        fore, hand = B.PART["forearm" + s], B.PART["hand" + s]
+        both = np.isin(lab, [fore, hand]).all(1)
+        mixed = both & ~(lab == lab[:, :1]).all(1)
+        ca = F.a[T].mean(1)
+        fp[mixed] = np.where(ca[mixed] >= F.wrist_a - WRIST_CUT, hand, fore)
+        # smooth the edge: a hand face held by one hand neighbour (a sliver sticking up the arm) goes to the forearm,
+        # a forearm face with two or three hand neighbours (a notch) to the hand
+        arm = np.where(both)[0]
+        if len(arm):
+            edges = {}
+            for fi in arm:
+                a, b, c = T[fi]
+                for e in ((a, b), (b, c), (c, a)):
+                    edges.setdefault((min(e), max(e)), []).append(fi)
+            nb = {fi: [] for fi in arm}
+            for fs in edges.values():
+                if len(fs) == 2:
+                    nb[fs[0]].append(fs[1]); nb[fs[1]].append(fs[0])
+            for _ in range(4):
+                changed = 0
+                for fi in arm:
+                    k = sum(fp[j] == hand for j in nb[fi])
+                    if fp[fi] == hand and k <= 1 and abs(ca[fi] - (F.wrist_a - WRIST_CUT)) < 0.04:
+                        fp[fi] = fore; changed += 1
+                    elif fp[fi] == fore and k >= 2:
+                        fp[fi] = hand; changed += 1
+                if not changed:
+                    break
+    return fp
+
+
 def build_frame_bodies(f, quick=False):
     fr = B.Frame(f)
     F = G.Fields(fr)
     labels = G.part_labels(F)
     log(f"frame {f}: fields and labels")
+    skin_labels, cut_band = wrist_cut_labels(F, labels)
     builds = {}
     for b in ([1] if quick else range(4)):
         Pb, Jb = (fr.P1, fr.J1) if b == 1 else fr.build(b)
@@ -120,6 +180,12 @@ def build_frame_bodies(f, quick=False):
                     ("hipL", 0.5), ("hipR", 0.5), ("neck", 2.0), ("collar", 1.5), ("shoulderL", 0.7), ("shoulderR", 0.7)):
         imp[labels == PART[name]] = k
     dec = O.decimate(fr.P1, Tb, [BODY_BUDGET[l] for l in LODS], importance=imp, normals=builds[1][2])
+    # round 7: the close-up level keeps the source mesh's vertices in a band round the wrist cut (they are never
+    # collapsed), so the hand group's edge there is as fine as the original mesh (~1 cm), not a zigzag of slivers
+    dec[0] = O.decimate(fr.P1, Tb, [BODY_BUDGET[LODS[0]]], importance=imp, locked=cut_band, normals=builds[1][2])[0]
+    # the crowd's level keeps one ring of them (the far level is too coarse to spare any)
+    ring = cut_band & (np.abs(F.a - (F.wrist_a - WRIST_CUT)) < 0.008)
+    dec[1] = O.decimate(fr.P1, Tb, [BODY_BUDGET[LODS[1]]], importance=imp, locked=ring, normals=builds[1][2])[0]
     body_T = dict(zip(LODS, dec))
     log(f"frame {f}: body decimated {[len(x) for x in dec]}")
     G_full = wrist_weights(fr.game_w[2], F)
@@ -131,7 +197,7 @@ def build_frame_bodies(f, quick=False):
         g = rig.game_skeleton(Jb)
         for lod in LODS:
             T = body_T[lod]
-            fp = np.array([np.bincount(r).argmax() for r in labels[T]])
+            fp = wrist_face_parts(T, skin_labels, F)
             cu = B.atlas_uv_for(T, Pb, fp, g)
             src, T2, uv = B.weld_uv(T, cu, len(Pb))
             idx, w = top4(G_full[src])

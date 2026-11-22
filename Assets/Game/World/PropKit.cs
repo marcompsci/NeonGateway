@@ -97,6 +97,15 @@ namespace NeonGateway
                     // interiors (Interiors.cs)
                     new TextBoards.Board { Key = "store", Lines = new[] { "LOOM & LANTERN", "CLOTHING" }, Scales = new[] { 4, 2 }, Top = new Color32(30, 30, 34, 255), Bottom = new Color32(30, 30, 34, 255), Text = white, W = 200, H = 70, Motif = 0 },
                     new TextBoards.Board { Key = "barber", Lines = new[] { "GULL POINT", "CLIPPERS" }, Scales = new[] { 3, 2 }, Top = new Color32(120, 20, 24, 255), Bottom = new Color32(90, 14, 18, 255), Text = white, Accent = new Color32(245, 220, 150, 255), W = 220, H = 70, Motif = 1 },
+                    // Round 7: curve warnings on Paloma Canyon Road; the diner's and the arcade's boards (Interiors.cs).
+                    new TextBoards.Board { Key = "canyon.curve", Lines = new[] { "SHARP", "CURVE", "15" }, Scales = new[] { 3, 3, 4 }, Top = new Color32(240, 190, 20, 255), Bottom = new Color32(240, 190, 20, 255), Text = new Color32(20, 20, 20, 255), W = 90, H = 110, Motif = 1 },
+                    new TextBoards.Board { Key = "diner.menu", Lines = new[] { "SATELLITE DINER", "BURGER  6", "PANCAKES  5", "MILKSHAKE  4", "PIE  3" }, Scales = new[] { 2, 2, 2, 2, 2 }, Top = new Color32(20, 20, 24, 255), Bottom = new Color32(20, 20, 24, 255), Text = new Color32(245, 240, 220, 255), Accent = new Color32(90, 220, 210, 255), W = 210, H = 120, Motif = 1 },
+                    new TextBoards.Board { Key = "diner.sign", Lines = new[] { "SATELLITE", "DINER" }, Scales = new[] { 4, 3 }, Top = new Color32(18, 90, 96, 255), Bottom = new Color32(10, 60, 66, 255), Text = white, Accent = new Color32(255, 120, 170, 255), W = 210, H = 76, Motif = 2 },
+                    new TextBoards.Board { Key = "arcade.sign", Lines = new[] { "PIXEL PIER", "ARCADE" }, Scales = new[] { 4, 3 }, Top = new Color32(40, 10, 70, 255), Bottom = new Color32(16, 4, 34, 255), Text = new Color32(255, 120, 230, 255), Accent = new Color32(90, 240, 255, 255), W = 220, H = 76, Motif = 5 },
+                    new TextBoards.Board { Key = "arcade.prizes", Lines = new[] { "PRIZES", "TICKETS" }, Scales = new[] { 3, 2 }, Top = new Color32(250, 200, 40, 255), Bottom = new Color32(240, 120, 30, 255), Text = new Color32(30, 10, 40, 255), W = 120, H = 60, Motif = 1 },
+                    new TextBoards.Board { Key = "arcade.dash", Lines = new[] { "NEON", "LANE DASH" }, Scales = new[] { 2, 2 }, Top = new Color32(10, 10, 30, 255), Bottom = new Color32(30, 0, 50, 255), Text = new Color32(90, 240, 255, 255), Accent = new Color32(255, 90, 200, 255), W = 110, H = 44, Motif = 0 },
+                    new TextBoards.Board { Key = "arcade.cab", Lines = new[] { "TIDE", "TOWERS" }, Scales = new[] { 2, 2 }, Top = new Color32(10, 30, 10, 255), Bottom = new Color32(0, 50, 30, 255), Text = new Color32(140, 255, 120, 255), W = 110, H = 44, Motif = 0 },
+                    new TextBoards.Board { Key = "arcade.cab2", Lines = new[] { "GULL", "RACER" }, Scales = new[] { 2, 2 }, Top = new Color32(40, 10, 0, 255), Bottom = new Color32(60, 20, 0, 255), Text = new Color32(255, 170, 60, 255), W = 110, H = 44, Motif = 0 },
                 };
                 foreach (var stop in StopNames)
                     list.Add(new TextBoards.Board
@@ -104,7 +113,7 @@ namespace NeonGateway
                         Key = "stop." + stop, Lines = new[] { "HARBOR LOOP", "ROUTE 7  .  ROUTE 22", stop.ToUpperInvariant() }, Scales = new[] { 2, 1, 2 },
                         Top = new Color32(8, 110, 120, 255), Bottom = new Color32(6, 80, 90, 255), Text = white, W = 170, H = 70, Motif = 1,
                     });
-                boards = new TextBoards("props.boards", 1024, 512, list);
+                boards = new TextBoards("props.boards", 1024, 1024, list);   // round 7: taller (the new boards filled 512)
                 return boards;
             }
         }

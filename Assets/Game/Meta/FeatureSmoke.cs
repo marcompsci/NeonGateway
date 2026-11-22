@@ -292,6 +292,9 @@ namespace NeonGateway
             StreetLifeSmoke.Run(game, dt);
             UxSmoke.Run(game, dt);   // Round 6: messages, map filters, retries, difficulty, spatial audio, stations, replay, save slots, help
             LifeSimSmoke.Run(game, dt);   // Round 6: homes, clothes, barber, food, gym, court, pier, car meet, street events, business weeks, news
+            WorldSmoke7.Run(game, dt);   // Round 7 world: boats, marina course, canyon road, tunnel echo, diner, arcade
+            SocialSmoke.Run(game, dt);   // Round 7: friends + a perk, the dog, photo stickers, a daily challenge, new trophies
+            HustleSmoke.Run(game, dt);   // Round 7: rideshare, fuel, staff, food truck, penalties, skate comp, flips, dashboard, schema 5
             Animation(game, dt);
             game.Weather.Release();
         }

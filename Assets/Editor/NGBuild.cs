@@ -24,7 +24,7 @@ namespace NeonGateway.EditorTools
         public const string Bundle = "com.phoronomicstudios.neongetaway";
         public const string Team = "X6LZQ3FS36";
         public const string Profile = "76558bca-ef0f-41f4-a012-af491bf71026";
-        public const string Version = "0.19.0";
+        public const string Version = "0.20.0";
         const string MainScene = "Assets/Scenes/Main.unity";
 
         [MenuItem("Neon Getaway/Setup Project")]
@@ -57,6 +57,10 @@ namespace NeonGateway.EditorTools
                 PlayerSettings.iOS.hideHomeButton = true;
                 PlayerSettings.iOS.deferSystemGesturesMode = UnityEngine.iOS.SystemGestureDeferMode.All;
                 PlayerSettings.SplashScreen.showUnityLogo = false;
+                // Round 7: launch goes storyboard -> loading screen in one colour (the generated launch image uses the
+                // splash background), with no Unity splash fade and no black frame between.
+                PlayerSettings.SplashScreen.show = false;
+                PlayerSettings.SplashScreen.backgroundColor = LoadingScreen.Background;
                 Application.targetFrameRate = 60;
 
                 // URP: the mobile asset everywhere (the template's PC asset stays for the Editor's Game view).
@@ -415,6 +419,12 @@ namespace NeonGateway.EditorTools
                 game.Phone.Close();
                 for (int i = 0; i < 20; i++) game.Tick(dt);
                 if (game.Frozen) throw new Exception("phone did not close");
+
+                // Round 7: the UI layout audit - every screen at three iPhone sizes with safe areas (contact sheets
+                // Logs/shots/ui_*.png, findings Logs/check/ui_audit.txt).
+                UiAudit.Run(game, dt, "Logs/shots", "Logs/check/ui_audit.txt");
+                for (int i = 0; i < 20; i++) game.Tick(dt);
+                if (game.Frozen) throw new Exception("the UI audit left a screen open");
 
                 // Quit to the title, then make a character the way a new player would.
                 game.QuitToTitle();

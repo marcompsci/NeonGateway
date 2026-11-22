@@ -10,6 +10,21 @@ Neon Getaway is an original third-person driving and street game set in Port Aur
 - Take jobs, run businesses, buy cars and homes, tune and repair your rides.
 - Stay ahead of the patrols when your heat rises.
 
+## What to Test (0.20.0)
+
+This build adds friends, a dog, photo stickers, daily challenges, side hustles and new places. Your saves come across (the save gains a new "round 7" block; nothing you had changes).
+
+Please try:
+1. **Friends and hangouts:** Phone › MESSAGES, open a contact's thread and pick a hangout under "Hang out with...": shoot hoops (Ember Hill half-court), a gym session (Sundial beach gym), fishing (Sundial Pier), the Satellite Diner or the night car meet (after 8 pm). Each friend has free hours; if they're busy they tell you when they're free. They walk over, come with you (they hop in when you drive), and join in when you use the place. Phone › FRIENDS shows friendship levels and the perks they unlock (Tavi's repair discount, Marisol's business tip and boost, Rook's race intel, Benny's free meal at his truck, Juno's job tips).
+2. **Your dog:** walk to the Tidewag Rescue House on Harbor Avenue (Phone › DOG › SET GPS), meet the dogs, pick a shape and coat, name them and adopt (in-game credits). Walk around: they trot along, run when you run, sit when you stop and wander off to sniff now and then. Tap PET. Get in a car: they ride along (Phone › DOG switches front or back seat). LEAVE AT HOME and CALL OVER in the DOG app. Tell us how the dog looks and moves up close.
+3. **Photo stickers:** Pause › PHOTO MODE › DECORATE. Add stickers and text labels, drag them into place, tap one to resize, turn or recolour it; try the frames and filters; CAPTURE. Check the photo in Phone › GALLERY has them.
+4. **Daily challenges:** Phone › CHALLENGES lists three daily challenges and one for the week. Finish one and a toast pays you. Do one a day for a streak (bonuses at 3, 7, 14 and 30 days). Missing a day never costs you anything.
+5. **Side hustles:** drive for Gullway (the in-game rideshare app) in your own car and watch your rating; street soccer and the pickup clinic at the Sundial Beach pitch; the weekly Sundial Sessions skate comp at the plaza; house flips (Phone › FLIPS); hire staff for your businesses; take the taco truck to events; keep an eye on fuel (stations, or a tow if you run dry); Phone › HUSTLE shows the week's dashboard.
+6. **New places:** the Ember Hill tunnel, Paloma Canyon Road up to the Gull Point overlook, the Satellite Diner and Pixel Pier Arcade (try the "Neon Lane Dash" cabinet), and the open bay.
+7. **Trophies:** new ones for the gym, the court, fishing, the car meet, friends, the dog, challenges, photos and the hustles (Gullway rides, soccer goals, clinics, a skate-comp win, a first hire, food-truck events, a house flip) in Phone › TROPHIES. Daily challenges also draw from the hustles (Gullway rides, goals, a clinic, a comp run, a truck event, filling up), and your contacts text tips about them (Marisol on flips and staff, Rook on the skate comp, Benny on truck events, Tavi on fuel and wear).
+
+Send feedback from TestFlight (take a screenshot in the game) or email hello@phoronomicstudios.com.
+
 ## What to Test (0.19.0)
 
 This build adds life in the city and a round of quality-of-life features. Your saves come across: the game you had is now save slot 1.
@@ -57,6 +72,10 @@ Send feedback from TestFlight (take a screenshot in the game) or email hello@pho
 - **Game controllers** work through the standard iOS game controller support; no permission is needed.
 - **Messages** are in-game texts from invented characters, shown only inside the game. The app sends no notifications and asks for no notification, microphone or other permission. The Help search box uses the normal keyboard.
 - **Save slots** are kept on the device only (the app's own storage). Nothing is uploaded; there is no iCloud sync.
+- **Friends** (round 7) are the game's own invented characters. Friendships are platonic (mates, a mentor, crew): hanging out means sport, fishing, a meal or a car meet. There is no dating or romance.
+- **The dog** is adopted for in-game credits, follows the player, rides in the car and waits at home. It can only be petted; it can't be hurt, and nothing bad happens if you ignore it.
+- **Photo stickers** are drawn into the same in-app gallery photo; still no Photos-library access, no sharing.
+- **Daily challenges** pay in-game credits; there are no reminders or notifications and nothing is ever taken away for missing a day.
 - **Controls:**
   - left half of the screen: steer or walk
   - right half: drag to look
@@ -86,12 +105,14 @@ Send feedback from TestFlight (take a screenshot in the game) or email hello@pho
 | Unrestricted web access, messaging or chat, user-generated content | No |
 | Parental controls, age assurance, advertising | No / none |
 
+Round 7 changes nothing in these answers: friendships are platonic (no romance or sexual content), the dog only gets pats and car rides, the hustles and the arcade cabinet are skill-based and pay in-game credits only (no chance-based payouts, nothing bought with money), and no new violence was added.
+
 Apple's tiers are 4+, 9+, 13+, 16+ and 18+. Answering "realistic violence" usually gives a higher rating than cartoon violence alone. Pick what the build really shows and update the answers when weapons or missions come back.
 
 ## Reviewer navigation
 
 1. Open the app and tap the screen. On a first launch you make your character; then you start outside the Safehouse.
 2. Drive or walk with the left half of the screen; drag the right half to look. ENTER gets in and out of cars.
-3. The phone button (top right) opens the apps: Map, Messages, Jobs, Garage, Business, Dealer, Homes, Mechanic, Trophies, Radio, Gallery, Taxi, Aurora, Help and Settings (and the life-in-the-city apps).
+3. The phone button (top right) opens the apps: Map, Messages, Jobs, Garage, Business, Dealer, Homes, Mechanic, Trophies, Radio, Gallery, Taxi, Aurora, Help and Settings (and the life-in-the-city apps; round 7 adds Friends, Challenges, Dog, Gullway, Hustle and Flips).
 4. The pause button (top right) has Instant replay, Photo mode, Settings, Help, Restart at nearest home and Quit to title.
 5. The title screen's SAVE SLOTS keeps three separate games.

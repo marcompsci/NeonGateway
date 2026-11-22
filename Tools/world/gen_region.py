@@ -182,6 +182,17 @@ fill(100, 100, 1, 52, ",")
 fill(101, 109, 1, 26, "g", "H")
 fill(110, 111, 1, 26, "r")
 fill(101, 104, 12, 14, "a", "P")
+# Round 7: Paloma Canyon Road, a two-lane serpentine climbing off the end of Crest Road and winding down through
+# the Gull Point headland to Tidewater Drive at Overlook Street. Rock (landuse c) is cut back between the bends;
+# the overlook car park (landuse u) sits on the cliff edge. Road tiles carry landuse j so the renderer draws them
+# itself (raised on the hill: Assets/Game/World/CityRound7.cs). Keep CANYON in step with
+# Assets/NeonCore/Content/PortAuroraRound7.cs (Canyon.Segments).
+CANYON = [(100, 107, 1, 2), (106, 107, 1, 10), (102, 107, 9, 10), (102, 103, 9, 18),
+          (102, 107, 17, 18), (106, 107, 17, 26), (100, 107, 25, 26)]
+fill(101, 109, 1, 26, "r", "c")
+for (c0, c1, r0, r1) in CANYON:
+    fill(c0, c1, r0, r1, ".", "j")
+fill(104, 109, 12, 14, "a", "u")    # the overlook car park
 # Sundial Beach.
 fill(101, 101, 27, 59, "p", "K")
 fill(102, 102, 27, 59, "p", "K")

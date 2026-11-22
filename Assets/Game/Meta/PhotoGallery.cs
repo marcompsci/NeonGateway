@@ -13,6 +13,9 @@ namespace NeonGateway
     public static class PhotoGallery
     {
         public static string FolderOverride;
+        /// <summary>Round 7: called just before the photo camera renders into its target (photo stickers lay themselves
+        /// out for the target's size, so they're in the saved picture exactly where they were on screen).</summary>
+        public static Action BeforeRender;
         public const int MaxPhotos = 60;
         public const int Width = 1920, Height = 1080;
 
@@ -49,6 +52,7 @@ namespace NeonGateway
             try
             {
                 cam.targetTexture = rt;
+                BeforeRender?.Invoke();
                 cam.Render();
                 prev = RenderTexture.active;
                 RenderTexture.active = rt;

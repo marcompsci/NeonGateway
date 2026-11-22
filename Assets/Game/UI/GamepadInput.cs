@@ -28,6 +28,11 @@ namespace NeonGateway
         public bool Phone { get; private set; }
         public bool Radio { get; private set; }
         public bool Back { get; private set; }
+        /// <summary>Round 7: use the place you're at (life-sim prompts: go inside, eat, work out, shoot hoops, fish,
+        /// show your car) - the right shoulder button, free on foot and at the wheel.</summary>
+        public bool Use { get; private set; }
+        /// <summary>The use button's name on the connected pad ("RB", "R1").</summary>
+        public string UseLabel { get; private set; } = "RB";
         string driving, onFoot, menus;
         float focusClock;
 
@@ -35,7 +40,7 @@ namespace NeonGateway
         public void Poll()
         {
             var pad = Gamepad.current;
-            EnterExit = Punch = Pause = Phone = Radio = Back = false;
+            EnterExit = Punch = Pause = Phone = Radio = Back = Use = false;
             Move = Look = Vector2.zero;
             Brake = Drift = false;
             if (pad != null)
@@ -50,7 +55,8 @@ namespace NeonGateway
                 Pause = pad.startButton.wasPressedThisFrame;
                 Phone = pad.selectButton.wasPressedThisFrame;
                 Back = pad.buttonEast.wasPressedThisFrame;
-                bool used = Move != Vector2.zero || Look != Vector2.zero || Brake || Drift || EnterExit || Punch || Radio || Pause || Phone
+                Use = pad.rightShoulder.wasPressedThisFrame;
+                bool used = Move != Vector2.zero || Look != Vector2.zero || Brake || Drift || EnterExit || Punch || Radio || Pause || Phone || Use
                             || pad.dpad.ReadValue() != Vector2.zero;
                 if (used && !Active) { Active = true; Labels(pad); }
             }
@@ -67,11 +73,11 @@ namespace NeonGateway
             Style = name.Contains("DualShock") || name.Contains("DualSense") || name.Contains("PlayStation") || name.Contains("Sony") ? Family.PlayStation
                   : name.Contains("Xbox") || name.Contains("XInput") || name.Contains("Microsoft") ? Family.Xbox : Family.Generic;
             string a, b, x, y, lt, rt, start, select;
-            if (Style == Family.PlayStation) { a = "CROSS"; b = "CIRCLE"; x = "SQUARE"; y = "TRIANGLE"; lt = "L2"; rt = "R2"; start = "OPTIONS"; select = "TOUCHPAD"; }
-            else if (Style == Family.Xbox) { a = "A"; b = "B"; x = "X"; y = "Y"; lt = "LT"; rt = "RT"; start = "MENU"; select = "VIEW"; }
-            else { a = "A"; b = "B"; x = "X"; y = "Y"; lt = "L2"; rt = "R2"; start = "MENU"; select = "OPTIONS"; }
+            if (Style == Family.PlayStation) { a = "CROSS"; b = "CIRCLE"; x = "SQUARE"; y = "TRIANGLE"; lt = "L2"; rt = "R2"; start = "OPTIONS"; select = "TOUCHPAD"; UseLabel = "R1"; }
+            else if (Style == Family.Xbox) { a = "A"; b = "B"; x = "X"; y = "Y"; lt = "LT"; rt = "RT"; start = "MENU"; select = "VIEW"; UseLabel = "RB"; }
+            else { a = "A"; b = "B"; x = "X"; y = "Y"; lt = "L2"; rt = "R2"; start = "MENU"; select = "OPTIONS"; UseLabel = "R1"; }
             driving = $"LEFT STICK drive   {lt} brake   {rt} drift   {a} get out   {y} radio   {start} pause   {select} phone";
-            onFoot = $"LEFT STICK walk   {rt} run   {a} get in   {x} punch   RIGHT STICK look   {start} pause   {select} phone";
+            onFoot = $"LEFT STICK walk   {rt} run   {a} get in   {x} punch   {UseLabel} use place   RIGHT STICK look   {start} pause   {select} phone";
             menus = $"D-PAD choose   {a} select   {b} back";
         }
 

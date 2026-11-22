@@ -69,3 +69,66 @@ vertex-coloured material (`Mats.PlainCity`), steel, glass, lamps and sign faces 
   near chunk is mostly textured or emissive: the ground/facade atlases, the signal lamps (six emissive materials
   driven by the signal phases - gameplay-owned), signs, lamp heads and glass.
 * Vehicles: see Tools/vehicles/README.md (swatch atlas).
+
+## Round 7: water, the canyon road, the tunnel, the diner, the arcade, the beach pitch
+
+### Water vehicles (NeonCore `Systems/VehicleWater.cs`, Unity `Vehicles/BoatView.cs`, `Meta/WaterFeatures.cs`)
+* `VehicleID.JetSki` ("Gullwing 110") and `VehicleID.Speedboat` ("Brightwater 19 bow rider"); `id.IsWatercraft()`. Not in
+  `Drivable`, not for sale, `MarketValue` 0. Low lateral grip (0.93 / 0.95) so hulls slide; `Boat.WaterDrag` on top.
+* `BayWater.IsWater(d, p)` / `WaterCell` / `Shore(d, p, r)`: Water tiles inside the map plus open water beyond it (560 m
+  south into the bay, 300 m east), minus the hulls (`BayWater.Hulls`: the terminal ship, the ship at anchor, two tugs, the
+  marina slips, the jet ski float), the seven sailboats (`BayWater.Sailboats`, the same spots CityCoast draws) and the
+  headland. A `Boat` (`new Boat(model, at, heading)`, `Step(input, d, dt)`) collides with everything else: it cannot get
+  onto land. `Boat.Swell(t, speedFraction, seed, ...)` is the bob the view uses; `Boat.Wake` 0..1 drives the trail.
+* `Marina`: `Docks` (Brightwater Marina - rentals - the fish market pier, the end of Sundial Pier, the old Ironside pier),
+  each `Land` (stand on foot) + `Berth` (the boat). `CanRent(...)`, `Cost(model, seconds)` (per started minute: jet ski
+  15, speedboat 30), `Settle(p, model, seconds, now)` (takes what the player has, ledger `Travel`).
+* Game side (`Bootstrap`, public): `RentBoat(VehicleID)` (null = on the water, else the reason), `StepOffBoat()`, `OnWater`,
+  `Boat`, `BoatView`, `OpenRentals()`. On the marina quay the context button reads BOATS; beside a dock afloat, DOCK.
+  While afloat the street's player stands on the nearest shore tile (the map, traffic and people follow the boat).
+
+### Timed courses (`TimedCourse`, `WaterCourses`)
+* Brightwater Bay loop: 8 buoys (`WaterCourses.BayBuoys`, world metres) from the green-flagged start off the marina, out
+  round the tugs and the sailboats, back round the ship at anchor (~1.9 km, a loop). `Bootstrap.BayCourse`.
+* Paloma Canyon descent: 7 gates down the hairpins (`Canyon.TrialGates`), any car or bike. `Bootstrap.CanyonTrial`.
+* Bests (and the arcade high score) are in `WorldRecords` under SaveBridge key `WorldRecords.Key` (the main save is untouched).
+
+### Paloma Canyon Road (`Content/PortAuroraRound7.cs` `Canyon`, renderer `World/CityRound7.cs`)
+* Map: gen_region.py `CANYON` (keep in step with `Canyon.Segments`): a two-lane serpentine through the Gull Point headland
+  (columns 100-109, rows 1-26) from the end of Crest Road to Tidewater Drive at Overlook Street; landuse `j` road, `u` the
+  overlook car park (cols 104-109, rows 12-14, the `GullLookout` zone now), `c` cut rock (solid).
+* Height: the sim is flat; `Canyon.HeightAt(sim)` (metres, 0 off the road) gives the rise and fall - level at both ends,
+  a 4.5 m crest 85 m in, then the long descent. `WorldGround.Height(world)` is the view's hook: `VehicleView.Pose` lifts and
+  pitches cars on it, Bootstrap lifts the player on foot. (Pedestrians are not lifted; none use this road.)
+* Drawn: raised asphalt with edge lines and a double yellow round the bends, cut slopes and a ridge above Tidewater Drive
+  (heightfield, rock where steep), a verge falling to the cliffs with guardrails, curve boards, name signs, the overlook's
+  retaining wall, parapet, viewers, benches and lamp. All in the city's chunk layers and shared materials.
+
+### Ember Hill tunnel
+* Ridge Road between Wick Street and Zenith Avenue (cols 52-57, rows 16-19, both footpaths inside). `Round7Places.EmberTunnel`
+  / `EchoTunnels` / `InTunnel(sim)`: the street echo's lookup (`SpatialAudio.Classify` checks it first). A lit cut-and-cover
+  box: tiled walls, light strips and amber markers, three point lights (no shadows), portals with the name, a roof park,
+  a roof collider for the look-up test. Lamps, trees, poles and furniture are kept off its footpaths.
+
+### Interiors (round 7 kinds) - `Interiors.Build(InteriorKind.Diner / Arcade, parent)`
+* **Diner** (Satellite Diner, 10 x 8 m, door at `Round7Places.DinerDoor`): `booth` (= `booth1`), `booth2`, `booth3` (seats,
+  `SeatYaw` faces the table), `counter` (= `stool1`) .. `stool5` (seats, facing the counter), `jukebox`, `pass` (kitchen
+  window), `register`, `exit`. For the life-sim: `Round7Places.DinerEatInHealMultiplier` (1.5) and `Bootstrap.DinerJukebox()`
+  (next station + a toast).
+* **Arcade** (Pixel Pier Arcade, 10 x 9 m, door `Round7Places.ArcadeDoor` on the Sundial boardwalk, front drawn on col 101
+  rows 44-45): `cabinet` (= `cabinet1`, the playable Neon Lane Dash), `cabinet2`..`cabinet8`, `prizes`, `change`, `exit`.
+  The cabinet screen is `ArcadeScreen.Shared` (a 96x128 emissive texture). `Bootstrap.OpenArcade()` plays it full screen
+  (also the PLAY prompt at the arcade door); the game is `NeonCore.LaneDash` (pure, seeded; `SuggestMove()` attract player).
+  Note: the business `PropertyID.Arcade` is called "Pixel Palace arcade" - a different, older name.
+
+### Sundial Beach pitch (for the street-soccer game)
+* 32 x 18 m on the sand between the pier and the skate plaza (world x 1035-1067, z 221-239), goals 5 x 2 m at the west
+  (`goal_a`) and east (`goal_b`) ends; a roped volleyball court beside it (x 1072-1088, z 226-234).
+* Points (sim): `Round7Places.PitchPoints` - `pitch_center`, `goal_a`, `goal_b`, `penalty_spot` (6 m out from goal A),
+  `penalty_spot_b`, `corner_a1/a2/b1/b2`, `volley_net`, `volley_a`, `volley_b`. World (y on the sand):
+  `Bootstrap.PitchPointsWorld`. Beach umbrellas are kept off it.
+
+### Draw calls
+Everything static is baked into the chunk layers (ground/marks/props/blocks/far) with the shared atlas and plain
+materials; the bay buoys are one object; a boat view is ~4-6 draws plus one for its wake. Smoke logs
+`[NG Perf] world7 view <place>` estimates; the shots log theirs.

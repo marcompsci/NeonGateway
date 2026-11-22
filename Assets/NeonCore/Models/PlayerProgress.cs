@@ -206,8 +206,10 @@ namespace NeonCore
         /// per-car wear, rims and damage, the saved Street Challenge ghost. 3 (Round 5): the city log (neighbourhoods
         /// and landmarks found, races, skate plaza, deliveries, tows, taxi rides, getaways, chapter 2 unlocks, waypoint).
         /// 4 (Round 6): life in the city (`Life`: clothes owned and worn, stats, food boost, home and gym, court, pier,
-        /// car meets, street events, business weeks, news).</summary>
-        public const int CurrentSchema = 4;
+        /// car meets, street events, business weeks, news). 5 (Round 7): `Round7` (side hustles: rideshare, street soccer,
+        /// coaching, skate comps, house flips, staff, the food truck, fuel, the business dashboard; plus the other round-7
+        /// blocks added to `Round7State` by their own partial files) and a fuel level on every owned car.</summary>
+        public const int CurrentSchema = 5;
 
         public int SchemaVersion = CurrentSchema;
         public int Credits;
@@ -256,6 +258,9 @@ namespace NeonCore
         public CityLog Log = new CityLog();
         /// <summary>Round 6: life in the city (clothes, stats, court, pier, meets, street events, business weeks, news).</summary>
         public LifeState Life = new LifeState();
+        /// <summary>Round 7 (schema 5, saved under "round7"): see `Round7State`. Other round-7 systems extend it with
+        /// their own partial files.</summary>
+        public Round7State Round7 = new Round7State();
 
         public VehicleID SelectedModel => SelectedVehicle >= 0 && SelectedVehicle < Garage.Count ? Garage[SelectedVehicle].Model : VehicleID.Vesper;
         public OwnedVehicle SelectedCar => SelectedVehicle >= 0 && SelectedVehicle < Garage.Count ? Garage[SelectedVehicle] : Garage[0];
@@ -288,6 +293,7 @@ namespace NeonCore
             c.Designs = Designs.ConvertAll(d => d.Clone());
             c.Log = Log.Clone();
             c.Life = Life.Clone();
+            c.Round7 = Round7.Clone();
             return c;
         }
 
@@ -299,6 +305,7 @@ namespace NeonCore
                 int v = Credits + Bank.Balance + NeonCore.Homes.AssetValue(this);
                 foreach (var car in Garage) v += car.Model.MarketValue();
                 foreach (var b in Properties) v += NeonCore.Properties.ResaleValue(b);
+                if (Round7 != null) v += Flips.AssetValue(this, PlaytimeSeconds);   // Round 7: houses being flipped
                 return v;
             }
         }

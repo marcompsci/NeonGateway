@@ -829,9 +829,15 @@ namespace NeonGateway
 
         /// <summary>`under`: a shell drawn under close-up cards - a duller, self-shadowed under-layer
         /// (its own highlight would show through the strands as a shiny band).</summary>
-        public static Material Hair(Color colour, int kind, bool cards, bool radial, bool under)
+        public static Material Hair(Color colour, int kind, bool cards, bool radial, bool under) => Hair(colour, kind, cards, radial, under, false);
+
+        /// <summary>Round 7: `meshStrands` - the shell carries its strand directions in its tangents (skinned, swinging
+        /// hair: HumanMeshes.SkinnedHair). Its object space is not the head's, so the crown-relative direction the shader
+        /// works out for rigid hair went degenerate on top of the head there and lit a pale patch on the crown.</summary>
+        public static Material Hair(Color colour, int kind, bool cards, bool radial, bool under, bool meshStrands)
         {
-            string key = $"hair:{Hex(colour)}:{kind}:{(cards ? 1 : 0)}:{(radial ? 1 : 0)}{(DebugCardsLit && cards ? ":lit" : "")}{(under ? ":u" : "")}";
+            var crown = HumanMeshes.Crown;
+            string key = $"hair:{Hex(colour)}:{kind}:{(cards ? 1 : 0)}:{(radial ? 1 : 0)}{(DebugCardsLit && cards ? ":lit" : "")}{(under ? ":u" : "")}{(meshStrands ? ":t" : "")}";
             return Acquire(key, e =>
             {
                 var tex = HumanDetail.Strands(kind, cards);
@@ -852,7 +858,7 @@ namespace NeonGateway
                 m.SetColor("_RootColor", Scale(colour, kind == 1 ? 0.7f : 0.62f));
                 m.SetColor("_TipColor", Lerp(Scale(colour, 1.18f), new Color(colour.r * 1.3f + 0.03f, colour.g * 1.25f + 0.02f, colour.b * 1.15f + 0.01f), 0.4f));
                 m.SetFloat("_Cutoff", cards ? (kind >= 3 ? 0.3f : 0.32f) : kind == 3 ? 0.42f : 0.05f);
-                m.SetVector("_Crown", new Vector4(HumanMeshes.Crown.x, HumanMeshes.Crown.y, HumanMeshes.Crown.z, radial ? 1f : 0f));
+                m.SetVector("_Crown", new Vector4(crown.x, crown.y, crown.z, meshStrands ? 2f : radial ? 1f : 0f));
                 // Dark hair shows a whiter primary highlight; coily hair a broader, softer one;
                 // facial hair (beard, brows) is coarse and matte.
                 bool facial = kind >= 3;

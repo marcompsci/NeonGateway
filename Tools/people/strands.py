@@ -175,8 +175,10 @@ def clump(pts, guides, strength, rng):
     return pts * (1 - k) + target * k
 
 
-def ribbons(strands, width, out_fn, layer, rng, cols=4, taper=0.55, twist=0.0):
-    """Strands (n, s+1, 3) -> card mesh (V, N, UV, T). out_fn(points) gives the outward normals."""
+def ribbons(strands, width, out_fn, layer, rng, cols=4, taper=0.55, twist=0.0, v_end=1.0):
+    """Strands (n, s+1, 3) -> card mesh (V, N, UV, T). out_fn(points) gives the outward normals.
+    v_end: how far along the strand texture the card's tip reaches (its v runs root 0 -> v_end; the shader's
+    root-to-tip colour follows v, so short cards among long hair use only the root part - round 7)."""
     n, ns, _ = strands.shape
     V = np.zeros((n, ns, 2, 3))
     Nn = np.zeros((n, ns, 2, 3))
@@ -203,7 +205,7 @@ def ribbons(strands, width, out_fn, layer, rng, cols=4, taper=0.55, twist=0.0):
         V[:, :, k] = strands + side * (w * sgn)[:, :, None]
         Nn[:, :, k] = nrm
         UV[:, :, k, 0] = 16 + lay[:, None] + (col[:, None] + (0.02 if k == 0 else 0.98)) * 0.25
-        UV[:, :, k, 1] = t[None, :]
+        UV[:, :, k, 1] = t[None, :] * v_end
     base = (np.arange(n) * ns * 2)[:, None] + np.arange(ns - 1)[None, :] * 2
     a = base.ravel()
     # clockwise front faces (Unity) seen from the outside
@@ -296,7 +298,7 @@ def _scalp_surface(head, female, drop=0.0):
 
 def _layer_cards(head, female, rng, style, F, hc, bc, layer, count, min_d, length, width, nseg, flow,
                  gravity, off, keep=True, weight=None, clump_k=0.6, lift=0.35, root_surface=None, curl=None, stiff=0.6, twist=0.0, max_extra=0.007,
-                 cap=None):
+                 cap=None, v_end=1.0):
     S = root_surface if root_surface is not None else _scalp_surface(head, female)
     p, n, _, _ = S.sample(count, rng, min_d=min_d, weight=weight)
     m = len(p)
@@ -340,7 +342,8 @@ def _layer_cards(head, female, rng, style, F, hc, bc, layer, count, min_d, lengt
         flat = flat - nrm_ * over[:, None]
         pts = flat.reshape(pts.shape)
     w = width(p) if callable(width) else rng.uniform(width[0], width[1], m)
-    return ribbons(pts, w, lambda q: hc.normal_at(q) * 0.7 + _norm(q - head.lm.crown + np.array([0, 0.06, 0])) * 0.3, layer, rng, twist=twist)
+    return ribbons(pts, w, lambda q: hc.normal_at(q) * 0.7 + _norm(q - head.lm.crown + np.array([0, 0.06, 0])) * 0.3, layer, rng, twist=twist,
+                   v_end=v_end)
 
 
 def style_cards(head, style, female, rng=None):
@@ -475,13 +478,15 @@ def style_cards(head, style, female, rng=None):
             return v
         add(_layer_cards(head, female, rng, style, F, hc, None, 0, 420, 0.0022, (0.035, 0.06), (0.010, 0.016), 3, away, 0.3,
                          lambda t: 0.0035 + 0.003 * t, weight=on_part, clump_k=0.2, lift=0.05, stiff=0.5,
-                         cap=lambda q: np.full(len(q), 0.012)))
+                         cap=lambda q: np.full(len(q), 0.012), v_end=0.3))
         # and the crown whorl, where the strands part radially: short flat cards fanning out from it
         crown = lm.crown
         near_crown = lambda p: S01(0.055, 0.02, np.linalg.norm(p - crown, axis=1))
         add(_layer_cards(head, female, rng, style, F, hc, None, 1, 380, 0.0024, (0.04, 0.07), (0.010, 0.016), 3, F["radial"], 0.35,
                          lambda t: 0.004 + 0.004 * t, weight=near_crown, clump_k=0.25, lift=0.05, stiff=0.5,
-                         cap=lambda q: np.full(len(q), 0.014)))
+                         cap=lambda q: np.full(len(q), 0.014), v_end=0.3))
+        # round 7: those short parting/whorl cards run root -> 0.3 of the strand texture (they are roots among the
+        # long hair's roots: full root-to-tip made them a pale patch at the crown and along the part)
     elif style in ("braids", "locs"):
         # frizz along the parts/roots; the braids themselves are geometry in the shell
         add(_layer_cards(head, female, rng, style, F, hc, None, 2, 700, 0.004, (0.005, 0.012), (0.005, 0.008), 1, F["radial"], 0.0,

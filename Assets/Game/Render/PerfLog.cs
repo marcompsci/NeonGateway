@@ -154,6 +154,17 @@ namespace NeonGateway
 
         void OnApplicationPause(bool paused) { if (paused) Write(); }
         void OnApplicationQuit() => Write();
+        // Round 7: iOS sends focus loss (control centre, a call, the app switcher) before or instead of a pause, and
+        // installing a new build kills the running app with no callback at all - so the report is also refreshed once a
+        // minute while playing (one small file write; Tools/ios_build.command copies it off the phone after installing).
+        void OnApplicationFocus(bool focus) { if (!focus && !Application.isEditor) Write(); }
+        float autosave = 60f;
+        void LateUpdate()
+        {
+            if (!Enabled || Application.isEditor) return;
+            autosave -= Time.unscaledDeltaTime;
+            if (autosave <= 0f) { autosave = 60f; Write(); }
+        }
 
         /// <summary>Writes the report to persistentDataPath/perf.txt. Returns the path, or null if it couldn't.</summary>
         public string Write()

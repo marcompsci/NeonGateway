@@ -27,13 +27,28 @@ SHOTS = [
     ("play_walk.png", "In game: player walking"),
 ]
 
+# Round 7: the wrist fix (hands on the wheel), the long-hair crown, the loading screen and a UI audit sheet.
+R7_SHOTS = [
+    ("r6_hands.png", "Round 7: hands on the wheel (all / body only / all but body / no top) - wrist cut fixed"),
+    ("r6_cockpit.png", "Round 7: cockpit view, hands and wrists on the wheel"),
+    ("play_cockpit.png", "Round 7: in game cockpit view"),
+    ("r6_driver.png", "Round 7: the seated driver from outside"),
+    ("people_hair_fix.png", "Round 7: hair fixes, front (long brown hair 5th)"),
+    ("people_hair_top.png", "Round 7: hair from above - no pale crown patch on long hair"),
+    ("people_clothes.png", "Clothes (sleeve cuffs over the moved wrist cut)"),
+    ("people.png", "Street line-up, walking"),
+    ("ui_2556x1179_1.png", "Round 7: UI audit sheet 1 at 2556x1179 (safe area simulated)"),
+    ("ui_1334x750_1.png", "Round 7: UI audit sheet 1 at 1334x750"),
+]
+
 
 def main():
     src = sys.argv[1] if len(sys.argv) > 1 else "."
     out = sys.argv[2] if len(sys.argv) > 2 else os.path.join(os.path.dirname(os.path.abspath(__file__)), "round5_sheet.png")
     title = sys.argv[3] if len(sys.argv) > 3 else "Neon Getaway - people round 5 (hair cards, beards, brows, eyes, shoes, clothes, crowd) - real Unity renders"
+    shots = R7_SHOTS if os.path.basename(out).startswith("round7") else SHOTS
     tiles = []
-    for name, label in SHOTS:
+    for name, label in shots:
         p = os.path.join(src, name)
         if not os.path.exists(p):
             continue

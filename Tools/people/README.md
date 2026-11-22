@@ -93,3 +93,24 @@ to `lo` (and back, with hysteresis) by distance to the camera - shared meshes on
   0.42 m of the camera has every head part (head, hair, cards, brows, lashes, beard, eyes, hat, glasses, earrings,
   chain) switched to shadows-only (or off when it casts none); the arms and hands stay. The wheel grip clamps the
   wrist twist to 40 degrees (`HumanAnimator.ClampTwist`).
+
+## Round 7
+
+* Wrist spikes (cockpit view, hands on the wheel): not skinning - the hidden-skin cut. Every sleeved top hides the
+  forearm skin group (`HumanView.Hides`), and the forearm/hand group boundary followed the dominant bone weight, which
+  on the decimated mesh zigzagged from 3.4 cm up the forearm to 4.4 cm into the hand: long slivers of hand skin with
+  holes between them where the hidden forearm group was cut out, which read as spikes once the cuff rode up on the
+  wheel. `build.py` now starts the skin's hand group on a straight ring `WRIST_CUT` (4.5 cm) up the forearm
+  (`wrist_cut_labels`, `wrist_face_parts`: faces across the cut go by their centre, then slivers and notches along the
+  edge are smoothed away), under every sleeve's cuff, and the
+  close-up level keeps the source mesh's vertices in a band round that ring (`decimate(..., locked=...)`), the crowd
+  level one ring of them. Boundary of the hand group along the forearm, hi level: was -3.4..+4.4 cm (male) /
+  -2.8..+3.9 cm (female) from the wrist joint, now -5.5..-3.3 / -5.0..-4.3 cm. Clothes and their part labels are
+  unchanged; the hand/forearm atlas island is shared, so UVs don't move.
+* Long-hair crown: skinned (swinging) hair shells carry their strand directions in their tangents
+  (`HumanMeshes.CrownTangents`, NGHair `_Crown.w = 2`): the shader's object-space crown is head-joint space, right for
+  rigid hair but not for a skinned mesh, where the direction went degenerate on top of the head. The short parting and
+  crown-whorl cards of bob/long hair use only the root part of the strand texture (`ribbons(v_end=0.3)`): with the
+  full root-to-tip ramp their light tips made a pale patch among the long hair's dark roots.
+* `sheet.py <shots> Tools/people/round7_sheet.png` tiles the round 7 renders (wheel hands, cockpit, hair from above,
+  UI audit sheets).

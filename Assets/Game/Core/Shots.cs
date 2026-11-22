@@ -50,6 +50,7 @@ namespace NeonGateway
             WorldShots.Add(list);
             VehicleShots.Add(list);
             Round6Shots.Add(list);
+            Round7Shots.Add(list);   // round 7 world: marina, boats, canyon road, tunnel, diner, arcade, pitch
             return list;
         }
 

@@ -1054,6 +1054,7 @@ namespace NeonGateway
             int count = Mathf.Max(1, r1 - r0 + 1);
             for (int i = 0; i < count; i++)
             {
+                if (Round7Places.IsArcadeTile(c0, r1 - i)) continue;   // round 7: Pixel Pier Arcade stands here (CityRound7Coast)
                 float sz0 = z0 + i * Tile + 0.8f, sz1 = sz0 + Tile - 1.6f;
                 int seed = c0 * 13 + r0 + i;
                 var paint = Pick(Beach, seed, 4);

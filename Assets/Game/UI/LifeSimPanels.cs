@@ -21,6 +21,8 @@ namespace NeonGateway
         readonly RectTransform root, sheet, content;
         readonly Text title, message;
         readonly NeonButton promptButton, closeButton;
+        readonly GameObject padBadge;
+        readonly Text padHint;
         readonly Image fade, ping;
         public Sheet Open { get; private set; }
         public bool IsOpen => Open != Sheet.None;
@@ -54,6 +56,15 @@ namespace NeonGateway
             Ui.Place(promptRt, new Vector2(0.5f, 0), new Vector2(0, 190), new Vector2(520, 84));
             promptButton = Ui.Button(promptRt, "", Ui.Teal, () => game.UseLifePrompt(), 28, 84);
             Ui.Stretch(promptButton.Rt);
+            // Round 7: with a controller in use, a button badge on the prompt (RB / R1) says how to use it.
+            var badge = Ui.Panel(promptRt, "PadBadge", Ui.Ink, Ui.Gold, false);
+            Ui.Place(badge.rectTransform, new Vector2(0, 0.5f), new Vector2(-4, 0), new Vector2(76, 56));
+            badge.rectTransform.pivot = new Vector2(1, 0.5f);
+            padHint = Ui.Label(badge.rectTransform, "RB", 26, Ui.Gold, TextAnchor.MiddleCenter);
+            Ui.Stretch(padHint.rectTransform);
+            padHint.raycastTarget = false;
+            padBadge = badge.gameObject;
+            padBadge.SetActive(false);
             promptRt.gameObject.SetActive(false);
 
             var body = Ui.Panel(root, "Sheet", new Color(0.03f, 0.025f, 0.07f, 0.94f), Ui.Teal);
@@ -103,6 +114,9 @@ namespace NeonGateway
             if (go.activeSelf != on) go.SetActive(on);
             if (on && !ReferenceEquals(label, PromptShown)) promptButton.SetLabel(label);
             PromptShown = on ? label : null;
+            bool pad = on && game.Pad != null && game.Pad.Active;
+            if (padBadge.activeSelf != pad) padBadge.SetActive(pad);
+            if (pad && !ReferenceEquals(padHint.text, game.Pad.UseLabel)) padHint.text = game.Pad.UseLabel;
             if (on) root.SetAsLastSibling();
         }
 

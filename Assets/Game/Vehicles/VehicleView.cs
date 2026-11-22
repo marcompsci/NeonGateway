@@ -614,7 +614,21 @@ namespace NeonGateway
         public void Pose(Vector3 position, float yaw, float speed, float steer, bool braking, bool lightsOn, float dt)
         {
             if (posed && (position - lastPos).sqrMagnitude > 25f) posed = false;     // teleported: no fake forces
-            Root.transform.SetPositionAndRotation(position, Quaternion.Euler(0, yaw, 0));
+            // Round 7: on raised ground (Paloma Canyon Road) the car rides the road's height and pitches with its slope.
+            float ground = WorldGround.Height(position);
+            if (ground != 0f || WorldGround.Height(position + Quaternion.Euler(0, yaw, 0) * Vector3.forward * (Length * 0.4f)) != 0f)
+            {
+                var fwd = Quaternion.Euler(0, yaw, 0) * Vector3.forward * (Length * 0.4f);
+                // Off the raised ground's edge a sample reads 0: use the height under the car there instead.
+                float hf = WorldGround.Height(position + fwd), hb = WorldGround.Height(position - fwd);
+                if (hf == 0f && ground > 0.3f) hf = ground;
+                if (hb == 0f && ground > 0.3f) hb = ground;
+                float slope = Mathf.Atan2(hf - hb, Length * 0.8f) * Mathf.Rad2Deg;
+                position.y += ground;
+                groundPitch = slope;
+                Root.transform.SetPositionAndRotation(position, Quaternion.Euler(-slope, yaw, 0));
+            }
+            else { groundPitch = 0f; Root.transform.SetPositionAndRotation(position, Quaternion.Euler(0, yaw, 0)); }
             speedNow = speed;
             if (dt <= 0)
             {
@@ -763,11 +777,14 @@ namespace NeonGateway
             return x + v * dt;
         }
 
+        /// <summary>Round 7: the road's slope under the car (degrees, nose up positive), 0 on flat streets.</summary>
+        float groundPitch;
+
         void ApplyBody(float yaw)
         {
             if (bike)
             {
-                Root.transform.rotation = Quaternion.Euler(0, yaw, lean);
+                Root.transform.rotation = Quaternion.Euler(-groundPitch, yaw, lean);
                 body.localRotation = Quaternion.Euler(pitch, 0, 0);
                 body.localPosition = Vector3.zero;
             }

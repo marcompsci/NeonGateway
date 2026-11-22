@@ -19,7 +19,11 @@ namespace NeonGateway
     /// </summary>
     public sealed partial class PhoneUI
     {
-        public enum App { Home, Map, Jobs, Garage, Business, Radio, Dealer, Homes, Mechanic, Trophies, Gallery, Taxi, Aurora, Messages, Help, Life, News }
+        public enum App { Home, Map, Jobs, Garage, Business, Radio, Dealer, Homes, Mechanic, Trophies, Gallery, Taxi, Aurora, Messages, Help, Life, News,
+            // Round 7 (UI/SocialPhone.cs).
+            Friends, Challenges, Dog,
+            // Round 7 side hustles (UI/HustlePhone.cs).
+            Rideshare, Hustle, Flips }
 
         public readonly Fader Fader;
         public event Action Closed;
@@ -62,6 +66,14 @@ namespace NeonGateway
             // Round 6 life sim (UI/PhoneLifeSim.cs).
             (App.Life, "LIFE", Icons.Kind.Gym, new Color(0.62f, 0.5f, 1f)),
             (App.News, "NEWS", Icons.Kind.Messages, new Color(1f, 0.3f, 0.72f)),
+            // Round 7: friends and hangouts, daily challenges, the dog (UI/SocialPhone.cs).
+            (App.Friends, "FRIENDS", Icons.Kind.Player, new Color(0.45f, 1f, 0.6f)),
+            (App.Challenges, "CHALLENGES", Icons.Kind.Star, new Color(1f, 0.84f, 0.3f)),
+            (App.Dog, "DOG", Icons.Kind.House, new Color(1f, 0.62f, 0.25f)),
+            // Round 7 side hustles (UI/HustlePhone.cs).
+            (App.Rideshare, Rideshare.AppName.ToUpperInvariant(), Icons.Kind.Taxi, new Color(1f, 0.84f, 0.3f)),
+            (App.Hustle, "HUSTLE", Icons.Kind.Jobs, new Color(0.45f, 1f, 0.6f)),
+            (App.Flips, "FLIPS", Icons.Kind.Homes, new Color(0.25f, 0.96f, 0.93f)),
             (App.Home, "SETTINGS", Icons.Kind.Settings, new Color(0.8f, 0.8f, 0.9f)),
         };
 
@@ -154,6 +166,7 @@ namespace NeonGateway
             tills.Clear();
             waitingText = null; radioTitle = null; radioBar = null; collectAll = null; paintPrice = null; shownTrack = null; shownStation = -1;
             ReleaseThumbs();
+            ClearHustlePage();
             message.text = "";
             bool isHome = app == App.Home;
             home.gameObject.SetActive(isHome);
@@ -177,10 +190,16 @@ namespace NeonGateway
                 case App.Gallery: BuildGallery(); break;
                 case App.Taxi: BuildTaxi(); break;
                 case App.Aurora: BuildAurora(); break;
-                case App.Messages: BuildMessages(); break;
+                case App.Messages: BuildMessages(); BuildMessagesSocial(); break;
                 case App.Help: BuildHelp(); break;
                 case App.Life: BuildLife(); break;
                 case App.News: BuildNews(); break;
+                case App.Friends: BuildFriends(); break;
+                case App.Challenges: BuildChallenges(); break;
+                case App.Dog: BuildDog(); break;
+                case App.Rideshare: BuildRideshare(); break;
+                case App.Hustle: BuildHustle(); break;
+                case App.Flips: BuildFlips(); break;
             }
             Opened?.Invoke();
         }
@@ -193,6 +212,7 @@ namespace NeonGateway
             Fader.Tick(dt);
             if (!Fader.Visible) return;
             TickRound6(dt);
+            TickHustlePages(dt);   // Round 7: the dashboard charts, the Gullway page
             refreshClock -= dt;
             if (refreshClock <= 0) { refreshClock = 1f; clock.text = game.ClockText; }
             if (Current == App.Map && bigMap != null)
@@ -458,6 +478,7 @@ namespace NeonGateway
             }, 28, 74);
 
             BusinessWeekCard();   // Round 6: the market week and the decision on offer
+            BusinessHustleCards();   // Round 7: the dashboard charts and the staff
             Savings();
 
             foreach (var id in PropertyIDExtensions.AllCases)

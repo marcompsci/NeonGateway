@@ -250,6 +250,7 @@ namespace NeonGateway
                 {
                     var k = K(c, r);
                     char lu = LU(c, r);
+                    if (Round7Places.InTunnelTile(c, r)) continue;   // round 7: no street trees under the tunnel roof
                     Rect(c, r, out float x0, out float z0, out float x1, out float z1);
                     var centre = new Vector3((x0 + x1) / 2, Kerb, (z0 + z1) / 2);
                     int seed = c * 131 + r * 71;

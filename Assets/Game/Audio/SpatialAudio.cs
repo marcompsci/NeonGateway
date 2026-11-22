@@ -9,12 +9,16 @@ namespace NeonGateway
     public sealed class VoiceFilter : MonoBehaviour
     {
         public SpatialVoice Voice;
+        /// <summary>Round 7: the voice's own copy of the street echo (tunnels, garages, under the bridge), so engines,
+        /// sirens, chatter and car radios ring in the same space as the 2D street sound. Idle (an early return) in the open.</summary>
+        public StreetEcho Echo;
 
         void OnAudioFilterRead(float[] data, int channels)
         {
             var v = Voice;
             if (v == null) { Array.Clear(data, 0, data.Length); return; }
             v.Render(data, channels);
+            Echo?.Process(data, channels);
         }
     }
 
@@ -35,6 +39,8 @@ namespace NeonGateway
         public sealed class Slot
         {
             public SpatialVoice Voice;
+            /// <summary>Round 7: this voice's echo (its space follows SpatialAudio.Space).</summary>
+            public StreetEcho Echo;
             public AudioSource Source;
             public Transform T;
             /// <summary>Vehicle index, patrol id or pedestrian id it follows (-1 = free).</summary>
@@ -90,9 +96,12 @@ namespace NeonGateway
             src.dopplerLevel = 0f;
             src.volume = 1f;
             var voice = new SpatialVoice(kind, rate, seed);
-            go.AddComponent<VoiceFilter>().Voice = voice;
+            var echo = new StreetEcho(rate);
+            var filter = go.AddComponent<VoiceFilter>();
+            filter.Voice = voice;
+            filter.Echo = echo;
             if (Application.isPlaying) src.Play();
-            return new Slot { Voice = voice, Source = src, T = go.transform, MinDistance = min, MaxDistance = max };
+            return new Slot { Voice = voice, Echo = echo, Source = src, T = go.transform, MinDistance = min, MaxDistance = max };
         }
 
         public void EnsurePlaying()
@@ -121,7 +130,7 @@ namespace NeonGateway
         {
             if (listener == null || city == null || !live || dt <= 0)
             {
-                for (int i = 0; i < Slots.Length; i++) Slots[i].Voice.Active = false;
+                for (int i = 0; i < Slots.Length; i++) { Slots[i].Voice.Active = false; Slots[i].Echo.Space = 0; }
                 haveListener = false;
                 return;
             }
@@ -229,6 +238,8 @@ namespace NeonGateway
             {
                 spaceClock = 0.25f;
                 Space = ForcedSpace ?? Classify(city, lp);
+                // Round 7: the positional voices echo in the same space as the street sound.
+                for (int i = 0; i < Slots.Length; i++) Slots[i].Echo.Space = (int)Space;
             }
         }
 
@@ -300,6 +311,7 @@ namespace NeonGateway
         {
             var d = city.District;
             var at = Units.ToSim(lp);
+            if (Round7Places.InTunnel(at)) return EchoSpace.Tunnel;   // round 7: the Ember Hill tunnel (and any tunnel listed there)
             foreach (var id in GarageZones)
                 if (d.Zones.TryGetValue(id, out var z) && z.Rect.Contains(at)) return EchoSpace.Garage;
             bool covered = Physics.Raycast(lp + Vector3.up * 0.2f, Vector3.up, 28f, ~0, QueryTriggerInteraction.Ignore);

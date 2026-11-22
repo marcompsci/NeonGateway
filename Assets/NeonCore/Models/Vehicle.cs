@@ -30,6 +30,11 @@ namespace NeonCore
         TowTruck,
         /// <summary>A small delivery scooter for food runs.</summary>
         Scooter,
+        // Round 7: watercraft (rented at Brightwater Marina; driven only on water, see Systems/VehicleWater.cs).
+        /// <summary>A sit-down jet ski: quick, twitchy, slides on every turn.</summary>
+        JetSki,
+        /// <summary>A small open speedboat (bow rider): faster flat out, wider turns.</summary>
+        Speedboat,
     }
 
     public static class VehicleIDExtensions
@@ -68,6 +73,8 @@ namespace NeonCore
                 case VehicleID.Bus: return VehicleSpec.Bus;
                 case VehicleID.TowTruck: return VehicleSpec.TowTruck;
                 case VehicleID.Scooter: return VehicleSpec.Scooter;
+                case VehicleID.JetSki: return VehicleSpec.JetSki;
+                case VehicleID.Speedboat: return VehicleSpec.Speedboat;
                 default: return VehicleSpec.Ombra;
             }
         }
@@ -93,7 +100,9 @@ namespace NeonCore
                 case VehicleID.Hauler:
                 case VehicleID.Bus:
                 case VehicleID.TowTruck:
-                case VehicleID.Scooter: return 0;
+                case VehicleID.Scooter:
+                case VehicleID.JetSki:
+                case VehicleID.Speedboat: return 0;
                 default: return CarLineup.Entry(id)?.Price ?? 0;
             }
         }
@@ -173,6 +182,9 @@ namespace NeonCore
         public static readonly VehicleSpec Bus = new VehicleSpec(VehicleID.Bus, "Harbor Loop city bus", 330, 150, 650, 90, 90, 1.7, 0.4, 0.5, 1.0, 22, 14);
         public static readonly VehicleSpec TowTruck = new VehicleSpec(VehicleID.TowTruck, "Hookline flatbed tow truck", 420, 230, 780, 130, 130, 2.3, 0.48, 0.7, 1.1, 18, 12);
         public static readonly VehicleSpec Scooter = new VehicleSpec(VehicleID.Scooter, "Zippa 50 delivery scooter", 330, 300, 900, 60, 170, 3.6, 0.45, 0.8, 1.2, 9, 3);
+        // Round 7 watercraft: low grip (the hull slides through every turn), lots of water drag (see Boat.WaterDrag).
+        public static readonly VehicleSpec JetSki = new VehicleSpec(VehicleID.JetSki, "Gullwing 110 jet ski", 290, 230, 260, 45, 90, 2.7, 0.93, 0.975, 1.35, 13, 4);
+        public static readonly VehicleSpec Speedboat = new VehicleSpec(VehicleID.Speedboat, "Brightwater 19 bow rider", 340, 150, 200, 55, 70, 1.65, 0.95, 0.98, 1.2, 26, 8);
         public static readonly VehicleSpec Ombra = new VehicleSpec(VehicleID.Ombra, "'72 Corvane Ombra", 650, 420, 950, 160, 130, 3.2, 0.56, 0.9, 1.35, 16, 6);
     }
 

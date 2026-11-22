@@ -56,6 +56,9 @@ namespace NeonGateway
             Quality = new AdaptiveQuality();
             InitRound5();
             InitLifeSim();
+            InitWorld7();   // Round 7 (Meta/WaterFeatures.cs): boats, the marina, courses, the arcade cabinet
+            InitHustle();   // Round 7 (Meta/HustleFeatures.cs)
+            InitSocial();   // Round 7 (Meta/SocialFeatures.cs): friends, the dog, photo stickers, challenges
             Photo.FilterChanged += f => sky.SetGrade(f);
             Photo.CaptureTapped += () => CapturePhoto();
             Photo.Closed += () =>
@@ -78,6 +81,9 @@ namespace NeonGateway
             EndTestDrive(false);
             CloseRound5();
             CloseLifeSim();
+            CloseWorld7();
+            CloseHustle();
+            CloseSocial();
         }
 
         /// <summary>A new game rebuilds the city: forget per-car state and effects.</summary>
@@ -91,6 +97,9 @@ namespace NeonGateway
             JobCam.Cancel();
             ResetRound5();
             ResetLifeSim();
+            ResetWorld7();
+            ResetHustle();
+            ResetSocial();
             RefreshHomes();
         }
 
@@ -116,6 +125,9 @@ namespace NeonGateway
             if (Pad.EnterExit) wantEnterExit = true;
             if (Pad.Punch) wantStrike = Strike.Jab;
             if (Pad.Radio) CycleStation();
+            // Round 7: the shoulder button uses the place prompt on screen (go inside, eat, gym, court, fishing, meet).
+            if (Pad.Use && LifeUi != null && LifeUi.PromptShown != null) UseLifePrompt();
+            else if (Pad.Use && HustleUi != null && HustleUi.PromptShown != null) UseHustlePrompt();   // Round 7: pitch, fuel, truck, tow
             if (Pad.Look != Vector2.zero)
             {
                 var s = Session.Settings;
@@ -136,6 +148,9 @@ namespace NeonGateway
             }
             StreetTickRound5(dt);
             StreetTickLifeSim(dt);
+            StreetTickWorld7(dt);
+            StreetTickHustle(dt);
+            StreetTickSocial(dt);
             wearClock += dt;
             if (wearClock >= 5f)
             {
@@ -150,6 +165,10 @@ namespace NeonGateway
             var s = Session.Settings;
             TickRound5(dt);
             TickLifeSim(dt);
+            TickWorld7(dt);
+            TickHustle(dt);
+            SocialUi.Tick(dt);
+            Decor.Tick(dt);
             Weather.Tick(dt, Camera.Cam, Session.Progress.PlaytimeSeconds, s.ClearWeatherOnly, reducedMotion);
             City.Weather = Weather.SimWeather;
             cityBuilder.TickNeon(sky.Night, Time.realtimeSinceStartup);
@@ -186,6 +205,8 @@ namespace NeonGateway
                 Ghosts.Update(Missions.RivalGhost, Missions.BestGhost, Missions.ElapsedNow, dt);
             else Ghosts.Hide();
             LateRound5(dt);
+            LateWorld7(dt);
+            LateSocial(dt, realDt);
             Fx.Tick(dt, Camera.Cam);
             var cam = Camera.Cam;
             if (Photo.IsOpen) { Photo.Drive(cam); return; }
@@ -247,6 +268,7 @@ namespace NeonGateway
 
             StepRound5(events);
             StepLifeSim(events);
+            StepHustle(events);
             for (int i = 0; i < events.Count; i++)
             {
                 var e = events[i];
@@ -375,6 +397,7 @@ namespace NeonGateway
         void JobFinished(JobReport r)
         {
             Round5JobFinished(r);
+            SocialJobFinished(r);   // Round 7: Juno's tip, Rook's race bonus
             if (r.Outcome == MissionOutcome.Quit) { Hud.Toast("Job dropped"); return; }
             if (r.Success && (!SkipTitle || ScriptJobCameras))
             {
@@ -415,6 +438,7 @@ namespace NeonGateway
             var path = PhotoGallery.Capture(Camera.Cam);
             if (path == null) { Photo.Say("Gallery full: delete some in the phone's Gallery app."); return null; }
             Session.Progress.Career.Photos += 1;
+            Decor.Captured();   // Round 7: a decorated photo counts for the scrapbook
             Session.Save();
             Audio.MenuCue(Cue.Checkpoint);
             Haptics.Selection();
@@ -536,17 +560,18 @@ namespace NeonGateway
             if (paid == null) return "Nothing to fix there, or not enough cash.";
             RefreshOwnedCars();
             Audio.MenuCue(Cue.Cash);
-            return $"{part.Name()} fixed for {Ui.Credits(paid.Value)}.";
+            return $"{part.Name()} fixed for {Ui.Credits(paid.Value)}." + TaviRebate(paid.Value);
         }
 
         public string RepairCar(int slot)
         {
+            int before = Session.Progress.Credits;
             var r = Session.RepairBody(slot);
             if (r != null) return r == CollisionRepair.Refusal.NotEnoughCredits ? "Not enough cash for that repair." : "Nothing to repair.";
             RefreshOwnedCars();
             Audio.MenuCue(Cue.Cash);
             Haptics.Success();
-            return "Panels straightened, lamps replaced: good as new.";
+            return "Panels straightened, lamps replaced: good as new." + TaviRebate(before - Session.Progress.Credits);   // Round 7: Tavi's mate rate
         }
 
         public string FitRims(RimSetup setup, int slot)

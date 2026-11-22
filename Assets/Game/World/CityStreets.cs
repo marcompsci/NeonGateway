@@ -136,6 +136,7 @@ namespace NeonGateway
                 foreach (var v in d.Streets)
                 {
                     if (v.Horizontal) continue;
+                    if (h.Name == Canyon.Name || v.Name == Canyon.Name) continue;   // round 7: its bends aren't junctions
                     if (v.Index < h.From || v.Index > h.To || h.Index < v.From - 1 || h.Index > v.To + 1) continue;
                     int ri0 = h.Index, ri1 = h.Index + h.Width - 1, ci0 = v.Index, ci1 = v.Index + v.Width - 1;
                     if (h.Name == "Harborline Expressway") { ri0 = 44; ri1 = 48; }
@@ -287,7 +288,7 @@ namespace NeonGateway
                 {
                     int c = s.Horizontal ? k : s.Index - 1;
                     int r = s.Horizontal ? s.Index - 1 : k;
-                    if (K(c, r) != TileKind.Sidewalk) { last = null; continue; }
+                    if (K(c, r) != TileKind.Sidewalk || Round7Places.InTunnelTile(c, r)) { last = null; continue; }
                     char lu = s.Horizontal ? LU(c, r - 1) : LU(c - 1, r);
                     if (!Residential(lu)) { last = null; continue; }
                     if (k % 3 != 0) continue;

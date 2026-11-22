@@ -576,9 +576,31 @@ namespace NeonGateway
                 m.SetTriangles(tris, 0);
                 m.RecalculateBounds();
                 if (cards != null) m.RecalculateTangents();     // strand direction = the cards' v
+                else m.SetTangents(CrownTangents(v, n, Crown + origin));
                 m.UploadMeshData(false);
                 return m;
             });
+        }
+
+        /// <summary>Round 7: per-vertex strand directions for a skinned hair shell - away from the crown (given in the
+        /// mesh's own bind space), along the surface. Skinning carries them with the head and the hair spring, so the
+        /// shader no longer works the direction out in object space (a skinned mesh's object space is not the head's:
+        /// the crown it used sat far below the head, the direction went degenerate on top of the head and lit a pale
+        /// highlight patch on the crown of long hair).</summary>
+        static Vector4[] CrownTangents(Vector3[] v, Vector3[] n, Vector3 crown)
+        {
+            var t = new Vector4[v.Length];
+            for (int i = 0; i < v.Length; i++)
+            {
+                var nn = n[i].sqrMagnitude > 1e-12f ? n[i].normalized : Vector3.up;
+                var d = v[i] - crown;
+                var dir = d - nn * Vector3.Dot(d, nn);
+                if (dir.sqrMagnitude < 1e-6f) { dir = Vector3.back - nn * Vector3.Dot(Vector3.back, nn); }      // the whorl itself
+                if (dir.sqrMagnitude < 1e-10f) dir = Vector3.right;
+                dir.Normalize();
+                t[i] = new Vector4(dir.x, dir.y, dir.z, 1f);
+            }
+            return t;
         }
 
         /// <summary>A phone (dark glass slab with a thin frame), in hand-bone space.</summary>

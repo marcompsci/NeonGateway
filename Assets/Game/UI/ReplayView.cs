@@ -8,15 +8,22 @@ namespace NeonGateway
     /// Round 6 (phase 27): the instant replay's memory. A ring buffer of the last 12 seconds at 30 samples a second:
     /// per sample, up to `Tracks` transforms (the player, the player's car, the nearest cars and patrols), each with a
     /// key saying whose it is. Everything is preallocated; recording and reading allocate nothing.
+    /// Round 7: people's tracks also hold their pose state (motion, speed, yaw) so playback re-poses them through
+    /// HumanView.Pose (walking, running, sitting at the wheel) instead of sliding a frozen body.
     /// </summary>
     public sealed class ReplayBuffer
     {
         public const float Seconds = 12f, Rate = 30f;
-        public const int Frames = (int)(Seconds * Rate) + 2, Tracks = 14;
+        public const int Frames = (int)(Seconds * Rate) + 2, Tracks = 20;
+        /// <summary>Street cars besides the player's own (the rest of the tracks: the player, their car, patrols, people).</summary>
+        public const int CarSlots = 11, PeopleSlots = 5;
 
         readonly Vector3[] pos = new Vector3[Frames * Tracks];
         readonly Quaternion[] rot = new Quaternion[Frames * Tracks];
         readonly int[] key = new int[Frames * Tracks];
+        readonly sbyte[] motion = new sbyte[Frames * Tracks];       // -1: not a person
+        readonly float[] speed = new float[Frames * Tracks];
+        readonly float[] yaw = new float[Frames * Tracks];
         readonly float[] time = new float[Frames];
         int head = -1, count, writing = -1, put;
         float clock;
@@ -48,7 +55,52 @@ namespace NeonGateway
         {
             if (writing < 0 || put >= Tracks) return;
             int at = writing * Tracks + put++;
-            key[at] = k; pos[at] = p; rot[at] = r;
+            key[at] = k; pos[at] = p; rot[at] = r; motion[at] = -1;
+        }
+
+        /// <summary>A person: their sim position, Tilt (as the rotation) and the pose inputs.</summary>
+        public void PutPerson(int k, Vector3 p, Quaternion tilt, HumanMotion m, float spd, float yawDeg)
+        {
+            if (writing < 0 || put >= Tracks) return;
+            int at = writing * Tracks + put++;
+            key[at] = k; pos[at] = p; rot[at] = tilt; motion[at] = (sbyte)m; speed[at] = spd; yaw[at] = yawDeg;
+        }
+
+        /// <summary>Pose state of a person track at the blend of frames a and b (false if the track isn't a person).
+        /// Motion is the nearer sample's; speed and yaw are blended.</summary>
+        public bool Person(int a, int b, float blend, int track, out HumanMotion m, out float spd, out float yawDeg)
+        {
+            int ia = a * Tracks + track;
+            m = HumanMotion.Stand; spd = 0f; yawDeg = 0f;
+            if (key[ia] < 0 || motion[ia] < 0) return false;
+            m = (HumanMotion)motion[ia]; spd = speed[ia]; yawDeg = yaw[ia];
+            int bb = b * Tracks;
+            for (int i = 0; i < Tracks; i++)
+            {
+                int ib = bb + i;
+                if (key[ib] != key[ia] || motion[ib] < 0) continue;
+                spd = Mathf.Lerp(spd, speed[ib], blend);
+                yawDeg = Mathf.LerpAngle(yawDeg, yaw[ib], blend);
+                if (blend >= 0.5f) m = (HumanMotion)motion[ib];
+                break;
+            }
+            return true;
+        }
+
+        /// <summary>The key of the car track in frame `frame` that sits where track key `mineKey` is (the car the player was
+        /// in), within [carMin, carMax); -1 if none.</summary>
+        public int CarAt(int frame, int mineKey, int carMin, int carMax)
+        {
+            int b = frame * Tracks;
+            int mi = -1;
+            for (int i = 0; i < Tracks; i++) if (key[b + i] == mineKey) { mi = b + i; break; }
+            if (mi < 0) return -1;
+            for (int i = 0; i < Tracks; i++)
+            {
+                int k = key[b + i];
+                if (k >= carMin && k < carMax && (pos[b + i] - pos[mi]).sqrMagnitude < 1e-6f) return k;
+            }
+            return -1;
         }
 
         public void End()

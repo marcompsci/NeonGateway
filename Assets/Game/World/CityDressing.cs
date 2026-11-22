@@ -236,6 +236,7 @@ namespace NeonGateway
                 for (int c = 0; c < d.Cols; c++)
                 {
                     var k = K(c, r);
+                    if (Round7Places.InTunnelTile(c, r)) continue;   // round 7: nothing on the footpaths in the tunnel
                     Rect(c, r, out float x0, out float z0, out float x1, out float z1);
                     var b = dress.At(x0 + 5, z0 + 5);
                     if (k == TileKind.Plaza && LU(c, r) == 'Z') { Bollards(b, c, r); continue; }
@@ -328,7 +329,7 @@ namespace NeonGateway
             for (int r = 0; r < d.Rows; r++)
                 for (int c = 0; c < d.Cols; c++)
                 {
-                    if (K(c, r) != TileKind.Sidewalk || (c + r) % 2 != 0) continue;
+                    if (K(c, r) != TileKind.Sidewalk || (c + r) % 2 != 0 || Round7Places.InTunnelTile(c, r)) continue;
                     Rect(c, r, out float x0, out float z0, out float x1, out float z1);
                     Vector3 p; Vector3 arm;
                     if (Road(c, r + 1)) { p = new Vector3((x0 + x1) / 2, Kerb, z0 + 0.6f); arm = new Vector3(0, 0, -1.6f); }

@@ -184,15 +184,17 @@ namespace NeonCore
         {
             var o = Owned(id, p);
             if (o == null) return null;
-            int hustle = p.Skills.Level(Skill.Hustle);
             // Round 6: this week's market and the owner's decisions (identical to TillOf in a neutral week).
-            var till = BusinessWeek.TillOf(o, hustle, now, BusinessWeek.Effect(p.Life, id));
+            // Round 7: the staff (more customers served, wages, a longer till); identical to round 6 with nobody hired.
+            var till = Staffing.TillOf(p, o, now);
+            Staffing.UpdateMorale(p, now);
             o.LastCollected = now;
             if (till.Revenue <= 0) return null;
             var name = id.Spec().Name;
             p.Earn(till.Revenue, LedgerCategory.BusinessRevenue, $"{name} takings", now);
             p.Earn(-till.Costs, LedgerCategory.BusinessCosts, $"{name} supplies, wages, rent", now);
             o.LifetimeProfit += till.Profit;
+            Dashboard.AddBusiness(p, id, till.Revenue, till.Costs);
             p.Skills.Add(Skill.Hustle, Math.Max(1, till.Profit / 20));
             return till;
         }
@@ -220,9 +222,8 @@ namespace NeonCore
             return sum;
         }
 
-        /// <summary>Round 6: a till with this week's market and decisions applied.</summary>
-        public static Till TillFor(PlayerProgress p, OwnedProperty o, double now) =>
-            BusinessWeek.TillOf(o, p.Skills.Level(Skill.Hustle), now, BusinessWeek.Effect(p.Life, o.Kind));
+        /// <summary>Round 6: a till with this week's market and decisions applied (round 7: and the staff).</summary>
+        public static Till TillFor(PlayerProgress p, OwnedProperty o, double now) => Staffing.TillOf(p, o, now);
 
         public static int? Sell(PropertyID id, PlayerProgress p, double now)
         {
@@ -231,6 +232,7 @@ namespace NeonCore
             var o = Owned(id, p);
             int value = ResaleValue(o);
             p.Properties.Remove(o);
+            Staffing.Release(p, id);   // Round 7: the staff go with the business
             p.Credits += value;
             p.Books.Record(value, LedgerCategory.Investments, $"Sold the {id.Spec().Name}", now);
             return value;

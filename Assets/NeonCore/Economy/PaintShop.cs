@@ -40,6 +40,8 @@ namespace NeonCore
         public CarWear Wear;
         /// <summary>Dents, broken lamps and hull damage (null = undamaged). The garage repairs it.</summary>
         public DamageState Damage;
+        /// <summary>Round 7: the tank (or battery for the Volta electrics), 0 empty ... 1 full. See `Fuel`.</summary>
+        public double Fuel = 1;
 
         public OwnedVehicle(VehicleID model) { Model = model; }
 

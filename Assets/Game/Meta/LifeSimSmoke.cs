@@ -240,7 +240,7 @@ namespace NeonGateway
             // Saved: schema 4 with the life block.
             game.Session.Save();
             var back = SaveCodec.Decode(SaveBridge.Read(SaveCodec.UnityProgressKey));
-            Need(back != null && back.SchemaVersion == 4 && back.Life.Owned.Count == life.Owned.Count && back.Life.Worn.Equals(life.Worn)
+            Need(back != null && back.SchemaVersion >= 4 && back.Life.Owned.Count == life.Owned.Count && back.Life.Worn.Equals(life.Worn)
                  && back.Life.MeetRep == life.MeetRep && back.Life.FishSold == life.FishSold && back.Life.News.Count == life.News.Count, "life not saved");
             Debug.Log($"[NG Smoke] round 6 life save ok: schema {back.SchemaVersion}, {back.Life.Owned.Count} clothes, {back.Life.News.Count} stories");
             game.RestartAtSafehouse();

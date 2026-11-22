@@ -191,3 +191,43 @@ New vehicle ids `Bus`, `TowTruck`, `Scooter` (`IsService`, not for sale, not kee
 | Save | schema 4: `PlayerProgress.Life` (`LifeState`), `LifeCodec` (`Migrate` for schema ≤ 3 and the Swift import) | — |
 
 New ledger categories `Lifestyle` and `SideHustle` (income). Tests: `Round6LifeTests`.
+
+## Round 7 side hustles (phases 17-24; Unity-only, in `Hustle/` and `Economy/`)
+
+| Area | NeonCore | Unity |
+|---|---|---|
+| Rideshare | `Hustle/Rideshare.cs`: Gullway (an invented app). `Rideshare` (fare = base + per km + per expected minute × surge; 25% app fee; tips by stars; `Surge` evenings/weekends/rain capped ×2; `Stars` from crashes, bumps, harsh changes, speed, lateness, dirt; `Request`), `RideShift` (online → offered → to pickup → boarding → riding → rated; `Step` on plain `RideInput`, allocation-free between events; files `ShiftTotals` after every ride) | `Meta/HustleFeatures.cs` (input from the street, GPS to pickup/drop-off), `UI/HustlePanels.cs` banner with ACCEPT/PASS, `UI/HustlePhone.cs` GULLWAY page (shift breakdown) |
+| Street soccer | `Hustle/StreetSoccer.cs`: `Kick` (aim, power, keeper dive), `Shootout`, `Juggle`, `Clinic` (adult pickup clinic: fees − permit + tips, word of mouth); pitch points from `Round7Places.PitchPoints` with fallbacks | pitch sheet (swipe, or target + timing meter), prompt at "penalty_spot" |
+| Skate comp | `Hustle/SkateComp.cs`: Sundial Sessions, weekly; 3 judges from the plaza line's score and variety; best of 3 runs; 5 invented rivals fixed per week; pool split 50/30/20; season points | a filed plaza line (`Log.SkateSessions` going up) is a judged run while entered |
+| House flips | `Hustle/Flips.cs`: 8 houses at the residential door zones, 3 listings a week, renovations (cost, hours, value; one kitchen), neighbourhood ceiling (over-improving), market cycle (~10 weeks, ±8%), holding and 5% selling costs, `Quote` (profit, ROI) | FLIPS app |
+| Staff | `Economy/Staffing.cs`: wages per business hour, diminishing extra customers, +4 till hours each (owner time), morale toward pay. `Properties.TillFor/Collect` go through `Staffing.TillOf` (identical to round 6 with nobody hired); selling a business lets its staff go | Business app staff cards (before/after profit per hour) |
+| Food truck | `Economy/FoodTruck.cs`: the business's van (`IssueTruck`), stock bought up front, three event spots with hours, the market week and rain; `TruckEvent` (sales while parked and open) | prompt OPEN THE TRUCK, HUSTLE app |
+| Fuel | `Economy/Fuel.cs`: `OwnedVehicle.Fuel` 0...1, per-body ranges (scaled to the game's distances), three stations on the road with different prices, limp mode at 35% speed on empty, tow to the nearest station (free when broke), `WearCostPerKm` at the mechanic's prices | HUD gauge, FILL UP / CALL A TOW prompts |
+| Dashboard | `Economy/Dashboard.cs`: 7-day ring buffer of business revenue/costs and hustle take-home per kind (plain int arrays) | `UI/HustleCharts.cs` (bars, no per-frame allocation) |
+| Save | schema 5: `PlayerProgress.Round7` (`Hustle/Round7State.cs`, a partial class other round-7 systems extend with their own blocks), `HustleCodec`, `fuel` on each garage car (omitted when full); `Round7Codec.Migrate` for schema ≤ 4 and the Swift import | — |
+
+Tests: `Round7HustleTests` (economics, refusals, save round trip, migration, damaged blocks, deep clone, steady-state allocation).
+
+## Round 7 friends, dog, photo stickers, challenges (phases 25-29; Unity-only, in `Social/`)
+
+| Area | NeonCore | Unity |
+|---|---|---|
+| Friends | `Social/Friends.cs`: `FriendID` (same order as the game's `ContactID`), `HangoutKind`, free hours, `Invite`/`Finish` (levels 0-5, favourite bonus, same-day repeats count 35%), perks (`RepairRebate`, `JobTip`, `RaceIntel`/`RaceBonus`, `FreeMealReady`, `BusinessBoost`), `SocialSpots` (shelter door, diner front) | `Meta/SocialFeatures.cs` (friend as a pooled HumanView that walks over, rides along, joins in; diner interior booth), invite card in Messages (`UI/SocialPhone.cs`) |
+| Dog | `Social/Pets.cs`: shapes and coats, `Adopt`, `Pat`/`Ride`, `Trail` (footstep ring), `DogBrain` (follow, run, sit, sniff, pat, car, home), `Walker` | `Pets/DogView.cs` (procedural mesh + 15-bone rig + gait, one draw call), shelter sheet (`UI/SocialPanels.cs`) |
+| Photo decor | `Social/PhotoDecor.cs`: `PhotoLayout` (12 items, clamp, hit test), stickers/labels/frames/overlays | `UI/SocialPhoto.cs` (camera-space canvas captured with the photo; overlay drag handles) |
+| Challenges | `Social/Challenges.cs`: metrics read from the save, 3 dailies + 1 weekly drawn per calendar day/week, gentle streak (rest days, milestones), `Check` allocation-free | CHALLENGES app, HUD toasts |
+| Save | `Social/SocialState.cs`: "social" inside the schema-5 "round7" block via the `Round7State`/`Round7Codec` partial hooks | — |
+
+Trophies: 24 more in `Economy/Achievements.cs`. Tests: `Round7SocialTests`.
+
+## Round 7 world (phases 9-16; Unity-only)
+
+| Area | NeonCore | Unity |
+|---|---|---|
+| Watercraft | `VehicleID.JetSki/Speedboat` (+ specs, `IsWatercraft`), `Systems/VehicleWater.cs`: `BayWater` (water inside and beyond the map, hulls, sailboats, headland; `Shore` for collision), `Boat` (VehicleDynamics + water drag + shore collision; `Swell`) | `Vehicles/BoatView.cs` (shapes, bob, wake), `Meta/WaterFeatures.cs` |
+| Marina, courses, records | `Marina` (docks, rules, per-minute bill → ledger `Travel`), `TimedCourse`, `WaterCourses` (bay loop, canyon descent), `WorldRecords` (own JSON key) | rental panel, toasts, `World/CityRound7Coast.cs` |
+| Places | `Content/PortAuroraRound7.cs`: `Round7Places` (Ember Hill tunnel + `EchoTunnels`, diner/arcade doors, beach pitch points), `Canyon` (Paloma Canyon Road tiles, centre line, `HeightAt`, trial gates, street names) | `World/CityRound7.cs`, SpatialAudio's tunnel lookup |
+| Arcade game | `Content/PierArcade.cs`: `LaneDash` (Neon Lane Dash, seeded, `SuggestMove`) | `World/ArcadeScreen.cs`, the cabinet overlay |
+
+Map: gen_region.py `CANYON` (Gull Point re-cut; the `GullLookout` zone, a parked car and a pickup moved to the new overlook).
+Tests: `Round7WorldTests` (13).

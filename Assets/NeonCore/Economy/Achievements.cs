@@ -83,7 +83,54 @@ namespace NeonCore
             new Achievement("hookline", "Hook, line and haul", "Finish 5 tow jobs.", 5, 400, p => p.Log.Tows),
             new Achievement("cabRegular", "Cab regular", "Take 5 cab rides.", 5, 150, p => p.Log.TaxiRides),
             new Achievement("vanished", "Now you see me", "Shake the heat with a respray or a quiet car swap.", 1, 250, p => p.Log.Resprays + p.Log.CarSwitches),
+            // Round 7 (phase 29): the round-6 places, friends, the dog, challenges, photos and side money.
+            new Achievement("beachRegular", "Beach regular", "Finish 10 workouts at the Sundial beach gym.", 10, 300, p => p.Life.Workouts),
+            new Achievement("nothingButNet", "Nothing but net", "Sink 50 baskets at the Ember Hill half-court.", 50, 400, p => p.Life.Baskets),
+            new Achievement("angler", "Angler", "Catch 10 fish off Sundial Pier.", 10, 300, p => FishCaught(p)),
+            new Achievement("tackleBox", "Full tackle box", "Catch every kind of fish in the bay.", Fishing.Species.Count, 600, p => p.Life.FishLog.Count),
+            new Achievement("meetRegular", "Meet regular", "Show a car at 5 Ironside night meets.", 5, 400, p => p.Life.Meets),
+            new Achievement("goodCompany", "Good company", "Hang out with a friend.", 1, 150, p => Friends.TotalHangouts(SocialState.Of(p))),
+            new Achievement("wholeCrew", "The whole crew", "Hang out with all five friends.", SocialState.FriendCount, 600, p => FriendsSeen(SocialState.Of(p))),
+            new Achievement("bestMates", "Best mates", "Reach the top friendship level with someone.", Friends.MaxLevel, 1_000, p => Friends.BestLevel(SocialState.Of(p))),
+            new Achievement("allRounder", "Something for everyone", "Try every kind of hangout.", SocialState.KindCount, 500, p => KindsTried(SocialState.Of(p))),
+            new Achievement("newBestFriend", "New best friend", "Adopt a dog from the Tidewag Rescue House.", 1, 200, p => SocialState.Of(p).HasDog ? 1 : 0),
+            new Achievement("goodDog", "Who's a good dog?", "Give your dog 50 pats.", 50, 250, p => SocialState.Of(p).DogPats),
+            new Achievement("roadDog", "Road dog", "Take your dog on 10 drives.", 10, 300, p => SocialState.Of(p).DogRides),
+            new Achievement("dailyGrind", "Daily grind", "Finish 10 daily challenges.", 10, 500, p => SocialState.Of(p).Board.DailiesDone),
+            new Achievement("onARoll", "On a roll", "Reach a 7-day challenge streak.", 7, 800, p => SocialState.Of(p).Board.BestStreak),
+            new Achievement("bigWeek", "Big week", "Finish a weekly challenge.", 1, 600, p => SocialState.Of(p).Board.WeekliesDone),
+            new Achievement("scrapbook", "Scrapbook", "Save 5 photos with stickers, labels or a frame.", 5, 200, p => SocialState.Of(p).DecoratedPhotos),
+            new Achievement("sideMoney", "Side money", "Earn 5,000 on the side (hustles, fish, favours).", 5_000, 600, p => p.Books.Total(LedgerCategory.SideHustle)),
+            // Round 7 side hustles (read from the hustle block, Hustle/HustleState.cs).
+            new Achievement("rideRegular", "Five-star regular", "Give 10 rides as a rideshare driver.", 10, 400, p => p.Round7?.Hustle?.RideLifetime.Rides ?? 0),
+            new Achievement("streetGoals", "Top bins", "Score 25 goals at street soccer.", 25, 400, p => p.Round7?.Hustle?.Goals ?? 0),
+            new Achievement("compWinner", "Podium top step", "Win a skate comp.", 1, 600, p => p.Round7?.Hustle?.CompWins ?? 0),
+            new Achievement("firstHire", "The boss", "Hire someone to work at one of your businesses.", 1, 300, p => p.Round7?.Hustle?.Hires ?? 0),
+            new Achievement("truckCircuit", "On the circuit", "Take the food truck to 5 events.", 5, 500, p => p.Round7?.Hustle?.TruckEvents ?? 0),
+            new Achievement("coach", "Coach", "Run 3 pickup clinics at the beach pitch.", 3, 400, p => p.Round7?.Hustle?.Clinics ?? 0),
+            new Achievement("houseFlipper", "Flipped it", "Sell a renovated house for a profit.", 1, 800, p => p.Round7?.Hustle?.FlipsSold ?? 0),
         };
+
+        static int FishCaught(PlayerProgress p)
+        {
+            int n = 0;
+            foreach (var kv in p.Life.FishLog) n += kv.Value.Count;
+            return n;
+        }
+
+        static int FriendsSeen(SocialState s)
+        {
+            int n = 0;
+            foreach (var h in s.Hangouts) if (h > 0) n++;
+            return n;
+        }
+
+        static int KindsTried(SocialState s)
+        {
+            int n = 0;
+            foreach (var k in s.KindsDone) if (k > 0) n++;
+            return n;
+        }
 
         public static Achievement Find(string id)
         {

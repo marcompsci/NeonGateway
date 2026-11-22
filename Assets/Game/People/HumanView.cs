@@ -235,8 +235,9 @@ namespace NeonGateway
                 bool cards = HiDetail && l.Hat == HatKind.None && HumanMeshes.HasCards(l.Frame, l.Hair);
                 bool shell = !cards || ((HumanMeshes.ShellUnderCards(l.Hair) || HumanMeshes.BakedCards(entry + lod) == null) && !CardsOnlyPreview);
                 // Under cards the shell is the dense under-layer: a shade darker (self-shadowed).
-                var shellMat = HumanTextures.Hair(cards ? HumanTextures.Scale(l.HairColour, 0.7f) : l.HairColour, kind, false, true, cards);
                 bool swings = HumanMeshes.HairSpring(l.Hair) != null;
+                // Skinned (swinging) hair carries its strand directions in its tangents (round 7: the crown patch on long hair).
+                var shellMat = HumanTextures.Hair(cards ? HumanTextures.Scale(l.HairColour, 0.7f) : l.HairColour, kind, false, true, cards, swings);
                 if (swings)
                 {
                     if (shell)
@@ -628,8 +629,16 @@ namespace NeonGateway
         /// hips); yaw: Unity Y rotation in degrees; speed: ground speed in m/s (drives the stride:
         /// ~1.4 walking, 4-6 running); dt: seconds since the last call.
         /// </summary>
+        /// <summary>Round 7: the last Pose call's inputs (the instant replay records them and plays them back through
+        /// Pose, so people walk, run and sit in the replay instead of sliding).</summary>
+        public Vector3 LastPosition { get; private set; }
+        public float LastYaw { get; private set; }
+        public float LastSpeed { get; private set; }
+        public HumanMotion LastMotion { get; private set; }
+
         public void Pose(Vector3 position, float yaw, float speed, HumanMotion motion, float dt)
         {
+            LastPosition = position; LastYaw = yaw; LastSpeed = speed; LastMotion = motion;
             dt = Mathf.Clamp(dt, 0f, 0.1f);
             // A punch that knocks someone down: they go down when the fist lands, not before.
             if (fallDelay > 0f) { fallDelay -= dt; if (motion == HumanMotion.Down) motion = HumanMotion.Stand; }

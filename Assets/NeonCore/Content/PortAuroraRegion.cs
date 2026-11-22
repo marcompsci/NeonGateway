@@ -100,7 +100,8 @@ namespace NeonCore
             zones.Add(Z(ZoneID.IronsideGate, "Ironside Terminal gate", ZoneKind.DropOff, 60, 61, 54, 55));
             zones.Add(Z(ZoneID.WharfMarket, "Brightwater fish market", ZoneKind.DropOff, 80, 82, 57, 58));
             zones.Add(Z(ZoneID.SundialPier, "Sundial Pier", ZoneKind.DropOff, 108, 110, 37, 38));
-            zones.Add(Z(ZoneID.GullLookout, "Gull Point lookout", ZoneKind.DropOff, 102, 103, 12, 13));
+            // Round 7: the lookout moved to the overlook car park on the cliff edge (Paloma Canyon Road).
+            zones.Add(Z(ZoneID.GullLookout, "Gull Point lookout", ZoneKind.DropOff, 105, 106, 12, 13));
             zones.Add(Z(ZoneID.Boardwalk, "Sundial boardwalk", ZoneKind.DropOff, 102, 102, 52, 53));
             // Round 5.
             zones.Add(Z(ZoneID.GarageBrisa, "Brisa park-and-shop garage", ZoneKind.Hideout, 69, 72, 32, 33));
@@ -200,6 +201,10 @@ namespace NeonCore
                 new StreetName("Marisma Avenue", false, 90, 1, 50),
                 new StreetName("Tidewater Drive", false, 98, 1, 52),
             };
+            // Round 7: Paloma Canyon Road's straight runs (Content/PortAuroraRound7.cs).
+            var named = new List<StreetName>(d.streets);
+            named.AddRange(Canyon.StreetNames());
+            d.streets = named.ToArray();
             return d;
         }
 
@@ -222,7 +227,7 @@ namespace NeonCore
             Bay(VehicleID.Summit, 94, 40, S, 0, 28);
             Bay(VehicleID.Dorado, 99, 55, 0);                   // the beach car park
             Bay(VehicleID.Flicker, 101, 56, N);
-            Bay(VehicleID.Solace, 103, 13, Math.PI);           // Gull Point lookout
+            Bay(VehicleID.Solace, 109, 13, 0);                 // Gull Point overlook, nose to the view (round 7)
             Bay(VehicleID.Ridgeback, 96, 55, N);                // the wharf car park
             Bay(VehicleID.Vesper, 65, 22, N);                   // up on Ember Hill
             Bay(VehicleID.Dorado, 20, 3, 0);                    // Lantern Heights
@@ -239,7 +244,7 @@ namespace NeonCore
         {
             var list = new List<PickupSpawn>();
             foreach (var p in DocksPickups) list.Add(new PickupSpawn(p.Weapon, p.Ammo, FromDocks(p.Tile)));
-            list.Add(new PickupSpawn(WeaponID.Pistol, 24, new TileCoord(102, 13)));   // Gull Point lookout
+            list.Add(new PickupSpawn(WeaponID.Pistol, 24, new TileCoord(104, 14)));   // Gull Point overlook (round 7)
             list.Add(new PickupSpawn(WeaponID.Smg, 60, new TileCoord(66, 57)));       // behind the terminal office
             return list;
         });

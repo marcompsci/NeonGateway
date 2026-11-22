@@ -214,6 +214,7 @@ namespace NeonGateway
             sp.ForcedSpace = EchoSpace.Tunnel;
             Ticks(game, 20, dt);
             Need(sp.Space == EchoSpace.Tunnel && game.Audio.Echo.Space == (int)EchoSpace.Tunnel, "the echo didn't follow the space");
+            Need(Array.TrueForAll(sp.Slots, sl => sl.Echo.Space == (int)EchoSpace.Tunnel), "the positional voices' echo didn't follow the space");
             sp.ForcedSpace = null;
             Ticks(game, 20, dt);
             game.City.RetireVehicle(car);
@@ -266,6 +267,7 @@ namespace NeonGateway
             Ticks(game, 120, dt);
             Need(game.ReplayUi.T >= 1.9f, $"replay time {game.ReplayUi.T:0.00} after 2 s");
             Need((game.Camera.Cam.transform.position - camStart).sqrMagnitude > 0.01f, "the replay camera didn't move");
+            Need(game.ReplayPeoplePosed >= 100, $"the replay re-posed people only {game.ReplayPeoplePosed} times in 2 s");
             game.ReplayUi.SetAngle(1);
             game.ReplayUi.SetSpeed(1);
             float t0 = game.ReplayUi.T;
@@ -294,7 +296,7 @@ namespace NeonGateway
             game.ClosePause();
             Ticks(game, 10, dt);
             Need(!game.Frozen, "street still frozen after the replay");
-            Debug.Log($"[NG Smoke] replay ok: {game.ReplayData.Length:0.0} s held, played 2 s, half speed {slow:0.00} s per 0.5 s, snapshot saved");
+            Debug.Log($"[NG Smoke] replay ok: {game.ReplayData.Length:0.0} s held, played 2 s, half speed {slow:0.00} s per 0.5 s, snapshot saved, {game.ReplayPeoplePosed} people poses played back");
         }
 
         // 28. Save slots: save, copy to another slot, load it (and back), delete with the confirm.

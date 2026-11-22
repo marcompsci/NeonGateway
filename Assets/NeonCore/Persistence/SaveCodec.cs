@@ -85,6 +85,7 @@ namespace NeonCore
                 ["settings"] = p.Settings == null ? null : EncodeSettingsObject(p.Settings),
                 ["cityLog"] = EncodeLog(p.Log),
                 ["life"] = LifeCodec.Encode(p.Life),
+                ["round7"] = Round7Codec.Encode(p.Round7),
             };
             return Json.Write(root);
         }
@@ -151,6 +152,9 @@ namespace NeonCore
             // Round 6 (schema 4): life in the city. Older saves start one, seeded from the clothes on and the career.
             p.Life = LifeCodec.Decode(d.Obj("life")) ?? new LifeState();
             if (schema < 4 || d.Obj("life") == null) LifeCodec.Migrate(p);
+            // Round 7 (schema 5): side hustles and the other round-7 blocks. Older saves start a fresh block.
+            p.Round7 = Round7Codec.Decode(d.Obj("round7")) ?? new Round7State();
+            if (schema < 5 || d.Obj("round7") == null) Round7Codec.Migrate(p);
             p.SchemaVersion = PlayerProgress.CurrentSchema;
             // A save from before trophies were announced: don't toast everything at once.
             if (d.Arr("notifiedAchievements") == null || schema < 3) Achievements.MarkAllAnnounced(p);
@@ -217,6 +221,7 @@ namespace NeonCore
             if (p.Profile != null) { p.TutorialDone = true; p.TutorialStep = Tutorial.StepCount; }
             MigrateLog(p);
             LifeCodec.Migrate(p);
+            Round7Codec.Migrate(p);
             Achievements.MarkAllAnnounced(p);
             return p;
         }
@@ -529,6 +534,8 @@ namespace NeonCore
                 foreach (var dent in v.Damage.Dents) dents.Add(new[] { Round(dent.X), Round(dent.Y), Round(dent.Z), Round(dent.Depth) });
                 g["damage"] = new Dictionary<string, object> { ["hull"] = v.Damage.Hull, ["broken"] = (int)v.Damage.Broken, ["dents"] = dents };
             }
+            // Round 7 (schema 5): the tank (left out when full).
+            if (v.Fuel < 1) g["fuel"] = Round(Math.Max(0, v.Fuel));
             return g;
         }
 
@@ -551,6 +558,9 @@ namespace NeonCore
                     if (kv.Value is double n && !double.IsNaN(n) && n > 0) wear.Parts[kv.Key] = Math.Min(1, n);
                 v.Wear = wear.Parts.Count > 0 ? wear : null;
             }
+            // Round 7: fuel 0...1 (missing = full, so older saves and the Swift import start with a full tank).
+            double fuel = g.Double("fuel", 1);
+            v.Fuel = double.IsNaN(fuel) || double.IsInfinity(fuel) ? 1 : Math.Min(1, Math.Max(0, fuel));
         }
 
         static DamageState DecodeDamage(Dictionary<string, object> d)

@@ -18,7 +18,7 @@ Shader "NeonGetaway/Hair"
         _RootColor ("Root Colour", Color) = (0.05,0.035,0.03,1)
         _TipColor ("Tip Colour", Color) = (0.16,0.11,0.08,1)
         _Cutoff ("Alpha Cutoff", Range(0,1)) = 0.35
-        _Crown ("Crown (xyz object space, w 1 radial / 0 down)", Vector) = (0, 0.2, -0.02, 1)
+        _Crown ("Crown (xyz object space, w 1 radial / 0 down / 2 mesh tangents)", Vector) = (0, 0.2, -0.02, 1)
         _Shift1 ("Primary Shift", Range(-1,1)) = 0.08
         _Shift2 ("Secondary Shift", Range(-1,1)) = -0.12
         _Exp1 ("Primary Exponent", Float) = 90
@@ -117,7 +117,10 @@ Shader "NeonGetaway/Hair"
                 half3 tRadial = TransformObjectToWorldDir(tOS + float3(0, -1e-4, 0));
                 half3 down = half3(0, -1, 0);
                 half3 tDown = down - n * dot(down, n);
-                o.strandWS = normalize(lerp(tDown, tRadial, _Crown.w) + half3(0, -1e-3, 0));
+                o.strandWS = normalize(lerp(tDown, tRadial, saturate(_Crown.w)) + half3(0, -1e-3, 0));
+                // Round 7: w = 2 - the (skinned) shell carries its strand direction in its tangents.
+                if (_Crown.w > 1.5 && dot(v.tangentOS.xyz, v.tangentOS.xyz) > 1e-6)
+                    o.strandWS = normalize(TransformObjectToWorldDir(v.tangentOS.xyz));
                 // Cards: the strand runs along the card's v (the bitangent of the UV frame).
                 half isCard = v.uv.x >= 15.5 ? 1.0h : 0.0h;
                 o.card = half2(isCard, saturate((floor(v.uv.x) - 16.0) * 0.5));

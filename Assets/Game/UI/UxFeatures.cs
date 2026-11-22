@@ -377,13 +377,23 @@ namespace NeonGateway
 
         /// <summary>Track keys: the player's body, the car they're driving (a pose only, for the cameras), street cars by
         /// index, patrols by id.</summary>
-        const int KeyPlayer = 1, KeyMine = 2, KeyCar = 1000, KeyPatrol = 100000;
+        /// Round 7: people (the player, nearby pedestrians and officers) are recorded with their pose state.
+        const int KeyPlayer = 1, KeyMine = 2, KeyCar = 1000, KeyPatrol = 100000, KeyPed = 200000, KeyOfficer = 300000;
+
+        // Replay scratch (nearest people this sample).
+        readonly int[] nearPerson = new int[ReplayBuffer.PeopleSlots];
+        readonly float[] nearPersonDist = new float[ReplayBuffer.PeopleSlots];
+        float replayLastT = -1f;
+        /// <summary>People re-posed by replay playback since the replay opened (smoke check).</summary>
+        public int ReplayPeoplePosed { get; private set; }
+
+        void PutPerson(int k, HumanView h) => ReplayData.PutPerson(k, h.LastPosition, h.Tilt, h.LastMotion, h.LastSpeed, h.LastYaw);
 
         void RecordReplay(float dt)
         {
             if (!ReplayData.Begin(dt, ref replaySince)) return;
             var pt = player.Root.transform;
-            ReplayData.Put(KeyPlayer, pt.position, pt.rotation);
+            PutPerson(KeyPlayer, player);
             int mine = City.CurrentVehicleIndex ?? -1;
             if (mine >= 0 && mine < carViews.Count && carViews[mine] != null)
             {
@@ -392,7 +402,7 @@ namespace NeonGateway
                 ReplayData.Put(KeyCar + mine, ct.position, ct.rotation);
             }
             // The nearest drawn cars and patrols (insertion into fixed arrays: no allocation).
-            int slots = ReplayBuffer.Tracks - 3, n = 0;
+            int slots = ReplayBuffer.CarSlots, n = 0;
             var focus = pt.position;
             for (int i = 0; i < carViews.Count; i++)
             {
@@ -413,7 +423,46 @@ namespace NeonGateway
                 if ((t.position - focus).sqrMagnitude > 120f * 120f) continue;
                 ReplayData.Put(KeyPatrol + kv.Key, t.position, t.rotation);
             }
+            // The nearest people on foot within 40 m (pedestrians as KeyPed + id, officers as KeyOfficer + id).
+            int np = 0;
+            foreach (var kv in people)
+            {
+                if (kv.Value == null || !kv.Value.Root.activeSelf) continue;
+                float d = (kv.Value.LastPosition - focus).sqrMagnitude;
+                if (d < 40f * 40f) np = InsertPerson(KeyPed + kv.Key, d, np);
+            }
+            foreach (var kv in officerViews)
+            {
+                if (kv.Value == null || !kv.Value.Root.activeSelf) continue;
+                float d = (kv.Value.LastPosition - focus).sqrMagnitude;
+                if (d < 40f * 40f) np = InsertPerson(KeyOfficer + kv.Key, d, np);
+            }
+            for (int k = 0; k < np; k++)
+            {
+                var h = ReplayHuman(nearPerson[k]);
+                if (h != null) PutPerson(nearPerson[k], h);
+            }
             ReplayData.End();
+        }
+
+        int InsertPerson(int k, float d, int n)
+        {
+            int max = ReplayBuffer.PeopleSlots, at = n;
+            while (at > 0 && nearPersonDist[at - 1] > d) at--;
+            if (at >= max) return n;
+            int end = Math.Min(n, max - 1);
+            for (int j = end; j > at; j--) { nearPerson[j] = nearPerson[j - 1]; nearPersonDist[j] = nearPersonDist[j - 1]; }
+            nearPerson[at] = k;
+            nearPersonDist[at] = d;
+            return Math.Min(n + 1, max);
+        }
+
+        HumanView ReplayHuman(int key)
+        {
+            if (key == KeyPlayer) return player;
+            if (key >= KeyOfficer) return officerViews.TryGetValue(key - KeyOfficer, out var o) ? o : null;
+            if (key >= KeyPed) return people.TryGetValue(key - KeyPed, out var p) ? p : null;
+            return null;
         }
 
         int Insert(int index, float d, int n, int max)
@@ -430,7 +479,7 @@ namespace NeonGateway
 
         Transform ReplayTransform(int key)
         {
-            if (key == KeyPlayer) return player.Root.transform;
+            if (key == KeyPlayer || key >= KeyPed) return null;       // people are posed, not moved
             if (key == KeyMine) return null;
             if (key >= KeyPatrol) return patrolViews.TryGetValue(key - KeyPatrol, out var pv) ? pv.Root.transform : null;
             int i = key - KeyCar;
@@ -447,6 +496,8 @@ namespace NeonGateway
             Hud.SetVisible(false);
             Controls.SetVisible(false);
             replayCam = Camera.Cam.transform.position;
+            replayLastT = -1f;
+            ReplayPeoplePosed = 0;
             ReplayUi.Open(ReplayData.Length);
         }
 
@@ -490,6 +541,28 @@ namespace NeonGateway
                 if (tr == null) continue;
                 if (!tr.gameObject.activeSelf) tr.gameObject.SetActive(true);
                 tr.SetPositionAndRotation(p, r);
+            }
+            // People after the cars (a driver's hands follow the wheel of the car just placed): re-posed through
+            // HumanView.Pose with the recorded motion, speed and yaw, animated by the replay clock (slow motion slows
+            // them, a pause holds them).
+            float rdt = replayLastT < 0f || t < replayLastT ? 0f : t - replayLastT;
+            replayLastT = t;
+            rdt = Mathf.Clamp(rdt, 1e-4f, 0.1f);
+            for (int i = 0; i < ReplayBuffer.Tracks; i++)
+            {
+                if (!ReplayData.Person(a, b, blend, i, out var motion, out float spd, out float yaw)) continue;
+                if (!ReplayData.Pose(a, b, blend, i, out int key, out var p, out var tilt)) continue;
+                var h = ReplayHuman(key);
+                if (h == null) continue;
+                if (!h.Root.activeSelf) h.Root.SetActive(true);
+                h.Tilt = tilt;
+                if (key == KeyPlayer && (motion == HumanMotion.Sit || motion == HumanMotion.Ride))
+                {
+                    int ck = ReplayData.CarAt(a, KeyMine, KeyCar, KeyPatrol) - KeyCar;
+                    h.SetVehicle(ck >= 0 && ck < carViews.Count ? carViews[ck] : null, 0f, 0f);
+                }
+                h.Pose(p, yaw, spd, motion, rdt);
+                ReplayPeoplePosed++;
             }
             if (Photo.IsOpen) return;
             // The subject: the player's car if they were in one, else the player.

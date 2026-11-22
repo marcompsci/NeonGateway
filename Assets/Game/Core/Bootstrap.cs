@@ -73,9 +73,41 @@ namespace NeonGateway
         const float CullPeople = 80f, CullCars = 190f;
         static readonly Vector3 PreviewOffset = new Vector3(0, 0, 6f);
 
-        void Awake() => Boot();
+        // Round 7: in the player the boot runs in steps behind the loading screen (first frame = that screen, never
+        // black); batch checks and the smoke test call Boot() and get it all at once.
+        void Awake()
+        {
+            if (Application.isPlaying && !Application.isBatchMode && !SkipTitle) StartCoroutine(BootStaged());
+            else Boot();
+        }
 
-        void Update() => Tick(Mathf.Min(Time.deltaTime, 0.1f));
+        void Update()
+        {
+            if (!bootDone) return;
+            Tick(Mathf.Min(Time.deltaTime, 0.1f));
+        }
+
+        bool bootDone;
+        /// <summary>The loading screen while the staged boot runs (null once it has faded out).</summary>
+        public LoadingScreen Loading { get; private set; }
+
+        System.Collections.IEnumerator BootStaged()
+        {
+            Loading = new LoadingScreen(transform);
+            yield return null;                      // the loading screen is on screen before any heavy work
+            var steps = BootSteps();
+            var clock = System.Diagnostics.Stopwatch.StartNew();
+            while (steps.MoveNext())
+            {
+                Loading.Step(steps.Current.progress, steps.Current.next);
+                Loading.Tick(Time.unscaledDeltaTime);
+                yield return null;
+            }
+            Debug.Log($"[NG Boot] staged boot {clock.ElapsedMilliseconds} ms");
+            Loading.Finish();
+            while (Loading.Tick(Time.unscaledDeltaTime)) yield return null;
+            Loading = null;
+        }
 
         /// <summary>Scripted input for the editor smoke test (NGBuild.Smoke).</summary>
         public Vector2 ScriptStick;
@@ -85,18 +117,27 @@ namespace NeonGateway
 
         public void Boot()
         {
+            var steps = BootSteps();
+            while (steps.MoveNext()) { }
+        }
+
+        /// <summary>The boot, one step per yield: (progress after it, what comes next) for the loading screen.</summary>
+        System.Collections.Generic.IEnumerator<(float progress, string next)> BootSteps()
+        {
             // Awake and an explicit Boot (the smoke test) must not wire everything twice.
-            if (booted) return;
+            if (booted) yield break;
             booted = true;
             Instance = this;
             QualitySettings.vSyncCount = 0;
             Screen.sleepTimeout = SleepTimeout.NeverSleep;
             Session = GameSession.Load();
             world = new GameObject("World").transform;
+            yield return (0.05f, "Building Port Aurora");
 
             var builder = new CityBuilder(District.PortAurora, world);
             builder.Build();
             cityBuilder = builder;
+            yield return (0.3f, "Lighting the sky");
             sky = new Atmosphere(world, builder.NightGlow, builder.LampPositions);
             Camera = new ChaseCamera(world);
             Controls = new TouchControls(transform);
@@ -114,10 +155,12 @@ namespace NeonGateway
             Hud.RadioTapped += CycleStation;
             Hud.SkipTutorial += () => { Session.Progress.TutorialDone = true; Session.Save(); Hud.Toast("Tutorial skipped"); };
 
+            yield return (0.38f, "Tuning Aurora FM");
             vehiclePool = new VehiclePool(world);
             humanPool = new HumanPool(world);
             markers = new WorldMarkers(world);
             Audio = new AudioDirector(transform);
+            yield return (0.45f, "Charging your phone");
 
             menus = Ui.Canvas(transform, "Menus", 20, out _);
             Title = new TitleScreen(menus);
@@ -128,6 +171,7 @@ namespace NeonGateway
             Settings = new SettingsPanel(menus, Session);
             InitFeatures();
             Wire();
+            yield return (0.6f, "Filling the streets");
 
             Missions = new MissionDirector(Session);
             Missions.Finished += JobFinished;
@@ -135,11 +179,13 @@ namespace NeonGateway
             Missions.Sound += c => { Audio.Sfx(c); CaptionFor(c); };
 
             NewCity();
+            yield return (0.75f, "Getting you dressed");
             player = new HumanView(PlayerLook(), world, true);
             InitAnimation();
             sky.SetHour(hour);
             Session.SettingsChanged += ApplySettings;
             ApplySettings();
+            yield return (0.9f, "Almost there");
             InitUx();   // Round 6 (UI/UxFeatures.cs)
             Application.lowMemory -= OnLowMemory;
             Application.lowMemory += OnLowMemory;
@@ -147,6 +193,8 @@ namespace NeonGateway
             if (SkipTitle) EnterPlaying();
             else EnterTitle();
             Audio.EnsurePlaying();
+            bootDone = true;
+            yield return (1f, null);
         }
 
         void Wire()
@@ -183,7 +231,7 @@ namespace NeonGateway
         // MARK: Modes and overlays
 
         /// <summary>The street waits: paused, phone or results open, a settings panel, or making a character.</summary>
-        public bool Frozen => State == Mode.Creating || Pause.IsOpen || Phone.IsOpen || Results.IsOpen || Settings.IsOpen || Photo.IsOpen || JobCam.Active || TaxiRiding || ReplayActive || LifeFrozen;
+        public bool Frozen => State == Mode.Creating || Pause.IsOpen || Phone.IsOpen || Results.IsOpen || Settings.IsOpen || Photo.IsOpen || JobCam.Active || TaxiRiding || ReplayActive || LifeFrozen || SocialFrozen || HustleFrozen || World7Frozen;
         public bool Paused => Pause.IsOpen;
 
         void EnterTitle()
@@ -296,7 +344,7 @@ namespace NeonGateway
 
         void OnApplicationPause(bool paused)
         {
-            if (!paused || Session == null) return;
+            if (!paused || Session == null || !bootDone) return;
             if (State == Mode.Playing) OpenPause();
             Session.Save();
         }
@@ -304,7 +352,7 @@ namespace NeonGateway
         void OnApplicationFocus(bool focused)
         {
             // On the phone, losing focus (a call, the notification shade) pauses; in the Editor it would be a nuisance.
-            if (!focused && !Application.isEditor && State == Mode.Playing && Session != null) OpenPause();
+            if (!focused && !Application.isEditor && State == Mode.Playing && Session != null && bootDone) OpenPause();
         }
 
         void OnApplicationQuit() => Session?.Save();
@@ -452,6 +500,7 @@ namespace NeonGateway
 
         void Step()
         {
+            BoatPreStep();   // Round 7 (Meta/WaterFeatures.cs): drives a rented boat; the street's player then waits ashore
             bool input = State == Mode.Playing;
             // On the board (the skate plaza) the punch button pops a trick instead.
             var actions = input ? new CityActions(enterExit: wantEnterExit, strike: City.OnBoard ? null : wantStrike,
@@ -467,6 +516,7 @@ namespace NeonGateway
                 vin = new VehicleInput(move: StickWorld(), sprint: Controls.Sprint || keyShift || Pad.Drift);
             // Getting in or out of a vehicle (or up off the ground): the controls wait for the body.
             if (input && AnimHoldsInput) vin = car != null ? new VehicleInput(brake: 1) : VehicleInput.Idle;
+            if (OnWater) vin = VehicleInput.Idle;   // Round 7: aboard a boat
             inputSteer = (float)vin.Steer;
             inputSteerThrottle = (float)vin.Throttle;
             Audio.SetThrottle((float)vin.Throttle);
@@ -850,6 +900,7 @@ namespace NeonGateway
                 Camera.Snap();
             }
             else if (State == Mode.Playing && PoseLife(realDt)) { }   // Round 6: inside a room, or a street activity
+            else if (State == Mode.Playing && PoseBoat(dt, realDt)) { }   // Round 7: on a rented boat (Meta/WaterFeatures.cs)
             else if (car != null && cityCar != null)
             {
                 player.AirLift = 0f;
@@ -866,7 +917,7 @@ namespace NeonGateway
                 float speed = Units.Speed(f.Speed);
                 var motion = speed > 2.6f ? HumanMotion.Run : speed > 0.2f ? HumanMotion.Walk : HumanMotion.Stand;
                 if (punchTimer > 0) motion = HumanMotion.Punch;
-                var pos = Units.ToWorld(f.Position, CityBuilder.Kerb * KerbAt(f.Position));
+                var pos = Units.ToWorld(f.Position, CityBuilder.Kerb * KerbAt(f.Position) + WorldGround.HeightSim(f.Position));   // round 7: raised canyon road
                 player.AirLift = SkateAirHeight;   // the rider leaves the ground with the board
                 var focus = PosePlayerOnFoot(pos, Units.Yaw(f.Heading), speed, motion, dt);
                 if (State == Mode.Title) TitleCamera(pos, realDt);

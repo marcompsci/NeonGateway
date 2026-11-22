@@ -121,6 +121,7 @@ namespace NeonGateway
         /// <summary>Rock tiles: the hill rising beyond the north edge, or Gull Point's cliffs dropping to the sea.</summary>
         void RockTile(MeshBuilder b, int c, int r, float x0, float z0, float x1, float z1)
         {
+            if (LU(c, r) == 'c') return;   // round 7: the canyon's cut rock (CityRound7.CanyonTerrain)
             if (r == 0)
             {
                 // The foot of the hills: a grassy slope climbing north to meet the backdrop terrain.
@@ -179,7 +180,9 @@ namespace NeonGateway
                 int c = 103 + Mathf.FloorToInt(Hash(i, 3) * 6), r = 28 + Mathf.FloorToInt(Hash(i, 5) * 30);
                 if (K(c, r) != TileKind.Sand) continue;
                 Rect(c, r, out float x0, out float z0, out _, out _);
-                BeachUmbrella(new Vector3(x0 + Hash(i, 7) * 8f + 1f, 0.05f, z0 + Hash(i, 9) * 8f + 1f), i);
+                var spot = new Vector3(x0 + Hash(i, 7) * 8f + 1f, 0.05f, z0 + Hash(i, 9) * 8f + 1f);
+                if (Round7Places.OnPitchOrCourt(spot.x, spot.z, 3)) continue;   // round 7: keep the pitch clear
+                BeachUmbrella(spot, i);
             }
             Volleyball(new Vector3(104 * Tile + 5f, 0.05f, (d.Rows - 1 - 50) * Tile + 5f));
             Wheel();
@@ -533,6 +536,8 @@ namespace NeonGateway
                     }
             Color32 Col(int i, int j)
             {
+                // Round 7: the edges that meet the open-water apron match it (no seam line where the bay runs on south).
+                if (j == 0 || i == nx || (i == 0 && j * cell < Hh * 0.1f + 30f)) return C(0, 0, 0);
                 float dm = dist[Mathf.Clamp(i, 0, nx), Mathf.Clamp(j, 0, nz)] * cell;
                 float x = i * cell, z = j * cell;
                 bool surf = x > 1000f;      // the ocean side gets surf; the bay only laps

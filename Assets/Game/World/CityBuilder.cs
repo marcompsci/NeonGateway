@@ -46,6 +46,8 @@ namespace NeonGateway
         }
 
         float Size(int tiles) => tiles * Tile;
+        /// <summary>Round 7: tiles the canyon renderer draws itself (raised road, overlook, cut rock).</summary>
+        bool Round7Owns(int c, int r) { char lu = LU(c, r); return lu == 'j' || lu == 'u' || lu == 'c'; }
         bool In(int c, int r) => c >= 0 && r >= 0 && c < d.Cols && r < d.Rows;
         TileKind K(int c, int r) => In(c, r) ? d.Tile(new TileCoord(c, r)) : TileKind.Water;
         char LU(int c, int r) => In(c, r) ? d.Landuse(new TileCoord(c, r)) : '.';
@@ -160,6 +162,7 @@ namespace NeonGateway
             Vegetation();
             Coast();
             ParkedAndProps();
+            Round7();   // Paloma Canyon Road, the Ember Hill tunnel, the marina, the beach pitch, the arcade (CityRound7*.cs)
 
             BakeChunks();
             Spill();
@@ -189,6 +192,8 @@ namespace NeonGateway
             for (int r = 0; r < d.Rows; r++)
                 for (int c = 0; c < d.Cols; c++)
                 {
+                    // Round 7: the canyon road, its car park and the cut rock are drawn raised by CityRound7.cs.
+                    if (Round7Owns(c, r)) continue;
                     Rect(c, r, out float x0, out float z0, out float x1, out float z1);
                     var b = ground.At(x0 + 5, z0 + 5);
                     var k = K(c, r);
@@ -325,7 +330,7 @@ namespace NeonGateway
             for (int r = 0; r < d.Rows; r++)
                 for (int c = 0; c < d.Cols; c++)
                 {
-                    if (!Road(c, r)) continue;
+                    if (!Road(c, r) || Round7Owns(c, r)) continue;
                     Rect(c, r, out float x0, out float z0, out float x1, out float z1);
                     var b = marks.At(x0 + 5, z0 + 5);
                     if (K(c, r) == TileKind.Highway && d.Flow(new TileCoord(c, r)) != 0) { HighwayMarks(b, c, r, x0, z0, x1, z1); continue; }
