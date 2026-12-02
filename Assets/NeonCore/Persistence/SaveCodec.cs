@@ -87,6 +87,7 @@ namespace NeonCore
                 ["life"] = LifeCodec.Encode(p.Life),
                 ["round7"] = Round7Codec.Encode(p.Round7),
                 ["round8"] = Round8Codec.Encode(p.Round8),
+                ["round9"] = (p.Round9 ?? new Round9State()).Encode(),
             };
             return Json.Write(root);
         }
@@ -159,6 +160,8 @@ namespace NeonCore
             // Round 8 (same schema): events, collectibles and the calendar. A save without the block starts one.
             p.Round8 = Round8Codec.Decode(d.Obj("round8"));
             if (p.Round8 == null) Round8Codec.Migrate(p);
+            // Round 9 (same schema): per-system blocks, decoded lazily (a missing block is created and migrated on first use).
+            p.Round9 = Round9State.Decode(d.Obj("round9")) ?? new Round9State();
             p.SchemaVersion = PlayerProgress.CurrentSchema;
             // A save from before trophies were announced: don't toast everything at once.
             if (d.Arr("notifiedAchievements") == null || schema < 3) Achievements.MarkAllAnnounced(p);

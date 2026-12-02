@@ -263,6 +263,8 @@ namespace NeonCore
         public Round7State Round7 = new Round7State();
         /// <summary>Round 8 (saved under "round8", no schema bump: a save without it is migrated): see `Round8State`.</summary>
         public Round8State Round8 = new Round8State();
+        /// <summary>Round 9 (saved under "round9", no schema bump): keyed per-system blocks, see `Round9State`.</summary>
+        public Round9State Round9 = new Round9State();
 
         public VehicleID SelectedModel => SelectedVehicle >= 0 && SelectedVehicle < Garage.Count ? Garage[SelectedVehicle].Model : VehicleID.Vesper;
         public OwnedVehicle SelectedCar => SelectedVehicle >= 0 && SelectedVehicle < Garage.Count ? Garage[SelectedVehicle] : Garage[0];
@@ -297,6 +299,7 @@ namespace NeonCore
             c.Life = Life.Clone();
             c.Round7 = Round7.Clone();
             c.Round8 = (Round8 ?? new Round8State()).Clone();
+            c.Round9 = (Round9 ?? new Round9State()).Clone();
             return c;
         }
 
