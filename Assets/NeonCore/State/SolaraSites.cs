@@ -294,6 +294,11 @@ namespace NeonCore
             (AnchorKind.Overlook, "Grand Sur bluff", "Grand Sur Coast", 3.25, -8.35, "Coastline Highway", 8, 6),
             (AnchorKind.Overlook, "Hesper shoulder", "Hesper Highlands", 2.05, 16.5, "Hesper Road", 8, 6),
             (AnchorKind.Overlook, "Mirrormere vista", "Grizzly Mountains", 6.85, 6.05, "Grizzly Pass Highway", 8, 6),
+            // Round 10 (the garage and racing work adds the state's own; these are Port Aurora's).
+            (AnchorKind.RepairShop, "Kettle Street Auto Repair", "Port Aurora", double.NaN, double.NaN, null, 0, 0),
+            (AnchorKind.TuneShop, "Signal Tune Works", "Port Aurora", double.NaN, double.NaN, null, 0, 0),
+            (AnchorKind.BodyShop, "Ember Hill Body & Paint", "Port Aurora", double.NaN, double.NaN, null, 0, 0),
+            (AnchorKind.RaceMeet, "Pier 9 night meet", "Port Aurora", double.NaN, double.NaN, null, 0, 0),
         };
 
         static List<StateSite> Build()

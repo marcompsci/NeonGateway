@@ -50,6 +50,14 @@ namespace NeonCore
         SideMission,
         /// <summary>A scenic high point for flying or the overlook.</summary>
         Overlook,
+        /// <summary>Round 10: a repair shop (fix damage, wash).</summary>
+        RepairShop,
+        /// <summary>Round 10: a tuning garage (engine, gearbox, suspension, tyres, handling setup).</summary>
+        TuneShop,
+        /// <summary>Round 10: a body and paint shop (paint, wraps, kits, wheels, tint, lights).</summary>
+        BodyShop,
+        /// <summary>Round 10: a street-race meet spot (late-night crowds, race starts).</summary>
+        RaceMeet,
     }
 
     public readonly struct StateAnchor
@@ -181,6 +189,10 @@ namespace NeonCore
             yield return new StateAnchor(AnchorKind.Fence, 0, "Crown & Dial Exchange", pa, T(50, 24));
             yield return new StateAnchor(AnchorKind.SideMission, 0, "Aurora Plaza", pa, T(44, 31));
             yield return new StateAnchor(AnchorKind.Overlook, 0, "Gull Point overlook", pa, T(14, 46));
+            yield return new StateAnchor(AnchorKind.RepairShop, 0, "Kettle Street Auto Repair", pa, T(70, 40));
+            yield return new StateAnchor(AnchorKind.TuneShop, 0, "Signal Tune Works", pa, T(92, 30));
+            yield return new StateAnchor(AnchorKind.BodyShop, 0, "Ember Hill Body & Paint", pa, T(58, 48));
+            yield return new StateAnchor(AnchorKind.RaceMeet, 0, "Pier 9 night meet", pa, T(100, 18));
         }
 
         /// <summary>The nearest anchor of a kind to a sim point (e.g. the hospital to wake at). Null if none.</summary>
