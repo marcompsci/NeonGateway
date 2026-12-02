@@ -789,6 +789,7 @@ namespace NeonGateway
         {
             ActionShown = null; actionKind = -1; actionIndex = -1;
             if (!City.IsOnFoot) return;
+            if (RobberyAction10(true)) return;   // Round 10 (Robbery/RobberyFeatures.cs): DEMAND during a hold-up or carjack
             var me = City.Foot.Position;
             for (int i = 0; i < gunShops.Count; i++)
                 if ((gunShops[i].Position - me).Length < 90) { ActionShown = "GUN SHOP"; actionKind = 0; actionIndex = i; return; }
@@ -807,6 +808,7 @@ namespace NeonGateway
                 if (!h.Used || h.IsDown || h.Role != HostileRole.Contact || Fight.HostileToPlayer[h.Team] || (h.Position - me).Length > 60) continue;
                 ActionShown = "TALK"; actionKind = 4; actionIndex = i; return;
             }
+            RobberyAction10(false);   // Round 10: ROB someone within reach
         }
 
         public void DoAction()
@@ -860,6 +862,7 @@ namespace NeonGateway
                     break;
                 }
                 case 4: OpenPhone(PhoneUI.App.Crews); break;
+                case 90: case 91: RobberyDo10(actionKind, actionIndex); break;   // Round 10: DEMAND / ROB
             }
         }
 

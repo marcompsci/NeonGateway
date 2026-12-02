@@ -416,9 +416,11 @@ namespace NeonGateway
             bool head = (broken & (DamageState.Lamp.HeadLeft | DamageState.Lamp.HeadRight)) != 0;
             bool tail = (broken & (DamageState.Lamp.TailLeft | DamageState.Lamp.TailRight)) != 0;
             VehicleLibrary.Fill(bodyMats, model.Slots, paint, lamps, head, tail, null, model, false);
+            AfterFill?.Invoke(bodyMats, model.Slots);   // round 10: window tint, lamp tint (Garage/CarKit.cs)
             if (farLook)
             {
                 VehicleLibrary.Fill(farMats, model.FarSlots, paint, lamps, head, tail, null, model, false);
+                AfterFill?.Invoke(farMats, model.FarSlots);
                 bodyRenderer.sharedMaterials = farMats;
             }
             else bodyRenderer.sharedMaterials = bodyMats;
@@ -428,6 +430,24 @@ namespace NeonGateway
 
         public bool LightsOn => lights;
         public bool Braking => brake;
+
+        // MARK: Round 10 garage hooks (Garage/CarKit.cs)
+
+        /// <summary>Round 10: called after the body's materials are filled (lamps change them): the body shop's window
+        /// and lamp tint swap their slots here. Null for ordinary cars.</summary>
+        public System.Action<Material[], VehicleLibrary.Slot[]> AfterFill;
+        /// <summary>Round 10: lowers (negative) or lifts the sprung body over the wheels (metres): ride height.</summary>
+        public float RideDrop;
+        /// <summary>Round 10: told when a pooled view goes back to being a plain street car.</summary>
+        public static System.Action<VehicleView> LookReset;
+        /// <summary>Round 10: re-fills the body's materials now (after AfterFill changed).</summary>
+        public void RefreshMaterials() { if (ghost == null) RefreshBody(); }
+        /// <summary>Round 10: wheel i's steering pivot, its spinning child, and its rig point (model space).</summary>
+        public Transform WheelPivot(int i) => wheels[i].t;
+        public Transform WheelSpinner(int i) => wheels[i].t.GetChild(0);
+        public Vector3 WheelRigPosition(int i) => wheels[i].p.Position;
+        public float WheelRadius(int i) => wheels[i].p.Radius;
+        public bool WheelIsLeft(int i) => wheels[i].p.Position.x < 0f;
 
         // MARK: Lamps, wheels and body points (glows, beams, skid marks, smoke)
 
@@ -618,6 +638,7 @@ namespace NeonGateway
         /// <summary>Back to a plain street car (the pool hands views out again).</summary>
         public void ResetLook()
         {
+            LookReset?.Invoke(this);   // round 10: the garage kit comes off
             ShowDamage(null);
             SetRims(null);
             for (int d = 0; d < 4; d++) SetDoor(d, 0f);
@@ -823,7 +844,7 @@ namespace NeonGateway
             else
             {
                 body.localRotation = Quaternion.Euler(pitch, 0, roll);
-                body.localPosition = new Vector3(0, heave, 0);
+                body.localPosition = new Vector3(0, heave + RideDrop, 0);
             }
         }
 

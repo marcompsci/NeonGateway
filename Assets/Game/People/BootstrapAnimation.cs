@@ -221,6 +221,7 @@ namespace NeonGateway
         /// moves, cowering when running away is blocked; then the crowd director's layer on top.</summary>
         void PosePedestrian(Pedestrian p, HumanView h, float dt)
         {
+            if (RobberyPosesPerson10(p, h, dt)) return;   // Round 10: a robbery victim or bystander (Robbery/RobberyFeatures.cs)
             var motion = p.Mode == PedestrianMode.Down ? HumanMotion.Down : p.Mode == PedestrianMode.Flee ? HumanMotion.Flee : HumanMotion.Walk;
             float speed = Units.Speed(motion == HumanMotion.Flee ? Crowd.FleeSpeed : Crowd.WalkSpeed);
             h.AbsorbPushes = true;
@@ -228,6 +229,7 @@ namespace NeonGateway
             if (motion == HumanMotion.Flee && h.Animator.GroundSpeed < 0.25f && h.Animator.Fear > 0.5f) motion = HumanMotion.Cower;
             h.Pose(Units.ToWorld(p.Position, CityBuilder.Kerb * KerbAt(p.Position)), Units.Yaw(p.Heading), speed, motion, dt);
             crowdLife.Drive(p.Id, h, speed, motion, dt);
+            PoseNpc10(p, h, motion, dt);   // Round 10 (People10/BootstrapNpc10.cs): personality, acts, chatter, stares
         }
 
         /// <summary>An officer on foot: running when moving, squared off and pointing at the player when stopped.</summary>

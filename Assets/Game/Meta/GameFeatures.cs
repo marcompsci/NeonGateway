@@ -57,6 +57,27 @@ namespace NeonGateway
         partial void StreetTickLoot(float dt);
         partial void TickLoot(float dt);
         partial void StepLoot(List<CityEvent> events);
+        // Round 10 NPC life hooks (implemented in People10/BootstrapNpc10.cs).
+        partial void InitNpc10();
+        partial void CloseNpc10();
+        partial void ResetNpc10();
+        partial void StepNpc10(List<CityEvent> events);
+        partial void LateNpc10(float dt, float realDt);
+        // Round 10 garage hooks (implemented in Garage/GarageFeatures.cs).
+        partial void InitGarage10();
+        partial void CloseGarage10();
+        partial void ResetGarage10();
+        partial void StreetTickGarage10(float dt);
+        partial void TickGarage10(float dt);
+        partial void GarageLook(VehicleView view, int slot);
+        // Round 10 racing hooks (implemented in Racing/RacingFeatures.cs).
+        partial void InitRacing10();
+        partial void CloseRacing10();
+        partial void ResetRacing10();
+        partial void StreetTickRacing10(float dt);
+        partial void TickRacing10(float dt);
+        partial void LateRacing10(float dt, float realDt);
+        partial void StepRacing10(List<CityEvent> events);
 
         void InitFeatures()
         {
@@ -77,6 +98,10 @@ namespace NeonGateway
             InitEvents();   // Round 8 (Meta/EventsFeatures.cs): weather events, festival, night market, league, helicopter, stunts, tags, calendar
             InitLoot();   // Round 9 (Loot/LootFeatures.cs): safes, stashes, side jobs, stolen cars, junkyards, watches, keep it home
             InitVehicles9();   // Round 9 (Vehicles/Vehicles9Features.cs): arcade handling, nitro, exotics, bikes, aircraft, towing
+            InitNpc10();   // Round 10 (People10/BootstrapNpc10.cs): NPC personalities, acts, chatter, outfit comments, stares
+            InitDriving10();   // Round 10 (Driving/DrivingFeatures10.cs): real-feeling handling, drift skill, driving settings, cluster layout
+            InitGarage10();   // Round 10 (Garage/GarageFeatures.cs): repair, tuning and body shops, dealers, builds on the street
+            InitRacing10();   // Round 10 (Racing/RacingFeatures.cs): street-race challenges, night meets, side missions, the State Race
             Photo.FilterChanged += f => sky.SetGrade(f);
             Photo.CaptureTapped += () => CapturePhoto();
             Photo.Closed += () =>
@@ -104,7 +129,10 @@ namespace NeonGateway
             CloseSocial();
             CloseEvents();
             CloseLoot();   // Round 9
+            CloseGarage10();   // Round 10
+            CloseRacing10();   // Round 10
             CloseVehicles9();
+            CloseNpc10();   // Round 10
         }
 
         /// <summary>A new game rebuilds the city: forget per-car state and effects.</summary>
@@ -124,6 +152,9 @@ namespace NeonGateway
             ResetEvents();
             ResetLoot();   // Round 9
             ResetVehicles9();
+            ResetNpc10();   // Round 10
+            ResetGarage10();   // Round 10 (after the hangar is re-placed)
+            ResetRacing10();   // Round 10
             RefreshHomes();
         }
 
@@ -179,6 +210,8 @@ namespace NeonGateway
             StreetTickSocial(dt);
             StreetTickEvents(dt);   // Round 8
             StreetTickLoot(dt);   // Round 9
+            StreetTickRacing10(dt);   // Round 10: challenges, meets, start lines, the State Race call
+            StreetTickGarage10(dt);   // Round 10: the garage bay prompt, builds' handling on the street
             wearClock += dt;
             if (wearClock >= 5f)
             {
@@ -197,6 +230,9 @@ namespace NeonGateway
             TickHustle(dt);
             TickEvents(dt);   // Round 8: before the weather view (storms force the rain)
             TickLoot(dt);   // Round 9: loot prompts, rooms, the alarm
+            TickGarage10(dt);   // Round 10: the garage prompt and sheet
+            TickRacing10(dt);   // Round 10: race HUD, prompts
+            RobberyTick10(dt);   // Round 10 (Robbery/RobberyFeatures.cs): hold-ups, carjacks, bystanders, the police clock
             TickVehicles9(dt);   // Round 9
             SocialUi.Tick(dt);
             Decor.Tick(dt);
@@ -240,6 +276,10 @@ namespace NeonGateway
             LateSocial(dt, realDt);
             LateEvents(dt, realDt);   // Round 8: the helicopter, rival ghosts, a car in the air
             LateVehicles9(dt, realDt);   // Round 9: nitro HUD, camera kick, tow, bikes, aircraft, sky
+            LateNpc10(dt, realDt);   // Round 10: speech bubbles follow heads, the walking-hands budget
+            LateRacing10(dt, realDt);   // Round 10: gates, racers' paint, the meet, race GPS
+            LateDriving10(dt, realDt);   // Round 10: driving layout, dash, camera lean, revs / squeal / turbo, brake glow
+            RobberyLate10(dt, realDt);   // Round 10: robbery actors and speech bubbles
             Fx.Tick(dt, Camera.Cam);
             var cam = Camera.Cam;
             if (Photo.IsOpen) { Photo.Drive(cam); return; }
@@ -301,9 +341,13 @@ namespace NeonGateway
 
             StepRound5(events);
             StepVehicles9(carIndex, events);   // Round 9: near misses, slipstream, tow, bike crash
+            StepDriving10(events);   // Round 10: traction-loss haptics, shifts, blow-off, clean exits
             StepLifeSim(events);
             StepHustle(events);
             StepLoot(events);   // Round 9: stolen loot cars, carried loot lost on a bust or knockout
+            StepNpc10(events);   // Round 10: crashes the street saw
+            StepRacing10(events);   // Round 10: the race (AI racers, gates, places), a challenger pulling alongside
+            StepRobbery10(events);   // Round 10: punches on robbery victims, carjacked cars, busts
             for (int i = 0; i < events.Count; i++)
             {
                 var e = events[i];
@@ -402,8 +446,8 @@ namespace NeonGateway
         void ApplyLook(VehicleView view, int index)
         {
             view.ShowDamage(DamageOf(index));
-            if (ownedSlot.TryGetValue(index, out int slot) && slot >= 0 && slot < Session.Progress.Garage.Count) view.SetRims(Session.Progress.Garage[slot].Rims);
-            else view.SetRims(null);
+            if (ownedSlot.TryGetValue(index, out int slot) && slot >= 0 && slot < Session.Progress.Garage.Count) { view.SetRims(Session.Progress.Garage[slot].Rims); GarageLook(view, slot); }
+            else { view.SetRims(null); GarageLook(view, -1); }
         }
 
         /// <summary>After an upgrade, a repair or new rims: every one of the player's cars on the street.</summary>

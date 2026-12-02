@@ -57,6 +57,24 @@ namespace NeonCore
             && In(DriftBias, -1, 1) && In(SteerLock, 0.8, 1.6) && In(NitroTank, 0.5, 2);
 
         static bool In(double v, double lo, double hi) => !double.IsNaN(v) && v >= lo && v <= hi;
+
+        /// <summary>Round 10 (driving agent): what the driving model uses - a default-constructed (all zero) setup reads
+        /// as stock, every number is clamped into its range (NaN → stock).</summary>
+        public HandlingSetup Sane()
+        {
+            if (Power == 0 && TopSpeed == 0 && Mass == 0 && Grip == 0) return Stock;
+            var st = Stock;
+            return new HandlingSetup
+            {
+                Power = C(Power, 0.5, 2.5, st.Power), TopSpeed = C(TopSpeed, 0.7, 1.5, st.TopSpeed), Mass = C(Mass, 0.6, 1.3, st.Mass),
+                Grip = C(Grip, 0.6, 1.6, st.Grip), Brakes = C(Brakes, 0.6, 1.8, st.Brakes), BrakeBias = C(BrakeBias, 0.3, 0.8, st.BrakeBias),
+                DiffLock = C(DiffLock, 0, 1, st.DiffLock), Stiffness = C(Stiffness, 0, 1, st.Stiffness), RideHeight = C(RideHeight, 0, 1, st.RideHeight),
+                DriftBias = C(DriftBias, -1, 1, 0), SteerLock = C(SteerLock, 0.8, 1.6, 1), NitroTank = C(NitroTank, 0.5, 2, 1),
+                Tyres = Tyres, DriveOverride = DriveOverride,
+            };
+        }
+
+        static double C(double v, double lo, double hi, double fallback) => double.IsNaN(v) || double.IsInfinity(v) ? fallback : v < lo ? lo : v > hi ? hi : v;
     }
 
     /// <summary>Where the driving model asks for the setup of the car being driven (the garage registers the provider).</summary>

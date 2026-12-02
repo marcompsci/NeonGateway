@@ -11,6 +11,35 @@ Neon Getaway is an original third-person open-world crime game for adults, set i
 - Stay ahead of the patrols when your heat rises.
 - From 0.22.0 (18+): free roam across all of Solara State, guns and rival crews, break-ins, safes and rare watches,
   flying, climbing, and Game Center leaderboards and achievements (optional).
+- From 0.23.0: garages (repair, tuning, body and paint), street racing across the state, and optional cash top-ups
+  (in-app purchases, only in builds that have them switched on).
+
+## What to Test (0.23.0)
+
+DRAFT by the release agent: the coordinator checks items 1-5 against the round-10 agents' reports before upload.
+
+This build is about cars: new handling, garages, street racing and racing leaderboards. Your saves come across.
+
+Please try:
+1. **Driving:** brake while turning to step the rear out, the handbrake for hairpins, a stab of throttle to start a
+   drift, then feather the throttle to hold the angle (flooring it spins you). Try the assists and the throttle aid on
+   touch, and a controller's analog triggers. Tell us which cars feel right and which don't.
+2. **Garages:** repair at Kettle Street Auto Repair, tune at Signal Tune Works (engine, gearbox, suspension, tyres,
+   grip vs drift setup), paint and parts at Ember Hill Body & Paint. Check that every change is visible on the car and
+   in how it drives.
+3. **Racing:** the night meet at Pier 9, sprints and circuits around the state, drift runs, coast runs, rivals and the
+   driver-points ladder, a State Race invitation. Do the police show up, and are the AI cars fair after a crash?
+4. **People and streets:** the new pedestrian and robbery behaviour (tell us anything that looks odd).
+5. **Short on cash:** at a garage without enough cash for a job, a sheet shows how much you're short and how to earn
+   it (a side job or a race nearby, with GPS). In builds with purchases switched on it also shows optional cash
+   top-ups with App Store prices. TestFlight purchases use Apple's sandbox and are **free**: buy one, check the cash
+   arrives once, try cancelling, and (if you can) kill the app right after confirming: the cash must arrive once on the
+   next launch. Settings › Purchases explains them. No purchase sheet should ever appear while driving or racing.
+6. **Game Center (builds with it switched on):** racing leaderboards (driver points, drift score, State Race wins,
+   sprint and circuit times per region) and seven racing achievements.
+7. **Spanish:** the new garage, racing and purchase screens; tell us anything cut off.
+
+Send feedback from TestFlight (take a screenshot in the game) or email hello@phoronomicstudios.com.
 
 ## What to Test (0.22.0)
 
@@ -128,7 +157,9 @@ Send feedback from TestFlight (take a screenshot in the game) or email hello@pho
 
 - No account, sign-in or demo account is needed. The game starts straight into play.
 - **Game Center (from 0.22.0, optional):** leaderboards and achievements through Apple's Game Center only. If the device isn't signed in, Apple's own sign-in sheet may appear once after launch; closing it changes nothing in the game. Settings › Game Center shows the status and opens Apple's Game Center screen; the phone's Trophies app has the same button. Everything plays the same signed out or offline. There is no multiplayer, chat, friends list or score download, and no other network code.
-- Apart from Game Center the game is offline. It has no ads, purchases, chat or user-generated content, and we (the developer) collect no data: Game Center scores and achievements go to Apple. All prices are in-game credits earned by playing; nothing can be bought with real money.
+- **In-app purchases (from 0.23.0, only in builds made with them switched on):** optional **consumable** cash top-ups (fixed amounts of in-game currency, four products in `IAP_SETUP.md`). They are offered only when the player is short of in-game cash for a garage job (repair, tune, paint), never while driving or racing, and the same sheet lists free ways to earn the cash. Apple's own payment sheet shows the price and confirms; Ask to Buy and Screen Time apply. No random rewards, no timers, no subscriptions, nothing that can only be bought. Consumables are not restorable (Settings › Purchases explains this). To reach the sheet: damage the car, spend down your cash, drive into the bay at Kettle Street Auto Repair, stop, pick a repair you can't afford and tap GET CASH. In builds without the flag there is nothing to buy.
+- Apart from Game Center and the App Store purchases the game is offline. It has no ads, chat or user-generated content, and we (the developer) collect no data: Game Center scores and achievements and all payments go to Apple. All in-game prices are in-game credits; everything can be earned by playing.
+- **Game Center rank (from 0.23.0):** the game may read the signed-in player's **own** rank on one of its leaderboards (to word a race invitation). It never downloads other players' entries.
 - **Photo mode** saves pictures inside the app only (its own data folder, shown in the phone's Gallery app). It never writes to the Photos library, so the app asks for no photo, camera or microphone permission.
 - **Game controllers** work through the standard iOS game controller support; no permission is needed.
 - **Messages** are in-game texts from invented characters, shown only inside the game. The app sends no notifications and asks for no notification, microphone or other permission. The Help search box uses the normal keyboard.

@@ -128,6 +128,8 @@ namespace NeonCore
 
         public readonly IReadOnlyList<Door> Doors;
         public List<Pedestrian> People = new List<Pedestrian>();
+        /// <summary>Round 10 (Npc10): pauses (0), hurries (&gt; 1) or leaves (1) walkers on no errand. Null = none.</summary>
+        public ICrowdPace PaceHook;
         internal readonly District District;
         internal readonly IReadOnlyList<TileCoord> Footpaths;
         internal readonly Dictionary<int, List<TileCoord>> FootpathBuckets;
@@ -279,6 +281,8 @@ namespace NeonCore
                             StepErrand(ref p, dt);
                             break;
                         }
+                        double paceK = PaceHook != null ? PaceHook.PaceScale(p.Id) : 1;   // Round 10 (Npc10): stop to do something, or hurry
+                        if (paceK <= 0) break;
                         var delta = p.Target - p.Position;
                         if (delta.Length < 6)
                         {
@@ -298,7 +302,7 @@ namespace NeonCore
                         {
                             var dir = delta * (1 / delta.Length);
                             p.Heading = Math.Atan2(dir.Y, dir.X);
-                            p.Position += dir * Math.Min((p.Pace > 0 ? p.Pace : WalkSpeed) * dt, delta.Length);
+                            p.Position += dir * Math.Min((p.Pace > 0 ? p.Pace : WalkSpeed) * paceK * dt, delta.Length);
                         }
                         break;
                     }

@@ -170,6 +170,9 @@ namespace NeonGateway
 
         public void SetVisible(bool on) { if (Root.gameObject.activeSelf != on) Root.gameObject.SetActive(on); }
 
+        /// <summary>Round 10: the speed read-out (the driving layout moves it into the dash beside the gear).</summary>
+        public RectTransform SpeedRt => speed.rectTransform;
+
         // Round 6.
         Image unreadBadge;
         Text unreadText;

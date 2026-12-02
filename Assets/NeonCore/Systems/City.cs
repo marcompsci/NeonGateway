@@ -548,6 +548,7 @@ namespace NeonCore
             var v = Vehicles[i];
             var spec = Weather.Adjusted(v.Spec);
             spec.TurnRate *= NeonCore.Skills.SteeringMultiplier(Skills.Driving);
+            if (VehicleDynamics.Arcade != null) VehicleDynamics.Arcade.Vehicle = v;   // round 10: the car's setup, profile and damage
             v.State = VehicleDynamics.StepPlayer(v.State, input, spec, dt);   // round 9: arcade handling when on
             Stats.Driven += v.State.Speed * dt;
             var contact = Collision.Resolve(v.State, v.Spec.Radius, District.SolidsNear(v.State.Position, v.Spec.Radius));
@@ -661,7 +662,7 @@ namespace NeonCore
             for (int t = 0; t < Traffic.Count; t++) driven.Add(Traffic[t].Vehicle);
             for (int j = 0; j < Vehicles.Count; j++)
             {
-                if (j == CurrentVehicleIndex || Vehicles[j].Retired || driven.Contains(j)) continue;
+                if (j == CurrentVehicleIndex || Vehicles[j].Retired || Vehicles[j].Scripted || driven.Contains(j)) continue;   // round 10: racers drive themselves
                 var s = Vehicles[j].State;
                 if (!(s.Velocity.Length > 0.5)) continue;
                 s.Velocity = s.Velocity * 0.9;

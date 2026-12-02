@@ -237,7 +237,7 @@ namespace NeonGateway
         // MARK: Modes and overlays
 
         /// <summary>The street waits: paused, phone or results open, a settings panel, or making a character.</summary>
-        public bool Frozen => State == Mode.Creating || Pause.IsOpen || Phone.IsOpen || Results.IsOpen || Settings.IsOpen || Photo.IsOpen || JobCam.Active || TaxiRiding || ReplayActive || LifeFrozen || SocialFrozen || HustleFrozen || World7Frozen || LootFrozen;
+        public bool Frozen => State == Mode.Creating || Pause.IsOpen || Phone.IsOpen || Results.IsOpen || Settings.IsOpen || Photo.IsOpen || JobCam.Active || TaxiRiding || ReplayActive || LifeFrozen || SocialFrozen || HustleFrozen || World7Frozen || LootFrozen || Garage10Frozen || RaceFrozen;
         public bool Paused => Pause.IsOpen;
 
         void EnterTitle()
@@ -515,6 +515,7 @@ namespace NeonGateway
             BoatPreStep();   // Round 7 (Meta/WaterFeatures.cs): drives a rented boat; the street's player then waits ashore
             MovementInput();   // Round 9 (Movement/MovementFeatures.cs): JUMP, fists-up stance, flying knees
             FlightPreStep();   // Round 9 (Aircraft/FlightFeatures.cs): flies an aircraft; the street's player waits below
+            RobberyBeforeStep10();   // Round 10 (Robbery/RobberyFeatures.cs): the enter button at a driven car starts a carjack
             bool input = State == Mode.Playing;
             // On the board (the skate plaza) the punch button pops a trick instead.
             var actions = input ? new CityActions(enterExit: wantEnterExit, strike: City.OnBoard ? null : wantStrike,
@@ -533,6 +534,7 @@ namespace NeonGateway
             if (OnWater) vin = VehicleInput.Idle;   // Round 7: aboard a boat
             if (Flying) vin = VehicleInput.Idle;    // Round 9: in an aircraft
             else if (car != null && input) { vin.Boost = NitroHeld; vin.Drift |= ScriptDrift9; }   // Round 9: NITRO (Vehicles/Vehicles9Features.cs)
+            if (car != null && input && !Flying && !OnWater && !AnimHoldsInput) vin = DriveInput10(vin, car);   // Round 10: pad pedals, tilt, feather aid (Driving/)
             inputSteer = (float)vin.Steer;
             inputSteerThrottle = (float)vin.Throttle;
             Audio.SetThrottle((float)vin.Throttle);
@@ -656,7 +658,7 @@ namespace NeonGateway
         {
             if (!(City.CurrentVehicleIndex is int i) || City.Vehicles[i].Owned) return false;
             var model = City.Vehicles[i].Model;
-            if (Session.Progress.Garage.Count >= GarageRules.Slots || model == VehicleID.HarborPatrol) return false;
+            if (Session.Progress.Garage.Count >= GarageRules.SlotsFor(Session.Progress) || model == VehicleID.HarborPatrol) return false;
             if (City.KeepCurrentVehicle() == null) return false;
             if (!Session.KeepCar(model)) return false;
             ownedSlot[i] = Session.Progress.Garage.Count - 1;
@@ -681,6 +683,7 @@ namespace NeonGateway
             if (slot < 0 || slot >= garage.Count) return;
             var car = garage[slot];
             view.SetPaint(Ui.ToColor(PaintShop.ColourOf(car)), car.Finish.Smoothness(), car.Finish.Metallic());
+            GarageLook(view, slot);   // round 10: the body shop's paint, kit and wheels (Garage/GarageFeatures.cs)
         }
 
         public void CycleStation()

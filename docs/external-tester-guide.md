@@ -39,5 +39,6 @@
 - Their old progress comes across the first time they open it (the old save itself isn't changed).
 - From 0.22.0 the game is rated **18+** (guns, crime, police shootouts). Only invite adults.
 - Game Center (when the build has it): leaderboards and achievements. It's optional: sign in under the iPhone's Settings › Game Center, or from the game's Settings › Game Center. TestFlight builds use Apple's Game Center sandbox, so scores there aren't the App Store's.
+- From 0.23.0, builds with purchases switched on offer optional cash top-ups when you're short at a garage. In TestFlight they go through Apple's sandbox and **cost nothing**; the cash is real only inside that test save.
 - Photo mode pictures stay inside the game (Phone › Gallery); to share one, take an iOS screenshot of it.
 - To send feedback, take a screenshot in the game and use TestFlight's share sheet. Or email hello@phoronomicstudios.com.

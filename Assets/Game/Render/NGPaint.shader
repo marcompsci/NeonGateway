@@ -17,6 +17,17 @@ Shader "NeonGetaway/Paint"
         _Pearl ("Pearl", Range(0, 1)) = 0
         _PearlTint ("Pearl Tint", Color) = (0.45, 0.65, 1, 1)
         _Dirt ("Dirt", Range(0, 1)) = 0
+        // Round 10 body shop (garage agent): two-tone, a wrap/livery and a door decal, all in object space normalised
+        // by the body's bounds (no UVs needed). Zero = off, so every older car looks exactly as before.
+        _Color2 ("Second Colour", Color) = (0.1, 0.1, 0.1, 1)
+        _ToneMode ("Two-tone (0 off, 1 roof, 2 lower, 3 front/back, 4 shoulder)", Float) = 0
+        _WrapMode ("Wrap (0 off, 1-9 patterns)", Float) = 0
+        _WrapColor ("Wrap Colour", Color) = (1, 1, 1, 1)
+        _DecalMode ("Decal (0 off, 1-7)", Float) = 0
+        _DecalColor ("Decal Colour", Color) = (1, 0.8, 0.1, 1)
+        _DecalNum ("Decal Number", Float) = 7
+        _BodyMin ("Body Min (object)", Vector) = (-1, 0, -2.2, 0)
+        _BodyMax ("Body Max (object)", Vector) = (1, 1.4, 2.2, 0)
     }
 
     SubShader
@@ -35,6 +46,15 @@ Shader "NeonGetaway/Paint"
             half _Pearl;
             half4 _PearlTint;
             half _Dirt;
+            float4 _Color2;
+            float _ToneMode;
+            float _WrapMode;
+            float4 _WrapColor;
+            float _DecalMode;
+            float4 _DecalColor;
+            float _DecalNum;
+            float4 _BodyMin;
+            float4 _BodyMax;
         CBUFFER_END
         ENDHLSL
 
@@ -116,6 +136,128 @@ Shader "NeonGetaway/Paint"
                 return lerp(lerp(lerp(n000, n100, f.x), lerp(n010, n110, f.x), f.y), lerp(lerp(n001, n101, f.x), lerp(n011, n111, f.x), f.y), f.z);
             }
 
+            // Round 10: a 7-segment digit (0-9) in a 0..1 box; returns 1 on a lit segment.
+            float NGP_Seg(float2 p, float2 a, float2 b, float w)
+            {
+                float2 pa = p - a, ba = b - a;
+                float h = saturate(dot(pa, ba) / dot(ba, ba));
+                return step(length(pa - ba * h), w);
+            }
+
+            float NGP_Bit(float bits, float k) { return fmod(floor(bits / exp2(k)), 2.0); }
+
+            float NGP_Digit(float2 p, float d)
+            {
+                float inside = step(0.0, p.x) * step(p.x, 1.0) * step(0.0, p.y) * step(p.y, 1.0);
+                // Segments a..g as bits: a top, b top-right, c bottom-right, d bottom, e bottom-left, f top-left, g middle.
+                float bits = d < 0.5 ? 63.0 : d < 1.5 ? 6.0 : d < 2.5 ? 91.0 : d < 3.5 ? 79.0 : d < 4.5 ? 102.0 : d < 5.5 ? 109.0 : d < 6.5 ? 125.0 : d < 7.5 ? 7.0 : d < 8.5 ? 127.0 : 111.0;
+                float w = 0.11, m = 0.0;
+                float2 tl = float2(0.15, 0.9), tr = float2(0.85, 0.9), ml = float2(0.15, 0.5), mr = float2(0.85, 0.5), bl = float2(0.15, 0.1), br = float2(0.85, 0.1);
+                m = max(m, NGP_Bit(bits, 0.0) * NGP_Seg(p, tl, tr, w));
+                m = max(m, NGP_Bit(bits, 1.0) * NGP_Seg(p, tr, mr, w));
+                m = max(m, NGP_Bit(bits, 2.0) * NGP_Seg(p, mr, br, w));
+                m = max(m, NGP_Bit(bits, 3.0) * NGP_Seg(p, bl, br, w));
+                m = max(m, NGP_Bit(bits, 4.0) * NGP_Seg(p, ml, bl, w));
+                m = max(m, NGP_Bit(bits, 5.0) * NGP_Seg(p, tl, ml, w));
+                m = max(m, NGP_Bit(bits, 6.0) * NGP_Seg(p, ml, mr, w));
+                return m * inside;
+            }
+
+            // Round 10: the door decal's shape in decal space (-1..1 square), 1 = paint it. One return, floats only.
+            float NGP_Decal(float2 q, float mode, float num)
+            {
+                float r = length(q);
+                float result = 0.0;
+                if (mode < 1.5)
+                {
+                    // Race number: a roundel ring with two digits inside.
+                    float ring = step(0.86, r) * step(r, 1.0);
+                    float tens = floor(num / 10.0);
+                    float ones = num - tens * 10.0;
+                    float2 dq = q * float2(1.0, 0.85);
+                    float two = max(NGP_Digit((dq - float2(-0.62, -0.55)) / float2(0.58, 1.1), tens), NGP_Digit((dq - float2(0.04, -0.55)) / float2(0.58, 1.1), ones));
+                    float one = NGP_Digit((dq - float2(-0.29, -0.55)) / float2(0.58, 1.1), ones);
+                    result = max(ring, lerp(one, two, step(0.5, tens)));
+                }
+                else if (mode < 2.5)
+                {
+                    float a = step(abs(q.x - (q.y * 0.45 + 0.15)), 0.16) * step(0.0, q.y) * step(q.y, 0.95);
+                    float b = step(abs(q.x - (q.y * 0.45 - 0.15)), 0.16) * step(-0.95, q.y) * step(q.y, 0.0);
+                    float c = step(abs(q.y), 0.12) * step(abs(q.x), 0.32);
+                    result = max(max(a, b), c);
+                }
+                else if (mode < 3.5)
+                {
+                    float ang = atan2(q.x, q.y);
+                    float k = cos(floor(0.5 + ang / 1.2566) * 1.2566 - ang);
+                    float rad = lerp(0.42, 1.0, pow(saturate(k), 18.0));
+                    result = step(r * (0.75 + 0.25 * k), rad * 0.95);
+                }
+                else if (mode < 4.5)
+                {
+                    float disc = step(r, 0.28);
+                    float2 wq = float2(abs(q.x) - 0.55, q.y - 0.12 + 0.25 * abs(q.x));
+                    float feather = step(length(wq / float2(0.48, 0.2)), 1.0) * step(0.2, abs(q.x));
+                    result = max(disc, feather);
+                }
+                else if (mode < 5.5)
+                {
+                    float almond = step(abs(q.y), 0.55 * (1.0 - q.x * q.x));
+                    result = max(almond * (1.0 - step(r, 0.42)), step(r, 0.22));
+                }
+                else if (mode < 6.5)
+                {
+                    float y = 0.35 * sin(q.x * 3.6) - 0.1;
+                    result = step(abs(q.y - y), 0.16) * step(abs(q.x), 1.0);
+                }
+                else
+                {
+                    float band = step(abs(q.y + 0.45), 0.15) * step(abs(q.x), 0.8);
+                    float px = frac((q.x + 0.8) / 1.6 * 3.0) - 0.5;
+                    float pts = step(q.y + 0.3, 0.9 - abs(px) * 2.4) * step(-0.3, q.y) * step(abs(q.x), 0.8);
+                    result = max(band, pts);
+                }
+                return result;
+            }
+
+            float3 NGP_Body(float3 colour, float3 po, float3 nO)
+            {
+                float3 bsz = max(_BodyMax.xyz - _BodyMin.xyz, float3(0.01, 0.01, 0.01));
+                float3 u = saturate((po - _BodyMin.xyz) / bsz);
+                float sideFace = step(0.5, abs(nO.x));
+                // Two-tone.
+                float tone = floor(_ToneMode + 0.5);
+                float t = 0.0;
+                if (abs(tone - 1.0) < 0.5) t = step(0.74, u.y);
+                else if (abs(tone - 2.0) < 0.5) t = step(u.y, 0.36);
+                else if (abs(tone - 3.0) < 0.5) t = step(0.5, u.z);
+                else if (abs(tone - 4.0) < 0.5) t = step(0.56, u.y);
+                colour = lerp(colour, _Color2.rgb, t);
+                // Wrap / livery.
+                float wrap = floor(_WrapMode + 0.5);
+                float m = 0.0;
+                if (abs(wrap - 1.0) < 0.5) { float d = abs(u.x - 0.5); m = step(0.035, d) * step(d, 0.11) * (1.0 - sideFace); }
+                else if (abs(wrap - 2.0) < 0.5) { float y = 0.3 + 0.28 * u.z; m = step(abs(u.y - y), 0.05) * sideFace * step(0.08, u.z) * step(u.z, 0.95); }
+                else if (abs(wrap - 3.0) < 0.5) { m = step(frac(u.z * 7.0 + abs(u.y - 0.42) * 5.0), 0.3) * step(0.26, u.y) * step(u.y, 0.58) * step(0.35, u.z); }
+                else if (abs(wrap - 4.0) < 0.5) { float c = fmod(floor(u.z * 30.0) + floor(u.y * 30.0), 2.0); m = c * step(0.3, u.y) * step(u.y, 0.44) * sideFace; }
+                else if (abs(wrap - 5.0) < 0.5) { float3 cell = floor(float3(u.x * 3.0, u.y * 5.0 + u.z * 2.0, u.z * 9.0 - u.y * 3.0)); m = step(0.55, NGP_Hash31(cell + 3.1)); }
+                else if (abs(wrap - 6.0) < 0.5) { m = smoothstep(0.15, 0.85, u.z); }
+                else if (abs(wrap - 7.0) < 0.5) { m = max(step(abs(u.y - 0.54), 0.006) * sideFace, step(abs(u.x - 0.5), 0.006) * (1.0 - sideFace) * step(0.6, u.y)); }
+                else if (abs(wrap - 8.0) < 0.5) { float2 h = float2(u.z * 26.0, u.y * 30.0 + fmod(floor(u.z * 26.0), 2.0) * 0.5); float2 f = abs(frac(h) - 0.5); m = step(0.42, max(f.x, f.y)) * step(u.z, 0.55); }
+                else if (abs(wrap - 9.0) < 0.5) { float f = u.z - 0.42 - 0.12 * sin(u.y * 32.0 + NGP_Noise3(po * 4.0) * 3.0) - 0.4 * abs(u.y - 0.42); m = step(0.0, f) * step(0.22, u.y) * step(u.y, 0.62); }
+                colour = lerp(colour, _WrapColor.rgb, m);
+                // Door decal on both sides (mirrored on the left so a number reads the right way round).
+                float decal = floor(_DecalMode + 0.5);
+                if (decal > 0.5 && sideFace > 0.5)
+                {
+                    float cz = (_BodyMin.z + _BodyMax.z) * 0.5 - bsz.z * 0.04, cy = _BodyMin.y + bsz.y * 0.4;
+                    float size = min(bsz.y * 0.2, 0.36);
+                    float2 q = float2((po.z - cz) * (nO.x > 0 ? 1.0 : -1.0), po.y - cy) / size;
+                    if (abs(q.x) <= 1.05 && abs(q.y) <= 1.05) colour = lerp(colour, _DecalColor.rgb, NGP_Decal(q, decal, floor(_DecalNum + 0.5)));
+                }
+                return colour;
+            }
+
             half NGP_D(half nh, half roughness)
             {
                 half a = max(roughness * roughness, 0.002h);
@@ -171,6 +313,7 @@ Shader "NeonGetaway/Paint"
 
                 // Pearl: the colour slides toward the pearl tint as the panel turns away.
                 half3 colour = _BaseColor.rgb;
+                if (_ToneMode > 0.5 || _WrapMode > 0.5 || _DecalMode > 0.5) colour = (half3)NGP_Body((float3)colour, po, normalize((float3)i.normalOS));
                 colour = lerp(colour, _PearlTint.rgb * max(max(colour.r, colour.g), colour.b) * 1.3h, _Pearl * pow(1.0h - nv, 2.0h) * 0.8h);
 
                 // Metallic flake: each tiny cell of the paint has a slightly tilted flake.

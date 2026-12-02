@@ -139,11 +139,14 @@ namespace NeonCore
         public const int Slots = 6;
         public const double ResaleShare = 0.4;
 
+        /// <summary>Round 10: the garage's size with the bays bought at a dealer (GarageState.ExtraBays).</summary>
+        public static int SlotsFor(PlayerProgress p) => Slots + (p == null ? 0 : GarageState.Of(p).ExtraBays);
+
         public static int ResaleValue(VehicleID model) => (int)Math.Round(model.MarketValue() * ResaleShare, MidpointRounding.AwayFromZero);
 
         public static bool Keep(VehicleID model, PlayerProgress p)
         {
-            if (p.Garage.Count >= Slots || model == VehicleID.HarborPatrol || model == VehicleID.Hauler) return false;
+            if (p.Garage.Count >= SlotsFor(p) || model == VehicleID.HarborPatrol || model == VehicleID.Hauler) return false;
             p.Garage.Add(new OwnedVehicle(model));
             return true;
         }

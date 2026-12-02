@@ -72,7 +72,7 @@ namespace NeonCore
         {
             if (!(s.CarriedCar is StolenCar car)) return Refusal.NothingDelivered;
             var q = QuoteFor(s.Seed, car.Model, car.Source);
-            if (p.Garage.Count >= GarageRules.Slots) return Refusal.GarageFull;
+            if (p.Garage.Count >= GarageRules.SlotsFor(p)) return Refusal.GarageFull;
             if (p.Credits < q.Keep) return Refusal.NotEnoughCredits;
             p.Credits -= q.Keep;
             p.Books.Record(-q.Keep, LedgerCategory.Investments, $"Papers & plates: {car.Model.Spec().DisplayName}", now);
@@ -274,7 +274,7 @@ namespace NeonCore
         public static Refusal? KeepFinished(PlayerProgress p, LootState s, RebuildProject r)
         {
             if (r.Stage != RebuildStage.Done) return Refusal.NotFinished;
-            if (p.Garage.Count >= GarageRules.Slots) return Refusal.GarageFull;
+            if (p.Garage.Count >= GarageRules.SlotsFor(p)) return Refusal.GarageFull;
             p.Garage.Add(new OwnedVehicle(r.Model));
             s.Rebuilds.Remove(r);
             return null;
@@ -313,7 +313,7 @@ namespace NeonCore
         {
             if (index < 0 || index >= s.Impounded.Count) return Refusal.Nothing;
             var c = s.Impounded[index];
-            if (p.Garage.Count >= GarageRules.Slots) return Refusal.GarageFull;
+            if (p.Garage.Count >= GarageRules.SlotsFor(p)) return Refusal.GarageFull;
             if (p.Credits < c.Fee) return Refusal.NotEnoughCredits;
             p.Credits -= c.Fee;
             p.Books.Record(-c.Fee, LedgerCategory.Fines, $"Impound release: {c.Model.Spec().DisplayName}", now);

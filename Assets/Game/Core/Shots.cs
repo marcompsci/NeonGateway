@@ -61,7 +61,10 @@ namespace NeonGateway
             LootShots.Add(list);
             StateShots.Add(list);   // round 9 map (World/State/StateShots.cs): the whole state, the bay, the mountains, the valley city, the south, the desert   // round 9 loot (Loot/LootShots.cs): stash glow, junkyard tow, rebuild stages, watch case, watch close-ups
             Round9VehicleShots.Add(list);   // round 9 vehicles: exotics, bikes, drift on nitro, aircraft, clouds, overlook, tow
+            DriveShots10.Add(list);   // round 10 driving (Driving/DriveShots10.cs): brake-to-drift sequence, clean exit at night
+            GarageShots.Add(list);   // round 10 garages (Garage/GarageShots.cs): before/after, three builds, rims, a state repair bay, a tuning garage at night, the Port Aurora canopy
             MoveShots9.Add(list);   // round 9 movement (Movement/MoveShots9.cs): vault, climbing a house, rooftops, fists-out, turning
+            Npc10Shots.Add(list);   // round 10 NPC life (People10/Npc10Shots.cs): crowd, walkers, bubble, outfit comment, acts, a stare
             return list;
         }
 

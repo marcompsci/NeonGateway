@@ -64,6 +64,12 @@ else
     grep -q "\[NG Smoke\] $area ok" "$S" || missing="$missing [$area]"
   done
   [ -z "$missing" ] && PASS "smoke test round 9 Game Center (mock): catalog valid, signed-out play, one sign-in per launch, scores, achievements + banner, dashboard, offline retry" || FAIL "round-9 Game Center smoke areas missing from $S:$missing"
+  # Round 10 cash top-ups + Game Center racing (Assets/Game/Meta/StoreSmoke10.cs, on mocks: no Apple, no network).
+  missing=""
+  for area in "store off" "store blocked" "store purchase" "store cancel" "store replay" "store waits for save" "store settings" "game center racing"; do
+    grep -q "\[NG Smoke\] $area ok" "$S" || missing="$missing [$area]"
+  done
+  [ -z "$missing" ] && PASS "smoke test round 10 store + racing (mocks): earn-only sheet, no offer while racing, buy saved then finished, cancel/fail/Ask to Buy, replay without double grant, held until the save loads, Settings row, racing boards + own rank" || FAIL "round-10 store/racing smoke areas missing from $S:$missing"
 fi
 
 # --- 2. Exported Xcode project -----------------------------------------------------------------
@@ -88,6 +94,20 @@ else
   else
     [ -z "$gcent" ] && [ "$gcplist" != "true" ] && PASS "Game Center off for this build (no flag file, no entitlement, NGGameCenter = NO)" \
       || FAIL "Game Center entitlement or NGGameCenter = YES present without Logs/enable_game_center: entitlement='${gcent:-none}', NGGameCenter='${gcplist:-missing}'"
+  fi
+  # Round 10: cash top-ups (in-app purchases) only when Logs/enable_iap was there for the build: Info.plist NGStore,
+  # StoreKit.framework and the NG_STOREKIT=1 define (NGStore.mm compiles its store code only with it) must all agree.
+  PBX="$X/Unity-iPhone.xcodeproj/project.pbxproj"
+  iapplist=$(pl NGStore)
+  skfw=$(grep -c "StoreKit.framework in Frameworks" "$PBX" 2>/dev/null)
+  skdef=$(grep -c "NG_STOREKIT=1" "$PBX" 2>/dev/null)
+  if [ -f Logs/enable_iap ]; then
+    [ "$iapplist" = "true" ] && [ "${skfw:-0}" -gt 0 ] && [ "${skdef:-0}" -gt 0 ] && PASS "purchases ON for this build: NGStore = YES, StoreKit linked, NG_STOREKIT=1 (flag Logs/enable_iap)" \
+      || FAIL "Logs/enable_iap is set but the export has NGStore='${iapplist:-missing}', StoreKit links=${skfw:-0}, NG_STOREKIT defines=${skdef:-0}: rebuild"
+    MANUAL "In-App Purchases: every product in docs/IAP_SETUP.md exists in App Store Connect (Ready to Submit), is attached to this app version, and the Paid Applications agreement + banking/tax are active"
+  else
+    [ "$iapplist" != "true" ] && [ "${skfw:-0}" = "0" ] && [ "${skdef:-0}" = "0" ] && PASS "purchases off for this build (no flag file: NGStore = NO, no StoreKit, no NG_STOREKIT)" \
+      || FAIL "purchase pieces present without Logs/enable_iap: NGStore='${iapplist:-missing}', StoreKit links=${skfw:-0}, NG_STOREKIT defines=${skdef:-0}"
   fi
   other=$(find "$X" -name '*.entitlements' -maxdepth 3 2>/dev/null | xargs grep -ohE "<key>[^<]+</key>" 2>/dev/null | sed 's/<[^>]*>//g' | grep -vE "^com\.apple\.developer\.game-center$" | sort -u | tr '\n' ' ')
   [ -z "$other" ] && PASS "no entitlements besides Game Center" || MANUAL "other entitlements in the export, check each: $other"
@@ -135,6 +155,13 @@ if [ -d "$A" ]; then
   [ "$(echo $enc)" = "False" ] && PASS "archived app declares no non-exempt encryption" || FAIL "archived app encryption key: $enc"
   [ -f "$APPP/PrivacyInfo.xcprivacy" ] && PASS "privacy manifest is inside the archived app" || FAIL "privacy manifest not in the archived app"
   MANUAL "SDK used: $(echo $sdk). Check Apple's current minimum SDK for uploads"
+  # Round 10: what the archived binary really links (StoreKit only with the purchases flag).
+  UFW="$APPP/Frameworks/UnityFramework.framework/UnityFramework"
+  if [ -f "$UFW" ]; then
+    sklink=$(otool -L "$UFW" 2>/dev/null | grep -c "StoreKit.framework")
+    if [ -f Logs/enable_iap ]; then [ "${sklink:-0}" -gt 0 ] && PASS "archived UnityFramework links StoreKit (purchases build)" || FAIL "purchases flag set but the archived UnityFramework doesn't link StoreKit"
+    else [ "${sklink:-0}" = "0" ] && PASS "archived UnityFramework does not link StoreKit (no purchases in this build)" || FAIL "archived UnityFramework links StoreKit without Logs/enable_iap"; fi
+  else NOTRUN "UnityFramework binary not found in the archive ($UFW)"; fi
 else NOTRUN "Release archive (touch Logs/ios_archive Logs/ios_request Logs/check_request to make one)"; fi
 
 # --- 3. Source scans ---------------------------------------------------------------------------
@@ -143,17 +170,28 @@ sec=$(grep -rIlE "BEGIN (EC |RSA )?PRIVATE KEY|AuthKey_[A-Z0-9]{10}|sk_live_|AKI
 [ -z "$sec" ] && PASS "no secrets or private keys in the source" || FAIL "possible secrets: $sec"
 [ -z "$(find . \( -name '*.p8' -o -name '*.p12' -o -name '*.mobileprovision' \) 2>/dev/null | grep -vE '^./(Library|Builds)/' | head -1)" ] && PASS "no certificates, keys or profiles in the project folder (built apps under Builds/ carry their own embedded profile)" || FAIL "certificate/key/profile file inside the project"
 # Round 9: Game Center (GameKit, Apple's service) is the only online code. Everything else stays offline.
+# Round 10: the App Store purchase calls (StoreKit, Apple's service) are allowed too, only in NGStore.mm (checked below).
 net=$(grep -rIlE "UnityWebRequest|\bWWW\(|HttpClient|WebClient|HttpWebRequest|WebRequest\.Create|TcpClient|UdpClient|TcpListener|Socket\(|System\.Net\.Sockets|NSURLSession|NSURLConnection|NSURLRequest|CFStreamCreatePairWith|CFHTTP|nw_connection|NWConnection|getaddrinfo|NSNetService|MultipeerConnectivity|MCSession|WKWebView|UIWebView|SFSafariViewController|ASWebAuthenticationSession|Application\.OpenURL|openURL:|Unity\.Services|UnityEngine\.Analytics|UnityEngine\.Networking" Assets/Game Assets/NeonCore Assets/Plugins 2>/dev/null)
 [ -z "$net" ] && PASS "no networking code besides Game Center (no web requests, sockets, web views, URL opening or analytics)" || FAIL "networking code found, privacy answers and docs must change: $net"
 gk=$(grep -rIlE "GameKit|GKLocalPlayer|GKLeaderboard|GKAchievement|GKGameCenter|GKAccessPoint" Assets/Game Assets/NeonCore Assets/Plugins 2>/dev/null | grep -vE "^Assets/Plugins/iOS/NGGameCenter\.mm$|^Assets/Game/Online/")
 [ -z "$gk" ] && PASS "GameKit is used only by the Game Center bridge (Plugins/iOS/NGGameCenter.mm, Game/Online)" || FAIL "GameKit used outside the Game Center bridge: $gk"
-gkx=$(grep -rIlE "GKMatch|GKMatchmaker|GKVoiceChat|GKTurnBased|GKGameSession|loadFriends|loadRecentPlayers|GKFriendRequest|NSGKFriendListUsageDescription|GKSavedGame|fetchSavedGames|loadEntriesForPlayerScope|loadEntries" Assets/Game Assets/NeonCore Assets/Plugins Assets/Editor 2>/dev/null)
-[ -z "$gkx" ] && PASS "Game Center limited to sign-in, scores, achievements and Apple's screens (no multiplayer, voice chat, friends list, cloud saves or score downloads)" || FAIL "Game Center features beyond leaderboards/achievements: $gkx"
-gcids=$(grep -ohE 'new Gc(Leaderboard|Achievement)\("[A-Za-z0-9]+"' Assets/Game/Online/GameCenterCatalog.cs 2>/dev/null | sed -E 's/.*\("//; s/"$//' | sort -u)
+gkx=$(grep -rIlE "GKMatch|GKMatchmaker|GKVoiceChat|GKTurnBased|GKGameSession|loadFriends|loadRecentPlayers|GKFriendRequest|NSGKFriendListUsageDescription|GKSavedGame|fetchSavedGames|loadEntriesForPlayerScope|GKLeaderboardPlayerScopeFriendsOnly|loadScoresWithCompletionHandler|GKLeaderboardSet" Assets/Game Assets/NeonCore Assets/Plugins Assets/Editor 2>/dev/null)
+[ -z "$gkx" ] && PASS "Game Center limited to sign-in, scores, achievements, Apple's screens and the player's own rank (no multiplayer, voice chat, friends list, cloud saves or other players' scores)" || FAIL "Game Center features beyond leaderboards/achievements/own rank: $gkx"
+# Round 10: the local player's own rank only: loadEntriesForPlayers, only in NGGameCenter.mm, only for the local player.
+le=$(grep -rIlE "loadEntries" Assets/Game Assets/NeonCore Assets/Plugins Assets/Editor 2>/dev/null | grep -vE "^Assets/Plugins/iOS/NGGameCenter\.mm$")
+lecalls=$(grep -vE "^ *//" Assets/Plugins/iOS/NGGameCenter.mm 2>/dev/null | grep -cE "loadEntries")
+lelocal=$(grep -cE "loadEntriesForPlayers:@\[\[GKLocalPlayer localPlayer\]\]" Assets/Plugins/iOS/NGGameCenter.mm 2>/dev/null)
+[ -z "$le" ] && [ "${lecalls:-0}" = "${lelocal:-0}" ] && PASS "leaderboard reads are the local player's own entry only (loadEntriesForPlayers with the local player, ${lelocal:-0} call in NGGameCenter.mm)" || FAIL "leaderboard entries read beyond the local player: outside=${le:-none}, calls=${lecalls:-0}, local-only=${lelocal:-0}"
+gcids=$(grep -ohE 'new Gc(Leaderboard|Achievement)\("[A-Za-z0-9]+",' Assets/Game/Online/GameCenterCatalog.cs 2>/dev/null | sed -E 's/.*\("//; s/",$//' | sort -u)
 if [ -z "$gcids" ]; then FAIL "Game Center catalog not found (Assets/Game/Online/GameCenterCatalog.cs)"
 else
   gcmiss=""
   for k in $gcids; do grep -qE "neongetaway\.(leaderboard|achievement)\.$k\b" docs/GAME_CENTER_SETUP.md 2>/dev/null || gcmiss="$gcmiss $k"; done
+  # Round 10: the per-region racing boards are built in a loop: sprint<Region> and circuit<Region> for every race region.
+  for r in $(grep -oE 'new GcRaceRegion\("[a-zA-Z]+"' Assets/Game/Online/GameCenterCatalog.cs | sed -E 's/.*\("//; s/"$//'); do
+    R="$(echo ${r:0:1} | tr a-z A-Z)${r:1}"
+    for k in sprint$R circuit$R; do gcids="$gcids $k"; grep -qE "neongetaway\.leaderboard\.$k\b" docs/GAME_CENTER_SETUP.md 2>/dev/null || gcmiss="$gcmiss $k"; done
+  done
   [ -z "$gcmiss" ] && PASS "every Game Center ID in the code is in docs/GAME_CENTER_SETUP.md ($(echo $gcids | wc -w | tr -d ' ') IDs)" || FAIL "Game Center IDs missing from docs/GAME_CENTER_SETUP.md:$gcmiss"
 fi
 photos=$(grep -rIlE "UIImageWriteToSavedPhotosAlbum|PHPhotoLibrary|PHAssetChangeRequest|ALAssetsLibrary|NSPhotoLibrary|ScreenCapture\.CaptureScreenshot|UIActivityViewController|AVCaptureDevice|Microphone\.Start|WebCamTexture" Assets/Game Assets/NeonCore Assets/Plugins 2>/dev/null)
@@ -180,13 +218,36 @@ done
 [ -z "$bad" ] && PASS "files are written only under the app's own data folder (persistentDataPath) or by Editor-only code" || FAIL "file writes outside persistentDataPath: $bad"
 icl=$(grep -rIlE "NSUbiquitous|iCloud|CloudKit|NSFileManager.*ubiquity|UIDocument" Assets/Game Assets/NeonCore Assets/Plugins 2>/dev/null)
 [ -z "$icl" ] && PASS "no iCloud or document-sharing code (saves stay on this device)" || FAIL "iCloud/document code found: $icl"
-iap=$(grep -rIlE "StoreKit|UnityEngine\.Purchasing|SKPaymentQueue|SKProduct" Assets/Game Assets/NeonCore Assets/Plugins 2>/dev/null)
-[ -z "$iap" ] && PASS "no in-app purchase code (the shops take in-game credits only)" || FAIL "purchase code found: $iap"
+# Round 10: purchases (optional consumable cash top-ups) talk to Apple only through Plugins/iOS/NGStore.mm, whose store code
+# is compiled only with NG_STOREKIT=1 (the Logs/enable_iap flag). No Unity IAP package, no receipt upload, no random rewards.
+iap=$(grep -rIlE "StoreKit|SKPaymentQueue|SKProduct|SKPayment|SKReceipt|AppStore\.sync|Transaction\.updates" Assets/Game Assets/NeonCore Assets/Plugins 2>/dev/null | grep -vE "^Assets/Plugins/iOS/NGStore\.mm$")
+[ -z "$iap" ] && PASS "App Store purchase calls only in Plugins/iOS/NGStore.mm" || FAIL "purchase code outside NGStore.mm: $iap"
+uiap=$(grep -rIlE "UnityEngine\.Purchasing|Unity\.Services|com\.unity\.purchasing" Assets Packages/manifest.json 2>/dev/null)
+[ -z "$uiap" ] && PASS "no Unity IAP / Unity services package" || FAIL "Unity purchasing/services found: $uiap"
+grep -qE "^#if defined\(NG_STOREKIT\) && NG_STOREKIT" Assets/Plugins/iOS/NGStore.mm 2>/dev/null && [ "$(grep -n '#import <StoreKit' Assets/Plugins/iOS/NGStore.mm | cut -d: -f1)" -gt "$(grep -n '^#if defined(NG_STOREKIT)' Assets/Plugins/iOS/NGStore.mm | cut -d: -f1)" ] 2>/dev/null \
+  && PASS "NGStore.mm imports StoreKit only inside #if NG_STOREKIT (a build without the flag has no purchase code)" || FAIL "NGStore.mm store code is not behind NG_STOREKIT"
+rcpt=$(grep -nE "appStoreReceiptURL|NSURL|receipt" Assets/Plugins/iOS/NGStore.mm 2>/dev/null | grep -v "^ *[0-9]*: *//" | grep -viE "//.*receipt")
+[ -z "$rcpt" ] && PASS "no receipt reading or upload (Apple verifies; nothing sent to us)" || FAIL "receipt/URL code in NGStore.mm: $rcpt"
+lb=$(grep -nE "Random|UnityEngine\.Random|System\.Random|NextDouble|Roll\(" Assets/Game/Store/*.cs Assets/NeonCore/Store/*.cs 2>/dev/null)
+[ -z "$lb" ] && PASS "cash top-ups are fixed amounts (no random rewards for money in the store code)" || FAIL "randomness in the store code (loot-box risk): $lb"
+iapids=$(grep -oE 'Prefix \+ "[a-z0-9]+"' Assets/NeonCore/Store/CashStore.cs 2>/dev/null | sed -E 's/.*"([a-z0-9]+)"/\1/')
+if [ -z "$iapids" ]; then FAIL "cash packs not found (Assets/NeonCore/Store/CashStore.cs)"
+else
+  iapmiss=""
+  for k in $iapids; do grep -q "com.phoronomicstudios.neongetaway.cash.$k" docs/IAP_SETUP.md 2>/dev/null || iapmiss="$iapmiss $k"; done
+  [ -z "$iapmiss" ] && PASS "every cash pack product id is in docs/IAP_SETUP.md ($(echo $iapids | wc -w | tr -d ' ') products)" || FAIL "product ids missing from docs/IAP_SETUP.md:$iapmiss"
+fi
+# Purchase prompts never while driving or racing: the store refuses while StoreService.IsBlocked (on foot, no job, no race).
+grep -q "if (!g.City.IsOnFoot && !inGarageBay) return true;" Assets/Game/Store/NativeStore.cs 2>/dev/null && grep -q "StoreService.IsBlocked" Assets/Game/Store/CashTopUpSheet.cs 2>/dev/null \
+  && PASS "no purchase prompt while driving, on a job or racing; only on foot or parked in a garage bay with the garage open (StoreRunner.Blocked + CashTopUpSheet)" || FAIL "the driving/racing guard on purchases changed: check Store/NativeStore.cs and Store/CashTopUpSheet.cs"
 grep -q 'Path.Combine(Application.persistentDataPath, "Photos")' Assets/Game/Meta/PhotoGallery.cs 2>/dev/null \
   && PASS "photo gallery is in the app's own data folder (persistentDataPath/Photos)" || FAIL "photo gallery location changed: check Assets/Game/Meta/PhotoGallery.cs"
 # Round 9: other games and studios, car/bike makers, watch and gun makers, real gang names and real drug names.
 # Word-bounded where a short name could be part of an ordinary word. This file and the tests are left out.
-banned="ferrari|porsche|lamborghini|chevrolet|toyota|honda|ducati|yamaha|kawasaki|\bbmw\b|mercedes|\bnike\b|adidas|rockstar|\bgta\b|grand theft|vice city|los santos|liberty city|red dead|need for speed|\brolex|audemars|piguet|patek philippe|\btesla\b|mclaren|bugatti|\bglock|beretta|\bcolt\b|smith ?& ?wesson|sig sauer|kalashnikov|\bak-?47\b|\buzi\b|harley.davidson|dead ?eye|eagle ?eye|\bnissan\b|\bford\b|\baudi\b|\bbloods\b|\bcrips\b|cocaine|heroin|\bmeth\b|fentanyl"
+banned="ferrari|porsche|lamborghini|chevrolet|toyota|honda|\bducati|yamaha|kawasaki|\bbmw\b|mercedes|\bnike\b|adidas|rockstar|\bgta\b|grand theft|vice city|los santos|liberty city|red dead|need for speed|\brolex|audemars|piguet|patek philippe|\btesla\b|mclaren|bugatti|\bglock|beretta|\bcolt\b|smith ?& ?wesson|sig sauer|kalashnikov|\bak-?47\b|\buzi\b|harley.davidson|dead ?eye|eagle ?eye|\bnissan\b|\bford\b|\baudi\b|\bbloods\b|\bcrips\b|cocaine|heroin|\bmeth\b|fentanyl"
+# Round 10: racing games and their mode names, tyre/parts/seat makers and more car makers (word-bounded where needed;
+# "asphalt" alone is an ordinary road word, "CarX" an ordinary variable name).
+banned="$banned|asphalt ?(8|9|legends)|carx (drift|street|racing)|real racing|gran turismo|\bforza\b|midnight club|burnout paradise|\bthe crew ?2|dirt rally|\bjuiced\b|most wanted|blacklist|heat level|\bpirelli|michelin|bridgestone|goodyear|\bbrembo|\brecaro|\bsparco\b|\benkei\b|\bgreddy\b|\bhks\b|\bsubaru|\bmazda|mitsubishi|\blexus\b|koenigsegg|\bpagani\b|maserati|aston martin|\bbentley|rolls.royce|volkswagen|hyundai|\bkia\b|\bchevy\b|\bcamaro\b|corvette|\bnismo\b|\bacura\b|\binfiniti\b"
 brand=$(grep -rIniE "$banned" Assets/Game Assets/NeonCore Assets/Plugins Assets/Editor Tools 2>/dev/null | grep -v "release_gate.sh" | grep -v "/Tests/" | head -3)
 [ -z "$brand" ] && PASS "no real brand, franchise, studio, watch/gun maker, gang or drug names in game code, text tables or asset generators" || FAIL "real names: $brand"
 # Round 7 social: friendships stay platonic (no dating or romance in the friend systems, the dog or the texts).
@@ -254,7 +315,8 @@ MANUAL "Spanish at 1334x750 (iPhone SE/8 landscape) and on a notch iPhone: title
 MANUAL "App Store Connect: add the Spanish (Mexico) localization (name, subtitle, description, keywords, What's New, screenshots) once the binary declares es"
 MANUAL "App Store Connect: Paid Applications / beta agreement active (external testing needs it)"
 MANUAL "App Store Connect: age rating questionnaire matches docs/app-review-notes.md (round 9: 18+; realistic violence and guns now frequent)"
-MANUAL "App Store Connect: App Privacy = Data Not Collected (Game Center data goes to Apple, not to us: docs/GAME_CENTER_SETUP.md section 7); privacy policy URL works and mentions Game Center"
+MANUAL "App Store Connect: App Privacy = Data Not Collected (Game Center data and purchases go to Apple, not to us: docs/GAME_CENTER_SETUP.md section 7, docs/IAP_SETUP.md); privacy policy URL works and mentions Game Center and in-app purchases"
+MANUAL "on an iPhone (round 10, purchases build only, Sandbox account): short for a repair shows the sheet with App Store prices; buy (Apple's sheet) adds the cash once; cancel adds nothing; kill the app between Apple's confirm and the toast, relaunch: the cash arrives once; Screen Time 'In-app Purchases: Don't Allow' shows the earn-only sheet; no sheet ever while driving or racing"
 MANUAL "on an iPhone (round 9, Game Center build only): sign-in sheet at most once per launch, Settings › Game Center shows the name, a score and an achievement banner arrive in the sandbox, airplane mode doesn't stop play"
 MANUAL "TestFlight: What to Test and Beta App Description updated for this build"
 

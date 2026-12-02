@@ -3,29 +3,49 @@ using System.Collections.Generic;
 
 namespace NeonCore
 {
-    /// <summary>How much the arcade model helps: steering calmed at speed, drift angle held, counter-steer caught.</summary>
+    /// <summary>How much the car helps. Off: raw. Light: ABS, mild traction control, a stability catch only at big
+    /// angles. Full: ABS, traction and stability control, braking aid, steering help and auto-feathered throttle in a
+    /// slide (it never spins).</summary>
     public enum DriveAssist { Off, Light, Full }
 
+    /// <summary>How the current (or last) drift began.</summary>
+    public enum DriftStart { None, Handbrake, Brake, Power, ClutchKick, Flick, Lift }
+
     /// <summary>
-    /// Round 9: the player's arcade-racing handling (VehicleDynamics.StepPlayer uses it when the game sets
-    /// VehicleDynamics.Arcade; traffic, patrols and ghosts keep the classic model).
+    /// The player's handling (VehicleDynamics.StepPlayer uses it when the game sets VehicleDynamics.Arcade; traffic,
+    /// patrols, ghosts and the Swift-parity tests keep the classic model).
     ///
-    /// * Tighter grip off the drift, and speed-sensitive steering (calmer at the top end, scaled by the assist).
-    /// * Drift initiation: the DRIFT button (handbrake) with some steering above ~30% speed, or a quick steering flick
-    ///   (full one way then full the other inside 0.35 s) at speed. The car kicks out and keeps most of its speed.
-    /// * Drift angle hold: throttle and steering into the slide keep the angle; the assist nudges it back into the
-    ///   20-45 degree band. Counter-steer assist: past the band the nose is pulled back toward the direction of travel
-    ///   (Full catches every slide, Light most, Off none - spin it and the drift ends).
-    /// * NITRO meter 0..1: fills from drifting (more at a bigger angle), near misses, air time and the slipstream; held
-    ///   NITRO spends it for +60% acceleration and +18% top speed.
-    /// * Slipstream: tucked in behind a moving car (within ~33 m, about a lane width off its line, heading the same
-    ///   way) builds to 1 for +6% top speed and +15% pull. <see cref="Sense"/> works it out, with the near misses,
-    ///   from the street's vehicles after each step.
-    /// Allocation-free per step.
+    /// Round 10: a real-feeling car on <see cref="DriveCore"/> (weight transfer, slip-angle tyres, friction circle,
+    /// drivetrains, gearbox, engine braking, damage) tuned by the garage's <see cref="HandlingSetup"/>
+    /// (<see cref="Handling.For"/> each step), with drifting as a skill:
+    /// * starting one: a dab of brake while turning at speed (the weight goes forward and the rear steps out), the
+    ///   handbrake (DRIFT) for hairpins, power-over on a rear-driven car, a clutch-kick (lift and re-floor the throttle
+    ///   mid-corner), or a quick steering flick;
+    /// * holding it: THE THROTTLE SETS THE ANGLE. Floor it and the rear keeps stepping out until it spins (assist Off),
+    ///   feather it and the angle holds, lift and the car straightens; counter-steer catches it;
+    /// * leaving it: straighten up back on the gas (not sliding into a wall, not spinning) for a CLEAN EXIT (bonus
+    ///   nitro and drift points).
+    /// Assists (<see cref="DriveAids"/>): Full feathers the throttle for you in a slide and never spins; Light is ABS
+    /// and mild traction control; Off is raw. Manual gearbox: <see cref="ShiftUp"/> / <see cref="ShiftDown"/>.
+    /// Still from round 9: the NITRO meter (drift, near misses, air, slipstream; held NITRO spends it) and the
+    /// slipstream / near-miss <see cref="Sense"/>.
+    /// AI racers can drive the same model: one ArcadeDrive per car (set <see cref="Vehicle"/> or
+    /// <see cref="SetupOverride"/>), fed by <see cref="RacingLineDriver"/>. Allocation-free per step.
     /// </summary>
     public sealed class ArcadeDrive
     {
         public DriveAssist Assist = DriveAssist.Light;
+        /// <summary>The chassis (gear, revs, tyre usage, weight transfer: the HUD, sound and effects read it).</summary>
+        public readonly DriveCore Core = new DriveCore();
+        /// <summary>The street vehicle being driven (City sets it before each step) - its model, damage and setup.</summary>
+        public CityVehicle Vehicle;
+        /// <summary>Tests and AI: use this setup instead of asking <see cref="Handling.For"/>.</summary>
+        public HandlingSetup? SetupOverride;
+        /// <summary>Tests: use this profile instead of the model's own.</summary>
+        public CarProfile? ProfileOverride;
+        /// <summary>Settings › Driving: steering sensitivity 0.5..2 (1 = normal).</summary>
+        public double SteerSensitivity = 1;
+        public bool ManualGearbox { get => Core.ManualGearbox; set => Core.ManualGearbox = value; }
 
         /// <summary>Boost meter 0..1.</summary>
         public double Nitro;
@@ -40,27 +60,58 @@ namespace NeonCore
         public int NearMisses { get; private set; }
         /// <summary>Near misses found by the last <see cref="Sense"/>.</summary>
         public int NearMissesNow { get; private set; }
-        /// <summary>Drifts started (handbrake or flick).</summary>
+        /// <summary>Drifts started (any way).</summary>
         public int DriftsStarted { get; private set; }
         public int Flicks { get; private set; }
         /// <summary>Total nitro gained from each source (for the HUD and tests).</summary>
-        public double FromDrift, FromNearMiss, FromAir, FromSlipstream;
+        public double FromDrift, FromNearMiss, FromAir, FromSlipstream, FromCleanExit;
+
+        // Round 10 drift read-outs.
+        public DriftStart LastStart { get; private set; }
+        public int BrakeDrifts { get; private set; }
+        public int ClutchKicks { get; private set; }
+        public int CleanExits { get; private set; }
+        public int Spins { get; private set; }
+        /// <summary>This step: a clean exit / a spin-out / the rear just let go (haptics, HUD).</summary>
+        public bool CleanExitNow { get; private set; }
+        public bool SpunOutNow { get; private set; }
+        public bool TractionLostNow { get; private set; }
+        /// <summary>Points of the drift in progress, and of the last finished one (with its clean-exit bonus).</summary>
+        public double DriftPoints { get; private set; }
+        public double LastDriftPoints { get; private set; }
+        public double BestAngle { get; private set; }
+        /// <summary>The throttle actually sent to the engine last step (after boost and the assist's feathering).</summary>
+        public double ThrottleUsed { get; private set; }
+        public double BrakeUsed { get; private set; }
+        public Drivetrain DriveNow { get; private set; }
 
         public const double BoostAccel = 1.6, BoostTop = 1.18, BoostDrain = 0.3;
-        public const double FillDrift = 0.13, FillNearMiss = 0.08, FillAir = 0.15, FillSlipstream = 0.04;
+        public const double FillDrift = 0.13, FillNearMiss = 0.08, FillAir = 0.15, FillSlipstream = 0.04, FillCleanExit = 0.1;
         public const double NearMissGap = 30, NearMissRelSpeed = 200;
         public const double SlipstreamRange = 420, SlipstreamLane = 28;
+        /// <summary>Body slip that counts as a drift (radians, ~9 degrees), and the spin-out angle.</summary>
+        public const double DriftAngle = 0.16, SpinAngle = 1.75;
+        /// <summary>A clean exit needs a drift at least this long (s) and this much throttle on the way out.</summary>
+        public const double CleanMinTime = 0.8, CleanMinThrottle = 0.4;
 
-        double flickTimer, endTimer, driftDir;
-        int heldSide;
+        double flickTimer, endTimer, sinceBrake = 9, sinceHandbrake = 9, sinceKick = 9, liftTimer, exitThrottle, lastRearUsage;
+        int heldSide, flickDir;
+        bool dirty, lastWasFlick;
+        VehicleState lastOut;
+        bool haveLast;
 
         public void Reset()
         {
             Boosting = Drifting = false;
-            SlipAngle = DriftTime = Slipstream = 0;
-            flickTimer = endTimer = driftDir = 0;
-            heldSide = 0;
+            SlipAngle = DriftTime = Slipstream = DriftPoints = 0;
+            flickTimer = endTimer = liftTimer = exitThrottle = lastRearUsage = 0;
+            sinceBrake = sinceHandbrake = sinceKick = 9;
+            heldSide = flickDir = 0;
+            dirty = lastWasFlick = false;
+            haveLast = false;
             NearMissesNow = 0;
+            CleanExitNow = SpunOutNow = TractionLostNow = false;
+            Core.Reset();
             for (int i = 0; i < recent.Length; i++) recentTimer[i] = 0;
         }
 
@@ -73,140 +124,179 @@ namespace NeonCore
             FromAir += g;
         }
 
+        /// <summary>A wall or car hit: the slide is no longer clean, the yaw is knocked down.</summary>
+        public void NotifyImpact() { dirty = true; Core.YawRate *= 0.4; }
+
+        public void ShiftUp() => Core.RequestShift(1);
+        public void ShiftDown() => Core.RequestShift(-1);
+
         void Fill(double amount) => Nitro = Math.Min(1, Nitro + amount);
 
-        double SteerCalm => Assist == DriveAssist.Full ? 0.5 : Assist == DriveAssist.Light ? 0.6 : 0.72;
-        double Grip(VehicleSpec spec) => Math.Min(spec.LateralRetention, Assist == DriveAssist.Off ? 0.52 : 0.46);
         /// <summary>The slide angle the assist holds the car under (radians).</summary>
         public double MaxSlip => Assist == DriveAssist.Full ? 0.72 : Assist == DriveAssist.Light ? 0.85 : 1.6;
+
+        public HandlingSetup SetupFor(VehicleSpec spec)
+        {
+            if (SetupOverride is HandlingSetup o) return o.Sane();
+            if (Vehicle != null && Vehicle.Model == spec.Id)
+            {
+                var f = Handling.For;
+                if (f != null) return f(Vehicle).Sane();
+            }
+            return HandlingSetup.Stock;
+        }
+
+        public CarProfile ProfileFor(VehicleSpec spec) => ProfileOverride ?? CarProfiles.For(spec.Id);
 
         public VehicleState Step(VehicleState state, VehicleInput raw, VehicleSpec spec, double dt)
         {
             var s = state;
+            CleanExitNow = SpunOutNow = TractionLostNow = false;
             var input = VehicleDynamics.Clamped(raw);
-            double forward = s.ForwardSpeed;
-            double sideways = s.SidewaysSpeed;
+            var prof = ProfileFor(spec);
+            var set = SetupFor(spec);
+            DriveNow = CarProfiles.DriveOf(prof, set);
+            double damage = Vehicle != null && Vehicle.Model == spec.Id && spec.MaxIntegrity > 0 ? (double)Vehicle.Damage / spec.MaxIntegrity : 0;
             double max = Math.Max(1, spec.MaxSpeed);
 
-            Boosting = raw.Boost && Nitro > 0 && input.Brake < 0.5;
-            if (Boosting) Nitro = Math.Max(0, Nitro - BoostDrain * dt);
-            double top = spec.MaxSpeed * (Boosting ? BoostTop : 1) * (1 + 0.06 * Slipstream);
-            double acc = spec.Acceleration * (Boosting ? BoostAccel : 1) * (1 + 0.15 * Slipstream);
-            double throttle = Boosting ? Math.Max(input.Throttle, 1) : input.Throttle;
+            // Collisions happen after the step (City): a sudden change since our last output is a hit; a jump is a teleport.
+            if (haveLast)
+            {
+                if ((s.Position - lastOut.Position).Length > 120 || Math.Abs(VehicleDynamics.Normalized(s.Heading - lastOut.Heading)) > 0.5) { Core.Reset(); Drifting = false; }
+                else if ((s.Velocity - lastOut.Velocity).Length > 45) NotifyImpact();
+            }
 
-            // Pedals (as the classic model, with the boosted numbers; over the top speed it bleeds off, no wall).
-            if (throttle > 0)
-            {
-                if (forward < 0) forward = Math.Min(0, forward + spec.BrakeForce * throttle * dt);
-                else if (forward < top) forward = Math.Min(top, forward + acc * throttle * dt);
-            }
-            if (input.Brake > 0)
-            {
-                if (forward > VehicleDynamics.ReverseEngageSpeed) forward = Math.Max(0, forward - spec.BrakeForce * input.Brake * dt);
-                else forward -= spec.Acceleration * 0.6 * input.Brake * dt;
-            }
-            if (throttle == 0 && input.Brake == 0) forward = VehicleDynamics.Approach(forward, 0, spec.RollingDrag * dt);
-            if (forward > top) forward = VehicleDynamics.Approach(forward, top, 260 * dt);
-            forward = Math.Max(forward, -spec.ReverseMaxSpeed);
+            Boosting = raw.Boost && Nitro > 0 && input.Brake < 0.5;
+            if (Boosting) Nitro = Math.Max(0, Nitro - BoostDrain * dt / Math.Max(0.5, set.NitroTank));
+            double topMul = (Boosting ? BoostTop : 1) * (1 + 0.06 * Slipstream);
+            double accMul = (Boosting ? BoostAccel : 1) * (1 + 0.15 * Slipstream);
+            double throttle = Boosting ? 1 : input.Throttle;
+            double forward = s.ForwardSpeed;
             double frac = Math.Abs(forward) / max;
 
-            // Flick: full one way, then full the other way within 0.35 s, at speed.
+            // Input history: what started a slide.
+            sinceBrake = input.Brake > 0.2 ? 0 : sinceBrake + dt;
+            sinceHandbrake = input.Drift ? 0 : sinceHandbrake + dt;
+            sinceKick += dt;
+            // Clutch-kick: off the throttle briefly, then floored again, mid-corner at speed (not on a front-driver).
+            if (throttle < 0.3) liftTimer += dt;
+            else
+            {
+                if (throttle > 0.85 && liftTimer > 0.02 && liftTimer < 0.3 && Math.Abs(input.Steer) > 0.3 && frac > 0.3 && DriveNow != Drivetrain.Front)
+                {
+                    Core.ClutchKick();
+                    sinceKick = 0;
+                    ClutchKicks++;
+                }
+                liftTimer = 0;
+            }
+            // Flick: full one way, then full the other way within 0.35 s, at speed: the weight swings the tail out.
             flickTimer = Math.Max(0, flickTimer - dt);
             bool flick = false;
             if (Math.Abs(input.Steer) > 0.7)
             {
                 int side = Math.Sign(input.Steer);
-                if (flickTimer > 0 && side == -heldSide && frac > 0.45 && !Drifting) { flick = true; Flicks++; }
+                if (flickTimer > 0 && side == -heldSide && frac > 0.45 && !Drifting)
+                {
+                    flick = true;
+                    Flicks++;
+                    flickDir = -side;   // steer right (+) = yaw clockwise (-)
+                    Core.Flick(flickDir, 1.1 * Math.Min(1.4, 0.6 + frac));
+                }
                 heldSide = side;
                 flickTimer = 0.35;
             }
 
-            // Starting a drift.
-            if (!Drifting && forward > 0 && ((input.Drift && frac > 0.3 && Math.Abs(input.Steer) > 0.2) || flick))
+            // Full assist: in a slide the throttle is feathered for you to hold a tidy angle.
+            double beta = Core.Beta;
+            if (Assist == DriveAssist.Full && throttle > 0.25 && Math.Abs(beta) > 0.12 && frac > 0.2)
+            {
+                double want = 0.42;
+                throttle = Math.Min(throttle, Clamp01(0.5 + 2.2 * (want - Math.Abs(beta))) * 0.85 + 0.1);
+            }
+            ThrottleUsed = throttle;
+            BrakeUsed = input.Brake;
+
+            var ctl = new DriveControls { Throttle = throttle, Brake = input.Brake, Steer = input.Steer, Handbrake = input.Drift };
+            double sens = SteerSensitivity * Clamp(spec.TurnRate / Math.Max(0.1, spec.Id.Spec().TurnRate), 0.8, 1.3);
+            Core.Step(ref s, ctl, spec, prof, set, damage, DriveAids.For(Assist), sens, accMul, topMul, dt);
+
+            // Traction lost: the rear just went past its grip (haptics).
+            double ru = Core.RearUsage;
+            if (ru > 1.02 && lastRearUsage <= 1.02 && frac > 0.15) TractionLostNow = true;
+            lastRearUsage = ru;
+
+            // The drift: detection, scoring, endings.
+            beta = Core.Beta;
+            SlipAngle = -beta;
+            double a = Math.Abs(beta);
+            forward = s.ForwardSpeed;
+            frac = Math.Abs(forward) / max;
+            if (!Drifting && forward > 0 && ((a > DriftAngle && frac > 0.22 && Math.Abs(Core.RearSlip) > 0.1) || flick))
             {
                 Drifting = true;
                 DriftTime = 0;
+                DriftPoints = 0;
+                BestAngle = 0;
                 endTimer = 0;
-                driftDir = Math.Sign(input.Steer);
+                exitThrottle = throttle;
+                dirty = false;
+                lastWasFlick = flick;
                 DriftsStarted++;
-                // The tail steps out: a yaw kick into the turn.
-                s.Heading -= driftDir * (flick ? 0.16 : 0.12);
+                LastStart = flick ? DriftStart.Flick : sinceHandbrake < 0.5 ? DriftStart.Handbrake : sinceKick < 0.5 ? DriftStart.ClutchKick
+                          : sinceBrake < 0.7 ? DriftStart.Brake : throttle > 0.7 && DriveNow != Drivetrain.Front ? DriftStart.Power : DriftStart.Lift;
+                if (LastStart == DriftStart.Brake) BrakeDrifts++;
             }
-
-            // Steering: never on the spot (low-speed factor), calmer at the top end unless sliding.
-            double lowFactor = Math.Min(1, Math.Abs(forward) / (max * 0.25));
-            double high = Drifting ? 1 : 1 - (1 - SteerCalm) * Clamp01((frac - 0.35) / 0.65);
-            double turn = spec.TurnRate * (Drifting ? spec.DriftTurnBoost : 1) * lowFactor * high;
-            double direction = forward >= 0 ? 1 : -1;
-            s.Heading -= input.Steer * turn * direction * dt;
-
-            // Re-split the old velocity along the new heading.
-            var world = state.Forward * forward + state.Right * sideways;
-            double speedBefore = world.Length;
-            s.Heading = VehicleDynamics.Normalized(s.Heading);
-            forward = world.Dot(s.Forward);
-            sideways = world.Dot(s.Right);
-
-            double retention = Drifting ? spec.DriftLateralRetention : Grip(spec);
-            sideways *= Math.Pow(retention, dt * 60);
-            if (Drifting && input.Throttle > 0.2)
-            {
-                // Arcade drift: the slide scrubs only a little speed under power.
-                double now = Math.Sqrt(forward * forward + sideways * sideways);
-                double keep = Math.Max(now, speedBefore * (1 - 0.18 * dt));
-                if (now > 1) { forward *= keep / now; sideways *= keep / now; }
-            }
-
-            SlipAngle = Math.Abs(forward) > 1 || Math.Abs(sideways) > 1 ? Math.Atan2(sideways, Math.Max(Math.Abs(forward), 1)) : 0;
             if (Drifting)
             {
                 DriftTime += dt;
-                double a = Math.Abs(SlipAngle);
-                double sign = Math.Sign(SlipAngle);
-                // Counter-steer assist: past the band, the nose comes back toward the direction of travel.
-                if (Assist != DriveAssist.Off && a > MaxSlip)
-                {
-                    double back = (a - MaxSlip) * (Assist == DriveAssist.Full ? 1.0 : 0.7);
-                    RotateVelocityFrame(ref s, ref forward, ref sideways, -sign * back);
-                }
-                // Angle hold: on the throttle, steering into the slide, a small angle grows back toward the band.
-                if (Assist != DriveAssist.Off && input.Throttle > 0.3 && a < 0.35 && Math.Sign(input.Steer) == driftDir)
-                {
-                    double hold = (Assist == DriveAssist.Full ? 0.9 : 0.55) * dt;
-                    RotateVelocityFrame(ref s, ref forward, ref sideways, -driftDir * hold);
-                }
-                SlipAngle = Math.Atan2(sideways, Math.Max(Math.Abs(forward), 1));
-                a = Math.Abs(SlipAngle);
-                // Nitro from the slide.
+                BestAngle = Math.Max(BestAngle, a);
+                exitThrottle += (throttle - exitThrottle) * Math.Min(1, dt / 0.25);
+                DriftPoints += Math.Min(a, 1.2) * Clamp01(frac / 0.3) * dt * 100;
                 double g = FillDrift * Clamp01(a / 0.6) * Clamp01(frac / 0.4) * dt;
                 Fill(g);
                 FromDrift += g;
-                // Ending: straightened out, too slow, a real brake, or a spin with no assist.
-                endTimer = a < 0.12 ? endTimer + dt : 0;
-                if (endTimer > 0.25 || frac < 0.2 || (input.Brake > 0.5 && !input.Drift) || a > 1.75)
+                endTimer = a < 0.1 ? endTimer + dt : 0;
+                bool spun = a > SpinAngle || (a > 1.2 && frac < 0.25) || forward < 0;
+                bool fizzled = lastWasFlick && DriftTime > 0.6 && BestAngle < DriftAngle;
+                if (spun)
                 {
-                    Drifting = false;
-                    DriftTime = 0;
+                    Spins++;
+                    SpunOutNow = true;
+                    EndDrift(false);
+                }
+                else if (endTimer > 0.25 || frac < 0.12 || fizzled)
+                {
+                    bool clean = !fizzled && frac >= 0.12 && DriftTime >= CleanMinTime + 0.25 && exitThrottle >= CleanMinThrottle
+                                 && BestAngle < 1.3 && !dirty && Math.Abs(input.Steer) < 0.6;
+                    EndDrift(clean);
                 }
             }
 
-            s.Velocity = s.Forward * forward + s.Right * sideways;
-            s.Position += s.Velocity * dt;
-            s.IsDrifting = Math.Abs(sideways) > VehicleDynamics.DriftThreshold && Math.Abs(forward) > spec.MaxSpeed * 0.2;
-            if (s.IsDrifting) s.DriftScore += Math.Abs(sideways) * dt * 0.1;
+            s.IsDrifting = Math.Abs(s.SidewaysSpeed) > VehicleDynamics.DriftThreshold && Math.Abs(forward) > spec.MaxSpeed * 0.2;
+            if (s.IsDrifting) s.DriftScore += Math.Abs(s.SidewaysSpeed) * dt * 0.1;
+            lastOut = s;
+            haveLast = true;
             return s;
         }
 
-        /// <summary>Turns the car's nose by `angle` (radians, + = left/counter-clockwise) keeping its world velocity.</summary>
-        static void RotateVelocityFrame(ref VehicleState s, ref double forward, ref double sideways, double angle)
+        void EndDrift(bool clean)
         {
-            var world = s.Forward * forward + s.Right * sideways;
-            s.Heading = VehicleDynamics.Normalized(s.Heading + angle);
-            forward = world.Dot(s.Forward);
-            sideways = world.Dot(s.Right);
+            if (clean)
+            {
+                CleanExits++;
+                CleanExitNow = true;
+                Fill(FillCleanExit);
+                FromCleanExit += FillCleanExit;
+                DriftPoints *= 1.25;
+            }
+            LastDriftPoints = DriftPoints;
+            Drifting = false;
+            DriftTime = 0;
         }
 
         static double Clamp01(double v) => v < 0 ? 0 : v > 1 ? 1 : v;
+        static double Clamp(double v, double lo, double hi) => v < lo ? lo : v > hi ? hi : v;
 
         // MARK: Near misses and the slipstream
 

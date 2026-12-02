@@ -1,5 +1,6 @@
 // Game Center for Neon Getaway (round 9): sign-in, leaderboard scores, achievement progress and Apple's Game Center
-// screens, through GameKit. Called from C# (Assets/Game/Online/NativeGameCenter.cs) on the main thread; every call
+// screens, through GameKit. Round 10: the local player's OWN rank on one leaderboard (NGGCLoadLocalRank; never anyone
+// else's entries). Called from C# (Assets/Game/Online/NativeGameCenter.cs) on the main thread; every call
 // returns at once and GameKit's answers go back to Unity with UnitySendMessage on the main thread (object
 // "NGGameCenter", Assets/Game/Online/NativeGameCenter.cs → GameCenterRunner). Nothing here blocks.
 //
@@ -141,6 +142,29 @@ void NGGCShow(int view, const char *leaderboardId) {
     if (NGGCDelegateInstance == nil) NGGCDelegateInstance = [[NGGCDelegate alloc] init];
     vc.gameCenterDelegate = NGGCDelegateInstance;
     NGGCPresent(vc);
+}
+
+// Round 10: the local player's own rank on one leaderboard (all-time, everyone), for the State Race invitation.
+// Only the local player's entry is requested (loadEntriesForPlayers with just the local player): no other player's name,
+// score or rank is downloaded. Answer "id\trank\ttotal\tscore" to OnGCRank; rank 0 = not ranked or it failed (total is 0:
+// this request doesn't report the board's size).
+void NGGCLoadLocalRank(const char *leaderboardId) {
+    NSString *board = leaderboardId != NULL ? [NSString stringWithUTF8String:leaderboardId] : @"";
+    GKLocalPlayer *me = [GKLocalPlayer localPlayer];
+    if (!NGGCAvailable() || !me.isAuthenticated || board.length == 0) {
+        NGGCSend(@"OnGCRank", [NSString stringWithFormat:@"%@\t0\t0\t0", board]);
+        return;
+    }
+    [GKLeaderboard loadLeaderboardsWithIDs:@[board] completionHandler:^(NSArray<GKLeaderboard *> *boards, NSError *error) {
+        GKLeaderboard *lb = boards.firstObject;
+        if (lb == nil || error != nil) { NGGCSend(@"OnGCRank", [NSString stringWithFormat:@"%@\t0\t0\t0", board]); return; }
+        [lb loadEntriesForPlayers:@[[GKLocalPlayer localPlayer]] timeScope:GKLeaderboardTimeScopeAllTime
+                completionHandler:^(GKLeaderboardEntry *localPlayerEntry, NSArray<GKLeaderboardEntry *> *localOnly, NSError *err) {
+            long long rank = (err == nil && localPlayerEntry != nil) ? (long long)localPlayerEntry.rank : 0;
+            long long score = (err == nil && localPlayerEntry != nil) ? (long long)localPlayerEntry.score : 0;
+            NGGCSend(@"OnGCRank", [NSString stringWithFormat:@"%@\t%lld\t0\t%lld", board, rank, score]);
+        }];
+    }];
 }
 
 }

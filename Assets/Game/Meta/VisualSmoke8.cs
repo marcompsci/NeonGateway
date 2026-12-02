@@ -69,7 +69,7 @@ namespace NeonGateway
             Need(maxOffset > 0.5f, $"the keeper didn't dive ({maxOffset:0.00} m off his line)");
             Need(maxBallY > 0.8f, $"the ball never left the ground (top {maxBallY:0.00} m)");
             var cam = game.Camera.Cam.transform.position;
-            Need(Vector3.Distance(cam, game.Soccer.Spot) < 8f && Vector3.Dot(game.Camera.Cam.transform.forward, game.Soccer.GoalCentre - cam) > 0f, "the camera isn't behind the shooter");
+            Need(Vector3.Distance(cam, game.Soccer.Spot) < 8f && Vector3.Dot(game.Camera.Cam.transform.forward, game.Soccer.GoalCentre - cam) > 0f, $"the camera isn't behind the shooter (cam {cam}, spot {game.Soccer.Spot}, dist {Vector3.Distance(cam, game.Soccer.Spot):0.0}, facing {Vector3.Dot(game.Camera.Cam.transform.forward, game.Soccer.GoalCentre - cam):0.0})");
             Debug.Log($"[NG Smoke] soccer 3D ok: GOAL, ball up to {maxBallY:0.0} m, net bulge {maxBulge:0.00} m, keeper {maxOffset:0.0} m off his line ({game.Soccer.Dives} dives)");
             game.HustleUi.Close();
             Ticks(game, 3, dt);

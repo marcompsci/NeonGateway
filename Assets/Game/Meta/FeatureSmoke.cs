@@ -1,5 +1,6 @@
 #if UNITY_EDITOR
 using System;
+using System.Collections.Generic;
 using System.IO;
 using NeonCore;
 using UnityEngine;
@@ -25,12 +26,56 @@ namespace NeonGateway
 
         static void Need(bool ok, string what) { if (!ok) throw new Exception(what); }
 
+        /// <summary>Round 10 (coordinator): each round-10 area runs even when an earlier one fails, so one check shows
+        /// every failure; the failures are re-thrown together at the end of <see cref="Run"/>.</summary>
+        static readonly List<string> soft10 = new List<string>();
+
+        static void Soft10(Bootstrap game, float dt, string area, Action run)
+        {
+            try { run(); Tidy10(game, dt); }
+            catch (Exception e)
+            {
+                string msg = e.GetType().Name + ": " + e.Message.Split('\n')[0];
+                soft10.Add(area + ": " + msg);
+                Debug.Log($"[NG Smoke] FAILED (continuing) {area}: {msg}\n{e.StackTrace}");
+                try
+                {
+                    // Put the world back to a known state for the next area.
+                    game.Phone.Close();
+                    game.City.Pursuit.CalmDown();
+                    game.RestartAtSafehouse();
+                    Ticks(game, 10, dt);
+                }
+                catch (Exception e2) { Debug.Log("[NG Smoke] (reset after a failure also failed: " + e2.Message + ")"); }
+            }
+        }
+
+        /// <summary>After each round-10 area: weapon away, no scripted aim, police calm, so later checks (staring,
+        /// the penalty camera...) don't inherit a drawn gun or a chase.</summary>
+        static void Tidy10(Bootstrap game, float dt)
+        {
+            try
+            {
+                if (game.CombatControls != null) { game.CombatControls.ScriptAim = false; game.CombatControls.ScriptFire = false; }
+                game.ScriptHolster(true);
+                game.City.Pursuit.CalmDown();
+                CashTopUpSheet.Current?.ScriptNotNow();   // a top-up sheet left open by a garage check
+                Ticks(game, 20, dt);
+            }
+            catch (Exception e) { Debug.Log("[NG Smoke] (tidy after a round-10 area failed: " + e.Message + ")"); }
+        }
+
         public static void Run(Bootstrap game, float dt, string shots)
         {
+            soft10.Clear();
             var p = game.Session.Progress;
             p.ReputationXP = Math.Max(p.ReputationXP, 1000);   // rep level 4: dealer cars and homes unlocked
             game.RestartAtSafehouse();
             Ticks(game, 10, dt);
+            Soft10(game, dt, "garage10", () => GarageSmoke10.Run(game, dt, shots));   // Round 10 (Meta/GarageSmoke10.cs; restores the garage after): repair / tune / body shops, short of cash -> top-up button, dealers: buy, drive, mod; saves; alloc
+            Soft10(game, dt, "driving10", () => DriveSmoke10.Run(game, dt, shots));   // Round 10 (Meta/DriveSmoke10.cs): driving layout (no overlaps, 2 sizes, both hands) + HUD renders, brake-to-drift, clean exit, gearbox, settings, allocation
+            Soft10(game, dt, "robbery10", () => RobberySmoke10.Run(game, dt, shots));   // Round 10 (Meta/RobberySmoke10.cs): hold-ups with bubbles, decoy, fight, scream → police, crew packages, carjacks, drag, revenge, alloc
+            Soft10(game, dt, "world10", () => WorldSmoke10.Run(game));   // Round 10 (Meta/WorldSmoke10.cs): no drawn building on a drivable or walkable tile
 
             // Weather: rain on (soaked at once), the sim's grip follows, puddles show; then dry again.
             game.Weather.SetRain(true, instant: true);
@@ -295,6 +340,7 @@ namespace NeonGateway
             Debug.Log("[NG Smoke] accessibility ok: reduced motion, subtitles, high contrast, colour-blind markers, text size");
             // Round 5: signals, crossings, parking, buses, police tactics, getaways, jobs, skate, GPS, taxi, discovery, radio.
             StreetLifeSmoke.Run(game, dt);
+            Soft10(game, dt, "npc10", () => NpcSmoke10.Run(game, dt, shots));   // Round 10 (Meta/NpcSmoke10.cs): personalities, acts, bubbles, outfit comments, stares, pace hook, allocation
             UxSmoke.Run(game, dt);   // Round 6: messages, map filters, retries, difficulty, spatial audio, stations, replay, save slots, help
             LifeSimSmoke.Run(game, dt);   // Round 6: homes, clothes, barber, food, gym, court, pier, car meet, street events, business weeks, news
             WorldSmoke7.Run(game, dt);   // Round 7 world: boats, marina course, canyon road, tunnel echo, diner, arcade
@@ -306,12 +352,15 @@ namespace NeonGateway
             UxSmoke8.Run(game, dt);   // Round 8 UX: app unlocks, notification centre, controller remap, haptics, Spanish
             LootSmoke9.Run(game, dt, shots);   // Round 9 (Meta/LootSmoke9.cs): safes from clues, alarm, stash glow, keep it home, lost on death, keep vs sell, junkyard rebuild, a watch mission, a side job
             GameCenterSmoke9.Run(game, dt);   // Round 9 (Meta/GameCenterSmoke9.cs): Game Center on the mock: sign-in, scores, achievements, dashboard, offline
+            Soft10(game, dt, "store10", () => StoreSmoke10.Run(game, dt));   // Round 10 (Meta/StoreSmoke10.cs): cash top-ups on the mock store (off, blocked, buy, cancel, Ask to Buy, replay) + Game Center racing + own rank
             MoveSmoke9.Run(game, dt, shots);   // Round 9 (Meta/MoveSmoke9.cs): car vault, fists-out vault, climb a house, two roofs + rolled drop, turns, stamina, allocation
             VehicleSmoke9.Run(game, dt);   // Round 9 (Meta/VehicleSmoke9.cs): drift + nitro, model budgets, wheelie, plane, helicopter, tow, spawner, allocation
             RunCombat9(game, dt, shots);   // Round 9 (Meta/CombatSmoke9.cs): weapons, shop + permit, aim settings, ADS + assist, Heartline, hoods work/rob + police clock, shootout, alloc, penalties
+            Soft10(game, dt, "race10", () => RaceSmoke10.Run(game, dt, shots));   // Round 10 (Meta/RaceSmoke10.cs): challenger pulls alongside + rolling race, night meet, standing-start sprint + win, drag shifts, State Race call, alloc
             Map9Smoke.Run(game, dt, shots);   // Round 9 (Meta/Map9Smoke.cs): Solara State: anchors, streaming across the regions, a drive, GPS across the state, the maps, Port Aurora intact
             Animation(game, dt);
             game.Weather.Release();
+            if (soft10.Count > 0) throw new Exception($"{soft10.Count} round-10 area(s) failed: " + string.Join(" | ", soft10));
         }
 
         /// <summary>Round 4 animation: getting into and out of a car completes (and the controls come

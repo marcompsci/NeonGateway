@@ -178,14 +178,14 @@ namespace NeonGateway
             {
                 double top = Math.Max(1, car.Spec.MaxSpeed);
                 float throttle = Mathf.Clamp01(Mathf.Abs(lastThrottle));
-                Street.Rpm = (float)EngineModel.Rpm(car.State.Speed / top, throttle, out _);
+                Street.Rpm = DriveRpm >= 0f ? DriveRpm : (float)EngineModel.Rpm(car.State.Speed / top, throttle, out _);   // round 10: the gearbox's revs
                 Street.Throttle = throttle;
                 Street.EngineKind = (int)Round9Fleet.Voice(car.Model);   // round 9: a voice per brand (0 car, 1 bike, 2 heavy as before)
                 // Sideways speed is the squeal.
                 var s = car.State;
                 var fwd = new Vec2(Math.Cos(s.Heading), Math.Sin(s.Heading));
                 double side = Math.Abs(s.Velocity.X * -fwd.Y + s.Velocity.Y * fwd.X);
-                Street.Slip = Mathf.Clamp01((float)((side - 60) / 160));
+                Street.Slip = DriveSlip >= 0f ? DriveSlip : Mathf.Clamp01((float)((side - 60) / 160));   // round 10: tyre slip from the model
             }
             else Street.Slip = 0;
             // Round 9: an aircraft's engine (the street's player is on foot below it), and the wind at height.
@@ -239,6 +239,8 @@ namespace NeonGateway
 
         float lastThrottle;
         public void SetThrottle(float t) => lastThrottle = t;
+        /// <summary>Round 10 (Driving/DrivingFeatures10.cs): revs 0..1 and tyre squeal 0..1 from the driving model; -1 = the old estimate.</summary>
+        public float DriveRpm = -1f, DriveSlip = -1f;
 
         /// <summary>Round 9 (Aircraft/FlightFeatures.cs): the aircraft's engine voice while flying, and the wind (0..1).</summary>
         public bool FlightEngine;

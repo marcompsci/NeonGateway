@@ -128,7 +128,9 @@ namespace NeonGateway
             game.Phone.ScriptClearNotices();
             Need(slot.Notices.Count == 0 && game.Phone.NoticesShown == 0, "clear all left notices");
             Ticks(game, 3, dt);
-            Need(game.Phone.BellShown == NoticeRules.Unread(slot), "the bell badge didn't follow the cleared list");
+            // Round 10: new texts (racers, crews, loot) can land in these ticks; the badge catches up on its next refresh.
+            for (int i = 0; i < 60 && game.Phone.BellShown != NoticeRules.Unread(slot); i++) game.Tick(dt);
+            Need(game.Phone.BellShown == NoticeRules.Unread(slot), $"the bell badge didn't follow the cleared list (bell {game.Phone.BellShown}, unread {NoticeRules.Unread(slot)})");
             game.Phone.Close();
             Ticks(game, 3, dt);
             Debug.Log("[NG Smoke] notification centre ok: toast + event collected, badges, tap opened Trophies, cleared");

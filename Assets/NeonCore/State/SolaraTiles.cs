@@ -232,6 +232,7 @@ namespace NeonCore
                     ch.Tiles[lr * N + lc] = (byte)k;
                     ch.Biome[lr * N + lc] = (byte)bio;
                 }
+            GradeRoads(ch);
             StampTowns(ch);
             StampRoads(ch);
             StampSites(ch);
@@ -301,6 +302,56 @@ namespace NeonCore
                         var kind = SolaraTowns.Pattern(t, gc, gr);
                         if (t.Kind == TownKind.Beach && k == TileKind.Sand && kind != TileKind.Road) continue;   // keep the beach
                         ch.Tiles[i] = (byte)kind;
+                    }
+            }
+        }
+
+        /// <summary>
+        /// Round 10: a level road bed. The terrain under and beside every road takes the height of the road's centre line
+        /// (flat across the road, eased back into the hillside over the next 40 m), so a highway along a slope is a cut
+        /// and fill instead of a tilted ribbon, cars stay level on it, and the hillside never rises over the shoulder.
+        /// Bridges keep their own decks. Pure function of position, like the rest of the chunk.
+        /// </summary>
+        void GradeRoads(StateChunk ch)
+        {
+            const int HN = StateChunk.HN;
+            var net = SolaraRoads.Net;
+            double x0 = SolaraFrame.WestKm + ch.Col0 / 100.0, x1 = x0 + StateChunk.N / 100.0;
+            double y1 = SolaraFrame.NorthKm - ch.Row0 / 100.0, y0 = y1 - StateChunk.N / 100.0;
+            const double Ease = 0.04;
+            lock (segScratch)
+            {
+                net.SegmentsNear(x0 - 0.08, y0 - 0.08, x1 + 0.08, y1 + 0.08, segScratch);
+                if (segScratch.Count == 0) return;
+                for (int j = 0; j < HN; j++)
+                    for (int i = 0; i < HN; i++)
+                    {
+                        double x = SolaraFrame.WestKm + (ch.Col0 + 2 * i) / 100.0, y = SolaraFrame.NorthKm - (ch.Row0 + 2 * j) / 100.0;
+                        double bestW = 0, bestH = 0;
+                        foreach (var (ri, si) in segScratch)
+                        {
+                            var road = net.Roads[ri];
+                            var l = road.Line;
+                            double ax = l.X[si - 1], ay = l.Y[si - 1], bx = l.X[si], by = l.Y[si];
+                            double flat = road.HalfWidth + (road.IsHighway ? 0.016 : 0.008);
+                            double d2 = Geo.SegDist2(x, y, ax, ay, bx, by);
+                            if (d2 >= (flat + Ease) * (flat + Ease)) continue;
+                            double d = Math.Sqrt(d2);
+                            double w = d <= flat ? 1.0 : 1.0 - Geo.Smooth(flat, flat + Ease, d);
+                            if (w <= bestW) continue;
+                            // The centre-line point nearest this sample.
+                            double vx = bx - ax, vy = by - ay, len2 = vx * vx + vy * vy;
+                            double u = len2 > 0 ? Math.Max(0, Math.Min(1, ((x - ax) * vx + (y - ay) * vy) / len2)) : 0;
+                            double cx = ax + vx * u, cy = ay + vy * u;
+                            if (SolaraShape.WaterAt(cx, cy) != null) continue;   // bridges: decks, not ground
+                            bestW = w;
+                            bestH = SolaraShape.Height(cx, cy);
+                        }
+                        if (bestW <= 0) continue;
+                        int k = j * HN + i;
+                        double h = ch.Heights[k];
+                        if (h < 0 && bestH < 0) continue;
+                        ch.Heights[k] = (float)(h + (bestH - h) * bestW);
                     }
             }
         }

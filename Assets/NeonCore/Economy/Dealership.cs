@@ -51,7 +51,7 @@ namespace NeonCore
         {
             if (!(Entry(model) is CarEntry e)) return new CarRefusal(CarRefusalKind.NotForSale);
             if (e.Tier != CarTier.Dealer && Owns(model, p)) return new CarRefusal(CarRefusalKind.AlreadyOwned);
-            if (p.Garage.Count >= GarageRules.Slots) return new CarRefusal(CarRefusalKind.GarageFull);
+            if (p.Garage.Count >= GarageRules.SlotsFor(p)) return new CarRefusal(CarRefusalKind.GarageFull);
             if (e.Tier == CarTier.Legendary)
                 return p.Challenge.Golds >= e.Golds ? (CarRefusal?)null : new CarRefusal(CarRefusalKind.NeedsGolds, e.Golds - p.Challenge.Golds);
             if (model == CarMeet.RareCar && p.Life.MeetRep < CarMeet.RareCarRep) return new CarRefusal(CarRefusalKind.NeedsMeetRep, CarMeet.RareCarRep);

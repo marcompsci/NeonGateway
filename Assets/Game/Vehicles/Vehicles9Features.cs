@@ -81,7 +81,7 @@ namespace NeonGateway
             Tow = new TowHitch();
             Tow.HookedCar += (t, c) => { Hud.Toast(Loc.T("Hooked: ") + City.Vehicles[c].Spec.DisplayName, Ui.Gold); Haptics.Success(); Vehicles9.Tows++; };
             Tow.Unhooked += (c, at) => Hud.Toast(Loc.T("Dropped it off"), Ui.Cream);
-            v9ui = new Vehicles9Ui(Controls.Root);
+            v9ui = new Vehicles9Ui(Controls.SafeRoot ?? Controls.Root);   // round 10: inside the safe area; Driving/DriveLayout10 places it
             v9ui.HookTapped += () => wantHook = true;
             v9ui.AssistTapped += CycleAssist;
             ExoticSpawner.Game = this;
@@ -360,7 +360,13 @@ namespace NeonGateway
         readonly float[] streakPhase = new float[14];
         public event Action HookTapped, AssistTapped;
         public bool NitroHeld => nitro != null && nitro.isActiveAndEnabled && nitro.Held;
-        bool lastLeft;
+        // Round 10: the driving layout (Driving/DriveLayout10.cs) places these.
+        public RectTransform NitroRt => nitroRt;
+        public RectTransform HookRt => hookRt;
+        public RectTransform MeterRt => meter;
+        public RectTransform ChipRt => (RectTransform)assist.transform.parent;
+        public Text ChipText => assist;
+        public void ScriptHook() => HookTapped?.Invoke();
 
         public Vehicles9Ui(RectTransform controlsRoot)
         {
@@ -383,15 +389,17 @@ namespace NeonGateway
             // The meter: a rounded bar above the right-hand buttons.
             meter = Ui.Rect("NitroMeter", root);
             Ui.Place(meter, new Vector2(1f, 0f), new Vector2(-300f, 345f), new Vector2(240f, 22f));
-            Ui.Panel(meter, "Back", new Color(0.05f, 0.04f, 0.1f, 0.7f), Ui.Teal, false);
+            Ui.Stretch(Ui.Panel(meter, "Back", new Color(0.05f, 0.04f, 0.1f, 0.7f), Ui.Teal, false).rectTransform);   // round 10: stretched (it drew as a box)
             fill = Ui.Panel(meter, "Fill", Ui.Teal, null, false);
             var frt = (RectTransform)fill.transform;
             frt.anchorMin = new Vector2(0f, 0f); frt.anchorMax = new Vector2(0f, 1f); frt.pivot = new Vector2(0f, 0.5f);
             frt.offsetMin = new Vector2(3f, 3f); frt.offsetMax = new Vector2(3f, -3f);
             glow = Ui.Panel(meter, "Glow", new Color(0.25f, 0.96f, 0.93f, 0f), null, false);
-            label = Ui.Label(meter, Loc.T("NITRO"), 18, Ui.Cream, TextAnchor.MiddleCenter);
+            Ui.Stretch(glow.rectTransform);
+            label = Ui.Label(meter, Loc.T("NITRO"), 14, Ui.Cream, TextAnchor.MiddleCenter);
             Ui.Stretch((RectTransform)label.transform);
             flash = Ui.Panel(meter, "NearMiss", new Color(1f, 1f, 1f, 0f), null, false);
+            Ui.Stretch(flash.rectTransform);
             // NITRO (hold) beside DRIFT; HOOK / DROP above BRAKE.
             nitroRt = Round(root, "NITRO", new Vector2(-420f, 70f), 92f, Ui.Teal, out _);
             nitro = nitroRt.gameObject.AddComponent<HoldButton>();
@@ -444,18 +452,9 @@ namespace NeonGateway
         public void Tick(float dt, float nitroLevel, bool boosting, bool drifting, float slip, float nearMiss, float speedLines, DriveAssist a, bool leftHanded)
         {
             if (!root.gameObject.activeSelf) return;
-            if (leftHanded != lastLeft)
-            {
-                lastLeft = leftHanded;
-                foreach (var rt in new[] { nitroRt, hookRt, meter, (RectTransform)assist.transform.parent })
-                {
-                    var p = rt.anchoredPosition;
-                    rt.anchorMin = rt.anchorMax = new Vector2(leftHanded ? 0f : 1f, 0f);
-                    rt.anchoredPosition = new Vector2(-p.x, p.y);
-                }
-            }
+            // Round 10: left-handed mirroring is the driving layout's job now (Driving/DriveLayout10.cs).
             var frt = (RectTransform)fill.transform;
-            frt.sizeDelta = new Vector2((240f - 6f) * Mathf.Clamp01(nitroLevel), frt.sizeDelta.y);
+            frt.sizeDelta = new Vector2((meter.sizeDelta.x - 6f) * Mathf.Clamp01(nitroLevel), frt.sizeDelta.y);
             pulse += dt * (boosting ? 14f : drifting ? 6f : 2f);
             fill.color = boosting ? Color.Lerp(Ui.Teal, Color.white, 0.5f + 0.5f * Mathf.Sin(pulse)) : nitroLevel >= 0.999f ? Color.Lerp(Ui.Teal, Ui.Gold, 0.5f + 0.5f * Mathf.Sin(pulse)) : Ui.Teal;
             glow.color = new Color(0.25f, 0.96f, 0.93f, drifting ? 0.18f + 0.12f * Mathf.Sin(pulse) : slip > 0.5f ? 0.12f : 0f);

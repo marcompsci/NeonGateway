@@ -77,6 +77,8 @@ namespace NeonGateway
             renderer.enabled = false;
         }
 
+        static bool Finite(Vector3 v) => !(float.IsNaN(v.x) || float.IsNaN(v.y) || float.IsNaN(v.z) || float.IsInfinity(v.x) || float.IsInfinity(v.y) || float.IsInfinity(v.z));
+
         public void Tick(float dt, Camera cam)
         {
             if (alive == 0) { if (renderer.enabled) renderer.enabled = false; return; }
@@ -100,8 +102,19 @@ namespace NeonGateway
                 p.Vel.y -= gravity * dt;
                 p.Vel *= damp;
                 p.Pos += p.Vel * dt;
+                if (!Finite(p.Pos) || !Finite(p.Vel))
+                {
+                    // A bad emit (a NaN speed or position) would poison the mesh bounds: drop the particle.
+                    alive--;
+                    ps[i] = ps[alive];
+                    i--;
+                    continue;
+                }
                 ps[i] = p;
             }
+            // Round 10 fix: when the last particle dies this step the bounds below would be +/-infinity
+            // ("abnormal mesh bounds" errors on every phone session); hide the mesh instead.
+            if (alive == 0) { if (renderer.enabled) renderer.enabled = false; return; }
             for (int i = 0; i < ps.Length; i++)
             {
                 int v = i * 4;
@@ -200,6 +213,7 @@ namespace NeonGateway
         public void Add(Vector3 pos, float size, Color32 colour)
         {
             if (count * 4 >= verts.Length) return;
+            if (float.IsNaN(pos.x + pos.y + pos.z + size) || float.IsInfinity(pos.x + pos.y + pos.z + size)) return;
             int v = count * 4;
             var r = right * (size * 0.5f);
             var u = up * (size * 0.5f);

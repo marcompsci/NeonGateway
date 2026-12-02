@@ -324,7 +324,8 @@ namespace NeonGateway
         void AreaTitle(Transform parent)
         {
             var rt = Ui.Rect("AreaTitle", parent);
-            Ui.Place(rt, new Vector2(0.5f, 1f), new Vector2(0, -96), new Vector2(900, 110));
+            // Round 10: below the toast line (-128), so "DISCOVERED: ..." never prints over the area name.
+            Ui.Place(rt, new Vector2(0.5f, 1f), new Vector2(0, -184), new Vector2(900, 110));
             areaGroup = rt.gameObject.AddComponent<CanvasGroup>();
             areaGroup.alpha = 0;
             areaGroup.blocksRaycasts = false;
@@ -353,6 +354,10 @@ namespace NeonGateway
                     areaNow = here;
                     areaPending = null;
                     areaTitle.text = here;
+                    // Round 10: Port Aurora's own streets say PORT AURORA; everywhere else is the state.
+                    var tc = district.Coord(me);
+                    bool inCity = tc.Col >= 0 && tc.Row >= 0 && tc.Col < District.PortAurora.Cols && tc.Row < District.PortAurora.Rows;
+                    areaSub.text = inCity ? "PORT AURORA" : "SOLARA STATE";
                     areaShown = 0;
                 }
             }

@@ -23,6 +23,8 @@ namespace NeonCore
         public RimSetup? Rims;
         /// <summary>Road grime on the player's own car (0 = clean).</summary>
         public double Dirt;
+        /// <summary>Round 10: driven by a script each step (street racers): the city doesn't settle it like a parked car.</summary>
+        public bool Scripted;
 
         public CityVehicle(int id, VehicleID model, VehicleSpec spec, VehicleState state, bool owned,
                            PaintDesign design = null)
@@ -40,7 +42,7 @@ namespace NeonCore
 
         public CityVehicle Clone() => new CityVehicle(Id, Model, Spec, State, Owned, Design?.Clone())
         {
-            Damage = Damage, Retired = Retired, Rims = Rims, Dirt = Dirt,
+            Damage = Damage, Retired = Retired, Rims = Rims, Dirt = Dirt, Scripted = Scripted,
         };
     }
 

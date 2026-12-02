@@ -13,6 +13,7 @@ namespace NeonGateway
         {
             const int N = StateChunk.N;
             Array.Clear(used, 0, used.Length);
+            if (anyPa) Array.Copy(pa, used, used.Length);   // never a state building inside Port Aurora
             for (int lr = 0; lr < N; lr++)
                 for (int lc = 0; lc < N; lc++)
                 {
@@ -74,6 +75,10 @@ namespace NeonGateway
                     case AnchorKind.MountainCabin: House(min, max, 4.2f, Board, C(0.62f, 0.45f, 0.3f, hsh), Shingle, false); return;
                     case AnchorKind.House: case AnchorKind.StashHouse: House(min, max, 5f, hsh < 0.5f ? Clapboard : Stucco, Pastel(hsh2), hsh < 0.5f ? Shingle : Clay, false); return;
                     case AnchorKind.WatchHideout: Tower(min, max, 4f, Concrete, C(0.6f, 0.58f, 0.55f, 0f), RoofMembrane); return;
+                    // Round 10 garages: a 7 m workshop around the drive-in bay (Garage/GarageFeatures.cs dresses the rest below).
+                    case AnchorKind.RepairShop: Tower(min, max, 7f, Corrugated, C(0.72f, 0.74f, 0.78f, 0.1f), RoofMembrane); return;
+                    case AnchorKind.TuneShop: Tower(min, max, 7f, Concrete, C(0.3f, 0.31f, 0.34f, 0.1f), RoofMembrane); return;
+                    case AnchorKind.BodyShop: Tower(min, max, 7f, StuccoPlain, C(0.95f, 0.94f, 0.92f, 0.1f), RoofMembrane); return;
                 }
             }
             var kind = town?.Kind ?? TownKind.FarmTown;
@@ -208,6 +213,7 @@ namespace NeonGateway
             for (int lr = 0; lr < N; lr++)
                 for (int lc = 0; lc < N; lc++)
                 {
+                    if (pa[lr * N + lc]) continue;
                     var k = ch.Tile(lc, lr);
                     if (k != TileKind.Fence && k != TileKind.Container) continue;
                     double gx = GX(ch.Col0 + lc) + 0.005, gy = GY(ch.Row0 + lr) - 0.005;
@@ -244,6 +250,7 @@ namespace NeonGateway
                 {
                     int gc = ch.Col0 + lc, gr = ch.Row0 + lr;
                     if (stride > 1 && (gc + gr * 2) % stride != 0) continue;
+                    if (pa[lr * N + lc]) continue;
                     var k = ch.Tile(lc, lr);
                     var bio = ch.BiomeOf(lc, lr);
                     double hs = Geo.Hash(gc, gr, 11);
@@ -346,6 +353,68 @@ namespace NeonGateway
             }
         }
 
+        // MARK: Round 10 garages
+
+        static Color32 GarageColour(AnchorKind k) => k == AnchorKind.RepairShop ? new Color32(255, 158, 51, 255) : k == AnchorKind.TuneShop ? new Color32(64, 242, 242, 255) : new Color32(255, 77, 191, 255);
+
+        /// <summary>The drive-in bay: a roof over it, the roller door up, strip lights, a lit name board over the door
+        /// in the 5×7 sign font, a pole sign by the gate and apron lights. Depths/sides are lot tiles from the gate.</summary>
+        void GarageDressing(StateSite s, Func<double, double, double, Vector3> At, float yaw, double ax, double ay, double sx, double sy)
+        {
+            var glow = GarageColour(s.Kind);
+            var dark = C(0.12f, 0.12f, 0.14f); var door = C(0.45f, 0.47f, 0.5f); var pole = C(0.28f, 0.29f, 0.31f);
+            double front = StateSite.GarageApron - 0.5 + 0.12, back = StateSite.GarageApron + StateSite.GarageBayDepth - 0.5;
+            double mid = (front + back) * 0.5, len = (back - front) * 10.0;
+            const float H = 7f;
+            m.OBox(StateMeshData.Plain, At(mid, 0, H - 0.35), new Vector3(12.6f, 0.5f, (float)len), yaw, dark);                 // bay roof
+            m.OBox(StateMeshData.Plain, At(front + 0.02, 0, 5.4), new Vector3(11.6f, 1.25f, 0.35f), yaw, door);                 // the door, rolled up
+            m.OBox(StateMeshData.Glow, At(mid, 0, H - 0.5), new Vector3(0.35f, 0.12f, (float)len - 2f), yaw, C(0.95f, 0.97f, 1f));   // bay strip light
+            m.OBox(StateMeshData.Glow, At(front - 0.01, 0, H - 0.1), new Vector3(12.8f, 0.2f, 0.18f), yaw, glow);               // neon edge
+            // Name board over the door, letters as lit cells facing the gate.
+            string text = s.Name.ToUpperInvariant();
+            const float cell = 0.24f;
+            int cols = 0;
+            foreach (var chr in text) cols += SignAtlas.Glyph(chr) == null ? 4 : 6;
+            float width = Math.Min(cols * cell + 1.2f, 46f);
+            float scale = Math.Min(1f, 44f / Math.Max(1f, cols * cell));
+            float cs = cell * scale;
+            m.OBox(StateMeshData.Plain, At(front - 0.02, 0, H), new Vector3(width * scale + 1.2f * (1 - scale), 7 * cs + 1.0f, 0.3f), yaw, dark);
+            double faceDepth = front - 0.02 - 0.017;
+            double start = cols * cs * 0.5 / 10.0;   // tiles, toward +side (the viewer's left)
+            double x = start;
+            float y0 = H + 0.5f;
+            float g0 = At(front, 0, 0).y - 0.2f;
+            var z = Vector3.zero;
+            foreach (var chr in text)
+            {
+                var g = SignAtlas.Glyph(chr);
+                if (g == null) { x -= 4 * cs / 10.0; continue; }
+                for (int r = 0; r < 7; r++)
+                    for (int c = 0; c < 5; c++)
+                    {
+                        if (g[r][c] != '#') continue;
+                        double l = x - c * cs / 10.0, rr = l - cs * 0.9 / 10.0;
+                        float yt = y0 + (6 - r) * cs, yb = yt + cs * 0.9f;
+                        var a = At(faceDepth, l, 0); var b = At(faceDepth, rr, 0); var cc = At(faceDepth, rr, 0); var d = At(faceDepth, l, 0);
+                        // One ground height for the whole board (the middle of the door), so the letters stay level on a slope.
+                        a.y = g0 + yt; b.y = g0 + yt; cc.y = g0 + yb; d.y = g0 + yb;
+                        m.Quad(StateMeshData.Glow, a, b, cc, d, z, z, z, z, glow);
+                        m.Quad(StateMeshData.Glow, d, cc, b, a, z, z, z, z, glow);
+                    }
+                x -= 6 * cs / 10.0;
+            }
+            // Pole sign by the gate and two apron lights.
+            var foot = At(0.2, s.Width * 0.5 - 1.2, 0);
+            m.Beam(StateMeshData.Plain, foot, foot + new Vector3(0, 9, 0), 0.4f, pole);
+            m.OBox(StateMeshData.Glow, foot + new Vector3(0, 8.2f, 0), new Vector3(3.2f, 1.8f, 0.5f), yaw + 90f, glow);
+            for (int k = -1; k <= 1; k += 2)
+            {
+                var lf = At(1.2, k * (s.Width * 0.5 - 1.6), 0);
+                m.Beam(StateMeshData.Plain, lf, lf + new Vector3(0, 7, 0), 0.25f, pole);
+                m.OBox(StateMeshData.Glow, lf + new Vector3(0, 7, 0), new Vector3(1.4f, 0.25f, 0.6f), yaw, C(1f, 0.95f, 0.82f));
+            }
+        }
+
         // MARK: Site dressing
 
         void SiteDressing()
@@ -360,6 +429,7 @@ namespace NeonGateway
                 // Along the lot's axis (geo km per tile) and across it.
                 double ax = fc * 0.01, ay = -fr * 0.01, sx = -ay, sy = ax;
                 Vector3 At(double depth, double side, double lift = 0.2) => P(gx + ax * depth + sx * side, gy + ay * depth + sy * side, lift);
+                Vector3 At3(double depth, double side, double lift) => At(depth, side, lift);
                 float yaw = Mathf.Atan2(-(float)ax, -(float)ay) * Mathf.Rad2Deg;   // Unity yaw of the lot's axis
                 switch (s.Kind)
                 {
@@ -418,6 +488,26 @@ namespace NeonGateway
                         var v = At(s.Depth - 1.6, 0, 0);
                         m.Beam(StateMeshData.Plain, v, v + new Vector3(0, 1.2f, 0), 0.15f, steel);
                         m.Block(v + new Vector3(-0.3f, 1.2f, -0.2f), v + new Vector3(0.3f, 1.6f, 0.2f), steel);
+                        break;
+                    }
+                    case AnchorKind.RepairShop:
+                    case AnchorKind.TuneShop:
+                    case AnchorKind.BodyShop:
+                        GarageDressing(s, At3, yaw, ax, ay, sx, sy);
+                        break;
+                    case AnchorKind.RaceMeet:
+                    {
+                        // Round 10: tall lights round the lot, a painted start line and a few cones.
+                        var pole = C(0.3f, 0.31f, 0.33f); var lamp = C(1f, 0.92f, 0.75f); var white = C(0.95f, 0.95f, 0.93f); var cone = C(1f, 0.45f, 0.08f);
+                        for (int k = 0; k < 6; k++)
+                        {
+                            double dep = 1.5 + (k / 2) * (s.Depth - 3) / 2.0, sd = (k % 2 == 0 ? 1 : -1) * (s.Width * 0.5 - 0.8);
+                            var foot = At(dep, sd, 0);
+                            m.Beam(StateMeshData.Plain, foot, foot + new Vector3(0, 11, 0), 0.35f, pole);
+                            m.OBox(StateMeshData.Glow, foot + new Vector3(0, 11, 0), new Vector3(2.2f, 0.4f, 1.0f), yaw, lamp);
+                        }
+                        m.Beam(StateMeshData.Plain, At(2, -s.Width * 0.3, 0.22), At(2, s.Width * 0.3, 0.22), 0.6f, white);
+                        for (int k = -3; k <= 3; k++) m.Cone(StateMeshData.Plain, At(s.Depth * 0.6, k * 0.9, 0.2), 0.3f, 0.02f, 0.75f, 6, cone, white);
                         break;
                     }
                     case AnchorKind.Hood:

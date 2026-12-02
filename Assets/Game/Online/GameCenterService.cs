@@ -4,6 +4,20 @@ using NeonCore;
 
 namespace NeonGateway
 {
+    /// <summary>Round 10: the local player's own place on one leaderboard (GameCenterService.LocalRank).</summary>
+    public readonly struct GcRank
+    {
+        /// <summary>The leaderboard key ("stateRaceWins"), not the full id.</summary>
+        public readonly string Key;
+        /// <summary>1 = top; 0 = not ranked (no score yet, signed out, offline or Game Center off).</summary>
+        public readonly long Rank;
+        /// <summary>Players on the board (0 when unknown).</summary>
+        public readonly long Players;
+        public readonly long Score;
+        public bool Ranked => Rank > 0;
+        public GcRank(string key, long rank, long players, long score) { Key = key; Rank = rank; Players = players; Score = score; }
+    }
+
     /// <summary>
     /// Round 9 (phase 29): the game's side of Game Center. It
     ///   - signs in once per launch (Apple's own sign-in screen at most once; after that only the player's tap in
@@ -49,12 +63,15 @@ namespace NeonGateway
                 backend.AuthChanged -= OnAuth;
                 backend.ScoreDone -= OnScore;
                 backend.AchievementDone -= OnAchievement;
+                backend.RankLoaded -= OnRank;
             }
             backend = gc;
             backend.AuthChanged += OnAuth;
             backend.ScoreDone += OnScore;
             backend.AchievementDone += OnAchievement;
+            backend.RankLoaded += OnRank;
             inFlight.Clear();
+            rankWaiters.Clear();
             nextSync = retryUntil = 0;
             LaunchAuthAsked = false;
             HookUp();
@@ -79,6 +96,39 @@ namespace NeonGateway
             if (!Backend.SignedIn) { LaunchAuthAsked = true; Backend.Authenticate(true); return; }
             string id = leaderboardKey == null ? null : GameCenterCatalog.LeaderboardPrefix + leaderboardKey;
             Backend.Show(id != null ? GameCenterView.Leaderboard : view, id);
+        }
+
+        // MARK: Round 10: the local player's rank (for the race agent's State Race invitation)
+
+        static readonly Dictionary<string, List<Action<GcRank>>> rankWaiters = new Dictionary<string, List<Action<GcRank>>>();
+
+        /// <summary>
+        /// Asks Game Center for the LOCAL player's own rank on one of our leaderboards (`key` without the prefix, e.g.
+        /// "driverPoints" or GameCenterCatalog.SprintKey("Grizzly Mountains")). `done` is called exactly once, later (or at
+        /// once when signed out / unavailable / unknown board: Rank 0). Only the player's own entry is read; nothing
+        /// about other players is shown or kept. Never blocks; call it from a menu, not per frame.
+        /// </summary>
+        public static void LocalRank(string key, Action<GcRank> done)
+        {
+            if (done == null) return;
+            if (key == null || GameCenterCatalog.FindLeaderboard(key) == null || !Backend.Available || !Backend.SignedIn)
+            {
+                done(new GcRank(key, 0, 0, 0));
+                return;
+            }
+            string id = GameCenterCatalog.LeaderboardPrefix + key;
+            if (rankWaiters.TryGetValue(id, out var list)) { list.Add(done); return; }   // one request per board at a time
+            rankWaiters[id] = new List<Action<GcRank>> { done };
+            Backend.LoadLocalRank(id);
+        }
+
+        static void OnRank(string id, long rank, long players, long score)
+        {
+            if (id == null || !rankWaiters.TryGetValue(id, out var list)) return;
+            rankWaiters.Remove(id);
+            string key = id.StartsWith(GameCenterCatalog.LeaderboardPrefix, StringComparison.Ordinal) ? id.Substring(GameCenterCatalog.LeaderboardPrefix.Length) : id;
+            var r = new GcRank(key, rank, players, score);
+            foreach (var d in list) { try { d(r); } catch (Exception) { /* a caller's bug must not stop the others */ } }
         }
 
         /// <summary>The Settings row's line, in the player's language.</summary>
@@ -142,6 +192,11 @@ namespace NeonGateway
             LastProblem = signedIn ? null : detail;
             if (signedIn) { nextSync = 0; retryUntil = 0; }
             inFlight.Clear();
+            if (!signedIn && rankWaiters.Count > 0)
+            {
+                var ids = new List<string>(rankWaiters.Keys);
+                foreach (var id in ids) OnRank(id, 0, 0, 0);
+            }
             Changed?.Invoke();
         }
 
@@ -185,6 +240,28 @@ namespace NeonGateway
             GameCenterHooks.OnCoastRun += CoastRun;
             GameCenterHooks.OnWantedSurvival += WantedSurvival;
             GameCenterHooks.OnJumpLanded += JumpLanded;
+            // Round 10: racing.
+            GameCenterHooks.OnDriverPoints += DriverPoints;
+            GameCenterHooks.OnDriftScore += DriftScore;
+            GameCenterHooks.OnSprint += Sprint;
+            GameCenterHooks.OnCircuit += Circuit;
+            GameCenterHooks.OnStateRaceWon += StateRaceWon;
+        }
+
+        static void DriverPoints(long pts) { var s = State(); if (s == null || pts <= s.BestDriverPoints) return; s.BestDriverPoints = pts; News(); }
+        static void DriftScore(long score) { var s = State(); if (s == null || score <= s.BestDriftScore) return; s.BestDriftScore = score; News(); }
+        static void StateRaceWon() { var s = State(); if (s == null) return; s.StateRaceWins++; News(); }
+        static void Sprint(string region, double sec) { var s = State(); if (s != null && Faster(s.BestSprintCs, region, sec)) News(); }
+        static void Circuit(string region, double sec) { var s = State(); if (s != null && Faster(s.BestCircuitCs, region, sec)) News(); }
+
+        static bool Faster(Dictionary<string, long> times, string region, double sec)
+        {
+            long cs = (long)Math.Round(sec * 100);
+            if (cs <= 0) return false;
+            string key = GameCenterCatalog.RaceRegionKey(region);
+            if (times.TryGetValue(key, out var old) && old > 0 && cs >= old) return false;
+            times[key] = cs;
+            return true;
         }
 
         // Static methods, not lambdas: a hook may be called every frame (WantedSurvival) and must not allocate.

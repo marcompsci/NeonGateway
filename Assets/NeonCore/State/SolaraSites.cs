@@ -28,6 +28,25 @@ namespace NeonCore
             GateCol = SolaraFrame.GeoCol(gx); GateRow = SolaraFrame.GeoRow(gy);
         }
 
+        /// <summary>Round 10 garages: apron tiles in front of the workshop and how deep the drive-in bay goes.</summary>
+        public const int GarageApron = 3, GarageBayDepth = 2;
+
+        /// <summary>Round 10: true for the repair, tuning and body shops (lots with a drive-in bay).</summary>
+        public bool IsGarage => Kind == AnchorKind.RepairShop || Kind == AnchorKind.TuneShop || Kind == AnchorKind.BodyShop;
+
+        /// <summary>Round 10: the middle of a garage's drive-in bay in sim points (the gate for other sites).</summary>
+        public Vec2 BaySimPosition
+        {
+            get
+            {
+                if (!IsGarage) return SimPosition;
+                Step(out int dc, out int dr);
+                int c = GateCol + dc * (GarageApron + GarageBayDepth / 2), r = GateRow + dr * (GarageApron + GarageBayDepth / 2);
+                var s = SolaraFrame.SimOfGeo(c, r);
+                return new Vec2((s.Col + 0.5) * SolaraFrame.TilePoints, (63 - s.Row + 0.5) * SolaraFrame.TilePoints);
+            }
+        }
+
         /// <summary>Unit step (geo tiles: +col east, +row south) of the facing axis.</summary>
         public void Step(out int dc, out int dr)
         {
@@ -125,6 +144,19 @@ namespace NeonCore
                 case AnchorKind.Overlook:
                     if (depth == d - 1) return TileKind.Fence;
                     return TileKind.Plaza;
+                case AnchorKind.RepairShop:
+                case AnchorKind.TuneShop:
+                case AnchorKind.BodyShop:
+                    // Round 10 garages: an apron, then a U-shaped workshop whose middle is the drive-in bay (open
+                    // ground two tiles deep under the roller door); grass round the back.
+                    if (depth < GarageApron) return TileKind.Plaza;
+                    if (depth >= d - 1 || side == 0 || side == w - 1) return TileKind.Grass;
+                    if (side == mid && depth < GarageApron + GarageBayDepth) return TileKind.Plaza;
+                    return TileKind.Building;
+                case AnchorKind.RaceMeet:
+                    // Round 10: a big open lot (late-night meets): fenced at the back and the sides past the entrance.
+                    if (depth == d - 1 || ((side == 0 || side == w - 1) && depth >= 2)) return TileKind.Fence;
+                    return TileKind.Dock;
                 default:
                     return TileKind.Plaza;
             }
@@ -299,6 +331,56 @@ namespace NeonCore
             (AnchorKind.TuneShop, "Signal Tune Works", "Port Aurora", double.NaN, double.NaN, null, 0, 0),
             (AnchorKind.BodyShop, "Ember Hill Body & Paint", "Port Aurora", double.NaN, double.NaN, null, 0, 0),
             (AnchorKind.RaceMeet, "Pier 9 night meet", "Port Aurora", double.NaN, double.NaN, null, 0, 0),
+            // Round 10 (garage work): repair shops in every region with towns.
+            (AnchorKind.RepairShop, "Anchor Point Auto Care", "Aurora Bay", 0.33, -1.05, "Anchor Point Boulevard", 7, 7),
+            (AnchorKind.RepairShop, "Fogcrest Garage", "The Peninsula", -0.7, -1.45, "Fogcrest Boulevard", 7, 7),
+            (AnchorKind.RepairShop, "San Lumen Motor Works", "Lumen Valley", 3.1, -5.85, "San Lumen Boulevard", 7, 7),
+            (AnchorKind.RepairShop, "Wardhaven Auto Repair", "East Bay", 3.35, -3.45, "Wardhaven Boulevard", 7, 7),
+            (AnchorKind.RepairShop, "San Raimundo Garage", "North Bay", -1.05, 3.5, "San Raimundo Avenue", 7, 7),
+            (AnchorKind.RepairShop, "Steamvale Fix-It", "Vinara Valley", 0.65, 6.35, "Steamvale Avenue", 7, 7),
+            (AnchorKind.RepairShop, "Santa Brisa Surf & Service", "Grand Sur Coast", 1.25, -5.75, "Santa Brisa Boulevard", 7, 7),
+            (AnchorKind.RepairShop, "Santa Marisol Auto Repair", "Grand Sur Coast", 7.75, -12.95, "Santa Marisol Boulevard", 7, 7),
+            (AnchorKind.RepairShop, "Redwood Hollow Garage", "Titan Coast", -6.25, 14.05, "Redwood Hollow Avenue", 7, 7),
+            (AnchorKind.RepairShop, "Cinnabar Auto Repair", "Hesper Highlands", -0.55, 13.95, "Cinnabar Boulevard", 7, 7),
+            (AnchorKind.RepairShop, "Kingsfork Gardens Auto", "Harvest Valley", 4.95, 6.15, "Kingsfork Gardens Boulevard", 7, 7),
+            (AnchorKind.RepairShop, "Marquee District Auto Repair", "Harvest Valley", 9.1, -3.95, "Marquee District Boulevard", 7, 7),
+            (AnchorKind.RepairShop, "Derrickton Garage", "Harvest Valley", 9.75, -9.55, "Derrickton Boulevard", 7, 7),
+            (AnchorKind.RepairShop, "Bearpaw Mountain Garage", "Grizzly Mountains", 9.4, -1.25, "Bearpaw Avenue", 7, 7),
+            (AnchorKind.RepairShop, "Orangewood Auto Repair", "Starline Basin", 13.85, -14.6, "Orangewood Boulevard", 7, 7),
+            (AnchorKind.RepairShop, "Puerto Sol Garage", "Starline Basin", 15.0, -18.35, "Puerto Sol Boulevard", 7, 7),
+            (AnchorKind.RepairShop, "Mesa Rojo Radiator & Repair", "Ember Desert", 21.4, -14.3, "Mesa Rojo Avenue", 7, 7),
+            (AnchorKind.RepairShop, "Furnace Wells Last-Chance Garage", "Furnace Basin", 16.6, -6.15, "Furnace Road", 7, 7),
+            // Tuning garages in the bigger cities.
+            (AnchorKind.TuneShop, "Carillon Boost Lab", "East Bay", 2.8, 0.85, "Carillon Heights Boulevard", 7, 7),
+            (AnchorKind.TuneShop, "Almond Creek Dyno Hall", "East Bay", 4.3, 0.7, "Almond Creek Boulevard", 7, 7),
+            (AnchorKind.TuneShop, "Lumen Gardens Torque Shop", "Lumen Valley", 4.15, -6.1, "Lumen Gardens Avenue", 7, 7),
+            (AnchorKind.TuneShop, "Kingsfork Speed Hall", "Harvest Valley", 4.55, 5.35, "Kingsfork Boulevard", 7, 7),
+            (AnchorKind.TuneShop, "Westside Speed Shop", "Harvest Valley", 8.55, -4.55, "Ashgrove Westside Boulevard", 7, 7),
+            (AnchorKind.TuneShop, "Clover Street Tuning", "Harvest Valley", 10.3, -4.35, "Clover Boulevard", 7, 7),
+            (AnchorKind.TuneShop, "Inland Reach Boost Works", "Starline Basin", 14.3, -13.85, "Inland Reach Boulevard", 7, 7),
+            (AnchorKind.TuneShop, "Longshore Torque House", "Starline Basin", 13.95, -15.8, "Longshore Boulevard", 7, 7),
+            (AnchorKind.TuneShop, "Citrine Performance", "Starline Basin", 14.4, -16.95, "Citrine Boulevard", 7, 7),
+            (AnchorKind.TuneShop, "Calima Dyno Works", "Ember Desert", 17.9, -16.55, "Calima Road", 7, 7),
+            // Body and paint shops in the bigger cities.
+            (AnchorKind.BodyShop, "Clocktower Paint & Body", "Aurora Bay", 0.25, -0.3, "Clocktower Flats Boulevard", 7, 7),
+            (AnchorKind.BodyShop, "Bayshore Body Works", "The Peninsula", -0.1, -2.05, "Bayshore Heights Boulevard", 7, 7),
+            (AnchorKind.BodyShop, "Poplar Isle Custom Paint", "East Bay", 1.9, -1.05, "Poplar Isle Boulevard", 7, 7),
+            (AnchorKind.BodyShop, "Mision Alta Colour Lab", "East Bay", 3.75, -4.7, "Misión Alta Boulevard", 7, 7),
+            (AnchorKind.BodyShop, "Kingsfork Paint Booth", "Harvest Valley", 4.1, 5.35, "Kingsfork Boulevard", 7, 7),
+            (AnchorKind.BodyShop, "Ashgrove Candy & Chrome", "Harvest Valley", 9.15, -4.4, "Ashgrove Boulevard", 7, 7),
+            (AnchorKind.BodyShop, "Sunfield Wrap Studio", "Starline Basin", 11.35, -13.3, "Sunfield Valley Boulevard", 7, 7),
+            (AnchorKind.BodyShop, "Low Flats Kandy Kolor", "Starline Basin", 13.35, -15.15, "Low Flats Boulevard", 7, 7),
+            (AnchorKind.BodyShop, "Santa Marisol Body & Paint", "Grand Sur Coast", 7.55, -12.9, "Santa Marisol Avenue", 7, 7),
+            (AnchorKind.BodyShop, "Calima Springs Wraps", "Ember Desert", 17.55, -15.55, "Calima Springs Avenue", 7, 7),
+            // Late-night race meets: the piers, industrial lots, the valley, the southern megacity, a mountain pass pull-out.
+            (AnchorKind.RaceMeet, "Clocktower pier lot", "Aurora Bay", 0.15, -0.2, "Clocktower Flats Avenue", 12, 10),
+            (AnchorKind.RaceMeet, "Shipwright dock yard", "East Bay", 2.65, 1.95, "Shipwright Avenue", 12, 10),
+            (AnchorKind.RaceMeet, "Orchard Highway truck stop", "Harvest Valley", 7.2, -2.0, "Orchard Highway", 12, 10),
+            (AnchorKind.RaceMeet, "Kingsfork river lot", "Harvest Valley", 4.8, 4.2, "Valley Interstate", 12, 10),
+            (AnchorKind.RaceMeet, "Starline after-hours lot", "Starline Basin", 13.2, -14.2, null, 12, 10),
+            (AnchorKind.RaceMeet, "Longshore container lot", "Starline Basin", 14.1, -15.7, "Longshore Avenue", 12, 10),
+            (AnchorKind.RaceMeet, "Granite Pass pull-out", "Grizzly Mountains", 10.55, -0.9, "Granite Pass Road", 10, 8),
+            (AnchorKind.RaceMeet, "Dust Road dry lake", "Ember Desert", 16.8, -9.7, "Dust Road", 12, 10),
         };
 
         static List<StateSite> Build()

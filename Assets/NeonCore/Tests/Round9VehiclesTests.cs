@@ -118,7 +118,8 @@ namespace NeonCore.Tests
             s = Run(a, s, new VehicleInput(throttle: 1, steer: 0.6), spec, 1.5);
             Check.Greater(Math.Abs(a.SlipAngle), 0.15, "the angle is held on the throttle");
             Check.Greater(a.Nitro, 0.05, "drifting fills the nitro");
-            Check.Greater(s.Speed, spec.MaxSpeed * 0.45, "an arcade drift keeps its speed");
+            // Round 10: the real-feeling model scrubs speed in a slide (it used to keep 45%); it still carries on.
+            Check.Greater(s.Speed, spec.MaxSpeed * 0.3, "a drift scrubs speed but keeps going");
         }
 
         public void TestCounterSteerAssistCatchesTheSlide()

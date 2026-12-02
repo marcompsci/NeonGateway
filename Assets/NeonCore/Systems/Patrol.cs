@@ -54,6 +54,10 @@ namespace NeonCore
     public static class PatrolBrain
     {
         public static readonly VehicleSpec Spec = VehicleSpec.HarborPatrol;
+        /// <summary>Round 10: what patrols actually drive with. The player's car now accelerates like a real car
+        /// (round 10 driving model, a sports car takes ~4-5 s to 100 km/h), so the cruiser's arcade launch (340, about
+        /// 1 s to 100 km/h) is cut to an interceptor's (~2 s); top speed and braking are unchanged.</summary>
+        public static readonly VehicleSpec Drive = new VehicleSpec(VehicleID.HarborPatrol, "Harbor Patrol cruiser", 470, 200, 900, 160, 140, 3.0, 0.55, 0.9, 1.2, 15, 99);
         /// <summary>How far ahead a patrol can see, and its field of view either side of the nose.</summary>
         public const double VisionRange = 440.0;
         public const double VisionHalfAngle = Math.PI / 4;
@@ -179,7 +183,7 @@ namespace NeonCore
             {
                 // Officers are out: roll to a stop and wait.
                 input = patrol.Car.ForwardSpeed > 5 ? new VehicleInput(brake: 1) : VehicleInput.Idle;
-                patrol.Car = VehicleDynamics.Step(patrol.Car, input, Spec, dt);
+                patrol.Car = VehicleDynamics.Step(patrol.Car, input, Drive, dt);
                 if (patrol.Car.Speed < 8) patrol.Car.Velocity = Vec2.Zero;
                 return sees;
             }
@@ -242,7 +246,7 @@ namespace NeonCore
                     break;
             }
 
-            patrol.Car = VehicleDynamics.Step(patrol.Car, input, Spec, dt);
+            patrol.Car = VehicleDynamics.Step(patrol.Car, input, Drive, dt);
             patrol.Car = Collision.Resolve(patrol.Car, Spec.Radius, district.SolidsNear(patrol.Car.Position, Spec.Radius)).State;
             return sees;
         }

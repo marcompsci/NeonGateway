@@ -34,6 +34,10 @@ namespace NeonGateway
         UnityEngine.UI.Text gcStatus;
         /// <summary>The Game Center row's line as shown (the smoke test reads it).</summary>
         public string GameCenterStatus => gcStatus != null ? gcStatus.text : "";
+        // Round 10: Settings › Purchases.
+        UnityEngine.UI.Text storeStatus, storeBought;
+        /// <summary>The Purchases row's status line as shown (the smoke test reads it).</summary>
+        public string StoreStatus => storeStatus != null ? storeStatus.text : "";
         /// <summary>REMAP CONTROLLER BUTTONS was tapped (Bootstrap opens the remap screen).</summary>
         public event Action RemapRequested;
 
@@ -94,6 +98,7 @@ namespace NeonGateway
             touchOpacity = Ui.Slider(list, "Touch button opacity", u.TouchOpacity, v => session.ChangeUx(x => x.TouchOpacity = Mathf.Round(v * 20f) / 20f), UxPrefs.MinTouchOpacity, UxPrefs.MaxTouchOpacity);
             Ui.Button(list, "REMAP CONTROLLER BUTTONS", Ui.Teal, () => RemapRequested?.Invoke(), 26, 70);
             CombatSettings.Build(list);   // Round 9: Settings › Aiming (UI/CombatPanels.cs)
+            DrivingSettings.Build(list);   // Round 10: Settings › Driving (Driving/DrivingSettings.cs)
 
             // Round 8 (phase 25): the phone's apps arrive as you play; this shows them all at once.
             Ui.Heading(list, "Phone", Ui.Magenta, 32);
@@ -131,6 +136,15 @@ namespace NeonGateway
             Ui.Button(list, "OPEN GAME CENTER", Ui.Teal, () => { GameCenterService.Open(); RefreshGameCenter(); }, 26, 70);
             GameCenterService.Changed += RefreshGameCenter;
 
+            // Round 10 (phase 28): Purchases (Store/StoreService.cs): optional cash top-ups, explained.
+            Ui.Heading(list, "Purchases", Ui.Magenta, 32);
+            storeStatus = Ui.Body(list, StoreService.StatusLine(), 22);
+            storeBought = Ui.Body(list, "", 22);
+            Ui.Body(list, "Purchases are optional. Every repair, part, paint job and race can be paid with cash earned in the game: no timers, no random rewards, nothing that can only be bought.", 22);
+            Ui.Body(list, "Cash top-ups are used up once added, so there is nothing to restore: bought cash lives in your save on this iPhone. Starting a new game or deleting the app removes it with the rest of the save.", 22);
+            Ui.Body(list, "Apple shows every price and asks you to confirm. Parents: Ask to Buy and Screen Time can approve or switch off purchases on this iPhone.", 22);
+            StoreService.Changed += RefreshStore;
+
             Ui.Heading(list, "About", Ui.Magenta, 32);
             Ui.Body(list, "Neon Getaway is played offline. No ads, no tracking, no data collected by us. If you sign in to Game Center, your scores and achievements go to Apple's Game Center; nothing else leaves your phone. Your progress is saved on this device.", 22);
             // Round 8: the in-app error log (Core/CrashGuard.cs), refreshed each time Settings opens.
@@ -153,7 +167,9 @@ namespace NeonGateway
             touchScale.Set(u.TouchScale); touchOpacity.Set(u.TouchOpacity);
             batterySaver.Set(PowerMode.BatterySaver); errorLog.text = CrashGuard.AboutText();   // Round 8
             CombatSettings.Refresh();   // Round 9
+            DrivingSettings.Refresh();   // Round 10
             RefreshGameCenter();   // Round 9
+            RefreshStore();   // Round 10
             Fader.Rt.SetAsLastSibling();
             Fader.Show(true);
         }
@@ -183,6 +199,15 @@ namespace NeonGateway
         public void ScriptToggleAllApps() => allApps.Toggle();
 
         void RefreshGameCenter() { if (gcStatus != null) gcStatus.text = GameCenterService.StatusLine(); }
+
+        void RefreshStore()
+        {
+            if (storeStatus != null) storeStatus.text = StoreService.StatusLine();
+            if (storeBought == null) return;
+            var l = StoreLedger.Of(session.Progress);
+            storeBought.text = l.Purchases > 0 ? Loc.F("Bought so far: {0} in {1} top-ups.", Ui.Credits((int)Math.Min(int.MaxValue, l.CreditsBought)), l.Purchases) : "";
+            storeBought.gameObject.SetActive(l.Purchases > 0);
+        }
 
         static int LanguageIndex(string pref) => pref == "en" ? 1 : pref == "es" ? 2 : 0;
         int HapticIndex() => session.Settings.Haptics ? (session.Ux.HapticLevel <= 1 ? 1 : 2) : 0;

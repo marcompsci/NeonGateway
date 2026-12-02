@@ -70,9 +70,9 @@ namespace NeonGateway
             Need(game.City.CurrentVehicle.Spec.MaxSpeed < fullSpeed * 0.5, "no limp mode on an empty tank");
             Need(game.HustleUi.GaugeShown != null && game.HustleUi.GaugeShown.Contains("0%"), "fuel gauge not on the HUD: " + game.HustleUi.GaugeShown);
             var station = Fuel.Stations[0];
-            game.ScriptPlaceCar(station.At);
-            for (int i = 0; i < 40 && game.HPrompt != Bootstrap.HustlePrompt.Refuel; i++) game.Tick(dt);
-            Need(game.HPrompt == Bootstrap.HustlePrompt.Refuel, $"no refuel prompt at {station.Name} (got {game.HPrompt})");
+            // Held in place each tick (a car in gear can creep), as the ride loop above does.
+            for (int i = 0; i < 40 && game.HPrompt != Bootstrap.HustlePrompt.Refuel; i++) { game.ScriptPlaceCar(station.At); game.Tick(dt); }
+            Need(game.HPrompt == Bootstrap.HustlePrompt.Refuel, $"no refuel prompt at {station.Name} (got {game.HPrompt}; frozen {game.Frozen}, speed {game.City.CurrentVehicle?.State.Speed ?? -1:0.0}, station {Fuel.StationAt(game.City.PlayerPosition)}, fuel {car.Fuel:0.00}, own slot {game.ScriptOwnSlot()}, garage sheet {game.GarageUi?.IsOpen})");
             credits = p.Credits;
             int cost = Fuel.CostToFill(car, station);
             game.UseHustlePrompt();

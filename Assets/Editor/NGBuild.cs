@@ -24,7 +24,7 @@ namespace NeonGateway.EditorTools
         public const string Bundle = "com.phoronomicstudios.neongetaway";
         public const string Team = "X6LZQ3FS36";
         public const string Profile = "76558bca-ef0f-41f4-a012-af491bf71026";
-        public const string Version = "0.22.0";
+        public const string Version = "0.23.0";
         const string MainScene = "Assets/Scenes/Main.unity";
 
         [MenuItem("Neon Getaway/Setup Project")]
@@ -310,6 +310,46 @@ namespace NeonGateway.EditorTools
             {
                 Debug.LogError($"[NG BuildIOS] FAILED {report.summary.result} errors={report.summary.totalErrors}");
                 if (Application.isBatchMode) EditorApplication.Exit(1);
+            }
+        }
+
+        /// <summary>
+        /// Round 10: a build for the iPhone simulator (Tools/sim_build.command, Logs/sim_request). Same game plus the
+        /// NG_SIMTOUR define (Meta/SimTour.cs: an automatic tour that logs problems), simulator SDK, Builds/iOSSim.
+        /// The device SDK and the defines are put back afterwards, so device and App Store builds never include the tour.
+        /// </summary>
+        public static void BuildIOSSimulator()
+        {
+            Setup();
+            EditorUserBuildSettings.SwitchActiveBuildTarget(BuildTargetGroup.iOS, BuildTarget.iOS);
+            var named = UnityEditor.Build.NamedBuildTarget.iOS;
+            string defines = PlayerSettings.GetScriptingDefineSymbols(named);
+            var sdk = PlayerSettings.iOS.sdkVersion;
+            try
+            {
+                PlayerSettings.SetScriptingDefineSymbols(named, string.IsNullOrEmpty(defines) ? "NG_SIMTOUR" : defines + ";NG_SIMTOUR");
+                PlayerSettings.iOS.sdkVersion = iOSSdkVersion.SimulatorSDK;
+                var options = new BuildPlayerOptions
+                {
+                    scenes = new[] { MainScene },
+                    locationPathName = "Builds/iOSSim",
+                    target = BuildTarget.iOS,
+                    options = BuildOptions.None,
+                    extraScriptingDefines = new[] { "NG_SIMTOUR" },
+                };
+                var report = BuildPipeline.BuildPlayer(options);
+                if (report.summary.result == BuildResult.Succeeded) Debug.Log("[NG BuildIOSSim] OK");
+                else
+                {
+                    Debug.LogError($"[NG BuildIOSSim] FAILED {report.summary.result} errors={report.summary.totalErrors}");
+                    if (Application.isBatchMode) EditorApplication.Exit(1);
+                }
+            }
+            finally
+            {
+                PlayerSettings.iOS.sdkVersion = sdk;
+                PlayerSettings.SetScriptingDefineSymbols(named, defines);
+                AssetDatabase.SaveAssets();
             }
         }
 

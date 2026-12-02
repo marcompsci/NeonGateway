@@ -163,13 +163,33 @@ bridge has not been compiled (no Xcode in the cloud). **Not yet run:** the
 Unity check on the Mac with the new smoke lines, the iOS export with and without the flag file, and any device or
 sandbox test.
 
+## 4g. Round 10 additions (2 Dec 2026, cloud pass, version 0.23.0)
+
+New since 4f (Omari's decisions for round 10): **optional real-money consumable cash top-ups** offered only when the
+player is short for a repair / tune / paint job, and Game Center may read the **local player's own rank**. Release pass
+(this section's author): StoreKit 1 bridge `Plugins/iOS/NGStore.mm`, C# `Assets/Game/Store/`, rules + ledger
+`Assets/NeonCore/Store/CashStore.cs`, `IAP_SETUP.md`; 15 racing leaderboards + 7 achievements (65 achievements, 990
+points); version 0.23.0.
+
+| # | Guideline / requirement | Where | Sev. | Finding | Handling | Done? | Verified by |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| 55 | 3.1.1 in-app purchase | `NGStore.mm`, `StoreService.cs` | HIGH | Digital currency must be sold through Apple IAP | Only StoreKit; prices are StoreKit's localized strings; Apple's sheet confirms; consumable type; no other payment path, no links out | Yes (code) | Gate: purchase calls only in NGStore.mm, no Unity IAP, no URL opening |
+| 56 | 3.1.1 loot boxes; 4.2 / 5.6 manipulative design | `CashStore.cs`, `CashTopUpSheet.cs` | HIGH | Real money in a game invites gacha/energy/paywall patterns | Fixed amounts only; no timers or energy; every item earnable; the sheet always lists free ways to earn; never during driving or racing; no nagging (only on the player's own garage tap) | Yes (code) | Gate: no randomness in store code, driving/racing guard present; smoke "store blocked ok" |
+| 57 | 3.1.1 restore / consumables; 2.1 completeness | Settings › Purchases | MEDIUM | Review may look for Restore | Consumables can't be restored; Settings explains; review notes say so. Products must exist and be attached to the version, or the flag stays off | Partly (App Store Connect is manual) | Gate MANUAL when the flag is on |
+| 58 | Transaction handling | `StoreService.cs`, `NGStore.mm` | HIGH | A crash must neither lose nor double a purchase | Granted once per transaction id (ledger in the save), saved and flushed, then finished; unfinished transactions replayed at launch; held until a save is loaded; failed ones finished at once | Yes (cloud) | NeonCore tests (Store10Tests, 8); smoke "store replay ok", "store waits for save ok" (Mac run pending) |
+| 59 | 5.1.1 privacy | purchases, own rank | MEDIUM | New Apple services | Payments handled by Apple; no receipts or data to us → Data Not Collected holds. Rank read uses `loadEntriesForPlayers` with the local player only | Yes (code + docs) | Gate: no receipt code; leaderboard reads local-only |
+| 60 | Entitlements / signing | `NGPostBuild.cs` | LOW | IAP capability | No entitlement key exists for IAP on an explicit App ID. "Neon Getaway Dev" (read 2 Dec from the archive) is an explicit App ID; signing untouched. StoreKit is linked and compiled in only with `Logs/enable_iap` | Yes | Gate: flag ↔ plist ↔ link ↔ define; archive `otool -L` |
+
+**Not yet run for round 10:** the Mac Unity check with the new smoke lines, an iOS export with and without
+`Logs/enable_iap` (NGStore.mm has not been compiled by Xcode yet), and sandbox purchases on a device.
+
 ## 5. Result
 
 **CONDITIONAL** (as of the 12 Nov verification run; rounds 3-8 still need the Mac run in 4b, 4c, 4d and 4e). Still open before an external TestFlight build:
 
 1. **Distribution signing (BLOCKER for upload):** needs Omari's approval to switch from the "Neon Getaway Dev" profile to App Store distribution.
 2. **Missing features (#7):** menus, saves, jobs, the phone and sound came back in round 2, and round 3 adds more; What to Test now lists what to try. Re-check against the Swift 0.16 feature list once the Mac run passes.
-3. **App Store Connect:** App Privacy → Data Not Collected (still true with Game Center, #51); age rating answers (18+ from 0.22.0, #49); Game Center leaderboards and achievements created and added to the version before the flag file is used (#52); beta agreement; privacy policy URL; Test Information; from 0.21.0 a Spanish (Mexico) localization of the listing, once the binary declares `es` (#44).
+3. **App Store Connect:** App Privacy → Data Not Collected (still true with Game Center, #51); age rating answers (18+ from 0.22.0, #49); Game Center leaderboards and achievements created and added to the version before the flag file is used (#52); from 0.23.0 the four IAP products created, attached to the version and the Paid Applications agreement active before `Logs/enable_iap` is used (#57); beta agreement; privacy policy URL; Test Information; from 0.21.0 a Spanish (Mexico) localization of the listing, once the binary declares `es` (#44).
 4. **Fresh-install test on an iPhone.**
 
 Apple's review still decides; this report does not guarantee approval.

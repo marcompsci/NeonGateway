@@ -10,6 +10,7 @@ Run this before every TestFlight upload. A failing or skipped step never counts 
    - EditMode tests: `failed="0"` (the NeonCore tests: 330 in the cloud run of 21 Nov)
    - renders OK
    - smoke test `OK`, including `knockout ... recovered=True` and the nine round-6 lines (`messages`, `map filters`, `retry`, `difficulty`, `spatial audio`, `stations`, `replay`, `save slots`, `help` ... `ok`)
+   - from 0.23.0 also the eight round-10 store + racing lines (`store off`, `store blocked`, `store purchase`, `store cancel`, `store replay`, `store waits for save`, `store settings`, `game center racing` ... `ok`, on mocks)
    - from 0.22.0 also the seven round-9 Game Center lines (`game center catalog`, `signed out`, `sign-in`, `score submit`, `achievement report`, `dashboard`, `offline` ... `ok`, on the mock)
    - from 0.21.0 also the five round-8 UX lines (`app unlocks`, `notification centre`, `controller remap`, `haptics`, `spanish` ... `ok`) and the round-8 performance lines (`prewarm`, `hitch journal`, `crash guard`, `atomic save`, `battery saver` ... `ok`)
 3. Build, archive and gate without installing:
@@ -51,6 +52,7 @@ What the gate checks:
 - [ ] App Store Connect → App Privacy: "Data Not Collected" (still true with Game Center: see `GAME_CENTER_SETUP.md` section 7); privacy policy URL loads and mentions Game Center.
 - [ ] Age rating questionnaire answered as in `app-review-notes.md` (**18+ from 0.22.0**); listing text and screenshots match a mature crime game.
 - [ ] Game Center (only for a build with `Logs/enable_game_center`): profiles include the Game Center entitlement; every leaderboard and achievement in `GAME_CENTER_SETUP.md` is created in App Store Connect and added to the version; on an iPhone with a sandbox account: sign-in sheet at most once per launch, Settings › Game Center shows the name, a score and an achievement banner arrive, airplane mode doesn't stop play.
+- [ ] In-app purchases (only for a build with `Logs/enable_iap`, from 0.23.0): the four products in `IAP_SETUP.md` are created (Consumable, Ready to Submit, review screenshot), attached to the version; Paid Applications agreement, tax and banking active; age rating "In-App Purchases: Yes"; on an iPhone with a sandbox account: buy, cancel, kill-and-relaunch (cash arrives once), Screen Time "Don't Allow" shows the earn-only sheet.
 - [ ] TestFlight → Test Information: Beta App Description, feedback email, What to Test updated for this build.
 - [ ] After upload: write the build number into `Tools/last_uploaded_build.txt` and commit.
 

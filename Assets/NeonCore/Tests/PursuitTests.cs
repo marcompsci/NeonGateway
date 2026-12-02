@@ -98,7 +98,8 @@ namespace NeonCore.Tests
             var rng = new SplitMix64(3);
             var player = new VehicleState(Avenue(9));
             double before = (patrol.Car.Position - player.Position).Length;
-            for (int n = 0; n < 90; n++) PatrolBrain.Step(patrol, player, 2, district, ref rng, dt);
+            // Round 10: cruisers launch like interceptors (Patrol.Drive), so give them 2.5 s instead of 1.5 s.
+            for (int n = 0; n < 150; n++) PatrolBrain.Step(patrol, player, 2, district, ref rng, dt);
             Check.Less((patrol.Car.Position - player.Position).Length, before - 250);
         }
 

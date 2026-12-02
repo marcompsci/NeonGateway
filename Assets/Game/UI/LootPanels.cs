@@ -356,7 +356,7 @@ namespace NeonGateway
             var top = Card(Ui.Gold);
             Ui.Fact(top, "What it's worth", Ui.Credits(q.Value), Ui.Cream, 26);
             Ui.Fact(top, "Your cash", Ui.Credits(p.Credits), Ui.Gold, 26);
-            Ui.Fact(top, "Garage", $"{p.Garage.Count}/{GarageRules.Slots}", p.Garage.Count >= GarageRules.Slots ? Ui.Danger : Ui.Cream, 24);
+            Ui.Fact(top, "Garage", $"{p.Garage.Count}/{GarageRules.SlotsFor(p)}", p.Garage.Count >= GarageRules.SlotsFor(p) ? Ui.Danger : Ui.Cream, 24);
             var row = Ui.Row(content, 250, 16, TextAnchor.UpperCenter);
             var sell = Ui.Panel(row.transform, "Sell", Ui.Card, Ui.Sunset);
             Ui.Column(sell.rectTransform, 8, 14);
@@ -373,7 +373,7 @@ namespace NeonGateway
             Ui.Body(keep.rectTransform, $"{q.KeepPct}% of its value. Keeping costs {Ui.Credits(q.Gap)} more than selling pays.", 20);
             Ui.Button(keep.rectTransform, "KEEP", Ui.Teal, () => { var r = game.KeepStolenCar(); if (game.Loot9.CarriedCar == null) { CloseSheet(); Banner(r, Ui.Teal); } else { OpenKeepSell(); Say(r); } }, 26, 62);
             int shortBy = CarDeals.Shortfall(p, s);
-            if (shortBy > 0 || p.Garage.Count >= GarageRules.Slots)
+            if (shortBy > 0 || p.Garage.Count >= GarageRules.SlotsFor(p))
             {
                 var more = Card(Ui.Dim);
                 Ui.Heading(more, shortBy > 0 ? $"Short by {Ui.Credits(shortBy)}: sell one of yours?" : "Garage full: sell one of yours?", Ui.Cream, 24);
@@ -532,7 +532,7 @@ namespace NeonGateway
             Ui.Fact(cash, "Cash", Ui.Credits(p.Credits), Ui.Gold, 22);
             Ui.Fact(cash, "Banked from loot", Ui.Credits(s.CashBanked), Ui.Cream, 22);
             var g = Card(Ui.Sunset);
-            Ui.Heading(g, $"Garage  ·  {p.Garage.Count}/{GarageRules.Slots}", Ui.Sunset, 24);
+            Ui.Heading(g, $"Garage  ·  {p.Garage.Count}/{GarageRules.SlotsFor(p)}", Ui.Sunset, 24);
             foreach (var car in p.Garage) Ui.Body(g, car.Model.Spec().DisplayName, 20, Ui.Cream);
             ProjectsCard(false);
             var wd = Card(Ui.Dim);

@@ -436,6 +436,9 @@ namespace NeonGateway
             gaugeText.text = (electric ? "CHARGE " : "FUEL ") + pct + "%";
         }
 
+        /// <summary>Round 10: the fuel gauge (the driving layout puts it in the dash).</summary>
+        public RectTransform GaugeRt => gauge;
+
         /// <summary>The fuel gauge's text (the smoke test reads it).</summary>
         public string GaugeShown => gauge.gameObject.activeSelf ? gaugeText.text : null;
         public bool BannerShown => banner.gameObject.activeSelf;

@@ -9,6 +9,8 @@
 # Requests ride along: Logs/ios_request builds and installs on the iPhone instead.
 cd "$(dirname "$0")/.." || exit 1
 pause_end() { [ -z "$NG_NO_PAUSE" ] && read -r -p "Press Return to close." _; }
+# Round 10: Logs/sim_request builds for the iPhone 17 Pro simulator and runs the automatic tour instead.
+if [ -f Logs/sim_request ]; then rm -f Logs/sim_request; exec bash Tools/sim_build.command; fi
 if [ -f Logs/ios_request ]; then rm -f Logs/ios_request; exec bash Tools/ios_build.command; fi
 PROJ="$(pwd)"
 OUT="$PROJ/Logs/check"

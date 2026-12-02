@@ -49,7 +49,7 @@ namespace NeonGateway
             reload = Tap(Root, "RELOAD", new Vector2(-430, 70), 86, new Color(1f, 0.62f, 0.25f), () => Reload?.Invoke(), false, out _);
             shoulder = Tap(Root, "<>", new Vector2(-60, 330), 64, Ui.Cream, () => Shoulder?.Invoke(), false, out _);
             action = Tap(Root, "ACTION", new Vector2(-300, 330), 116, Ui.Gold, () => Action?.Invoke(), false, out actionLabel);
-            pulse = Hold(Root, Heartline.Name.ToUpperInvariant(), new Vector2(120, 430), 112, new Color(1f, 0.32f, 0.4f), true, out _);
+            pulse = Hold(Root, Heartline.Name.ToUpperInvariant(), new Vector2(430, 120), 112, new Color(1f, 0.32f, 0.4f), true, out _);
             Wheel = new CombatWheel(Root);
             group = Root.gameObject.AddComponent<CanvasGroup>();
             weaponDrag = weapon.GetComponent<DragTracker>();
@@ -64,7 +64,9 @@ namespace NeonGateway
             {
                 bool onLeft = left != leftHanded;
                 rt.anchorMin = rt.anchorMax = new Vector2(onLeft ? 0 : 1, 0);
-                rt.anchoredPosition = left == leftHanded ? pos : new Vector2(-pos.x, pos.y);
+                // Round 10 fix: positions are authored for the right-handed layout; only the left-handed one mirrors.
+                // (Before, the left-side Heartline button got -x on its left anchor and sat off the screen's edge.)
+                rt.anchoredPosition = leftHanded ? new Vector2(-pos.x, pos.y) : pos;
             }
         }
 

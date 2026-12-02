@@ -183,6 +183,7 @@ namespace NeonGateway
             ResetActions();
             ResetParkour();   // Round 9 movement
             ResetGun();   // Round 9
+            ResetLife10();   // Round 10
             Controls = HumanControls.None;
             Drive = default;
         }
@@ -407,9 +408,10 @@ namespace NeonGateway
             ParkourLayer(dt, first);   // Round 9 movement (HumanAnimatorParkour.cs)
 
             // Idles over whatever the body is doing (standing or on a bench), then reactions.
-            float iw = Smooth(idleW) * (1f - Smooth(moving * 1.6f)) * (1f - sitBlend) * (1f - rideBlend) * (1f - gw) * (1f - cw) * (1f - sw) * (1f - Smooth(guardW)) * (1f - parkW);
+            float iw = Smooth(idleW) * (1f - Smooth(moving * 1.6f)) * (1f - sitBlend) * (1f - rideBlend) * (1f - gw) * (1f - cw) * (1f - sw) * (1f - Smooth(guardW)) * (1f - parkW) * (1f - LifeIdleBlock10);
             if (iw > 0.001f && strikeT < 0f) IdlePose(shownIdle, iw, seatBlend > 0.5f);
-            if (Phone != null) Phone.gameObject.SetActive((shownIdle == IdleActivity.Phone && iw > 0.4f) || (Carry == CarryKind.Phone && moving > 0.3f && rideBlend < 0.1f && sitBlend < 0.1f));
+            LifeLayer10(dt);   // Round 10 (People10/HumanAnimatorLife10.cs): walking styles, moods, habits, reactions, dances
+            if (Phone != null) Phone.gameObject.SetActive((shownIdle == IdleActivity.Phone && iw > 0.4f) || (Carry == CarryKind.Phone && moving > 0.3f && rideBlend < 0.1f && sitBlend < 0.1f) || LifePhone10);
             Reactions(dt, gw);
             HandOverrides();
             CombatPose(dt, gw);   // Round 9 (HumanAnimatorCombat.cs): weapons in the hands, aim, recoil, reload, swing

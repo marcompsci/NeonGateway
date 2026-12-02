@@ -300,3 +300,28 @@ every anchor kind placed and drivable, invented names, HUD names, nearby roads, 
 
 `City.Walk` calls `MovesWalk` first (one line); `City.Step` calls `MovesAfterWalk(events)`. Without `EnableMovement` the walk is
 the original FootDynamics. Tests: `Round9MovementTests` (21).
+
+## Round 10 driving (phases 16-20; NeonCore `Driving/` + `Vehicles9/ArcadeDrive.cs`, Unity `Game/Driving`)
+
+| Area | NeonCore | Unity |
+|---|---|---|
+| Chassis | `DriveCore`: planar two-axle model at 240 Hz sub-steps in metres; weight transfer (filtered by stiffness, CG height from ride height), slip-angle tyres with fall-off (shape per `TyreCompound`), friction circle per axle (`LongGrip` = longitudinal grip share), drivetrains (front / rear / all), torque curve per gear, auto box (holds a lower gear in a slide) or manual (`RequestShift`), limiter, engine braking, turbo spool + blow-off, drag sets the top speed, damage (power, grip, pull), speed-sensitive steering with a rate limit, `DriveAids` (ABS, TC, ESC, counter-steer, braking aid). Forces use `WorldG` = 3.2 g so the compact city stays drivable | — |
+| Profiles | `CarProfiles.For(id)` (drivetrain, mass, wheelbase, weight split, CG, gears, turbo / electric / bike, red line); `HandlingSetup.Sane()` (zero struct = stock, clamped) | — |
+| Player model | `ArcadeDrive` (same public API as round 9 + `Core`, `Vehicle` (City sets it), `SetupOverride`, `ManualGearbox`, `ShiftUp/Down`, `SteerSensitivity`, `DriftStart`, `BrakeDrifts`, `ClutchKicks`, `CleanExits`, `Spins`, `CleanExitNow`, `SpunOutNow`, `TractionLostNow`, `DriftPoints`). Brake-to-drift, handbrake, power-over, clutch-kick, flick; throttle sets the angle; clean exit = drift ≥ 1 s ended straight, back on the gas, no hit, no spin (+0.1 nitro, ×1.25 points). Assist: Full auto-feathers + ESC (never spins), Light ABS + mild TC + a catch past ~37°, Off raw | `Driving/DrivingFeatures10.cs` (Bootstrap hooks), `DriveInput10` (Racing pad pedals RT/LT analog, tilt, touch feather aid) |
+| AI | `RacingLineDriver` (line of sim points → `DriveCommand` {Steer, Throttle, Brake, Handbrake, Nitro}; `Drive(state, model, spec, dt)` / `StepCar(...)`; `Pace`, `Skill`, `UseNitro`, `Index`, `Laps`) on its own `ArcadeDrive` per car | — |
+| Settings / save | `DrivingBlock10` ("driving10": gearbox, sensitivity, `SteerMode`, feather aid, camera shake, `PadPedals`, records), `ThrottleFeather` | `Driving/DrivingSettings.cs` (Settings › Driving) |
+| Touch layout | `TouchLayout10` (one cluster: BRAKE corner, DRIFT, GEAR −, EXIT / NITRO / GEAR + above, HOOK over the dash; gaps ≥ 48 units ≥ 24 pt; scales with button size) | `Driving/DriveLayout10.cs` (places TouchControls' BRAKE / DRIFT / EXIT, Vehicles9Ui's NITRO / HOOK / meter / assist label, the paddles and gear box, the Hud speed), `Driving/DriveHud10.cs` (gear, rev bar, paddles, drift count, CLEAN EXIT pop-up, `BrakeGlow10`) |
+| Audio | `DriveSynth` (turbo whistle, blow-off, shift clunk, scrub) | `AudioDirector.DriveRpm / DriveSlip` overrides |
+
+Traffic, patrols, ghosts and the Swift-parity tests keep `VehicleDynamics.Step`. Tests: `Driving10Tests` (26).
+
+## Round 10 NPC life (NeonCore `Npc10/`, Unity `Game/People10/`)
+
+| Area | NeonCore | Unity |
+|---|---|---|
+| Animation vocabulary | `NpcMotion.cs`: `GaitStyle` (12), `NpcMood` (5), `ArmCarriage` (8), `PropHeld` (4), `WeatherFeel` (5), `Asymmetry` (4), `LookStyle` (5), `LifeAct` (46 acts with `ActInfo`: hands, standing-only, duration, phone); `Motion10.CountCombinations` (114,000 walking signatures, 5,190,000 whole-body states; hand conflicts excluded) | `People10/HumanAnimatorLife10.cs` (HumanAnimator partial: `SetLife10`, `PlayAct10`, `ActTarget10`, `Face10`; posture, carriage IK budgeted per frame, legs re-solved for crouches and dances; one hook line in `Update`, `ResetLife10` in `Restart`, `ApplyFace10` called from HumanFace) |
+| Personality, routines | `NpcPersona` (seeded traits, gait/carriage/look from traits, 7 routines), `NpcBrain` (mood swings, habits, deviations, surprises, reactions to near misses / crashes / car music; deterministic), `ICrowdPace` + `Crowd.PaceHook` (stop / jog for real in the sim) | `People10/NpcLife10.cs` (per pedestrian, pooled; implements `ICrowdPace`), `People10/BootstrapNpc10.cs` (hooks) |
+| Lines | `NpcLines` (523 lines in 42 categories, tone-tagged), `NpcChat` (gap, cap of 3 bubbles, recent ring, tone-weighted pick, gossip callbacks) | `People10/SpeechBubbles10.cs` (world-space bubbles; text size, high contrast, reduced motion, subtitles caption), `People10/NpcVoice.cs` (public API: `Say`, `React`, `IsSpeaking`, `Hush`) |
+| Outfits, stares | `OutfitTalk` (items, colours, matching/clashing, pairings, weather mismatches; clothes only), `StareWatch` (glance ~1 s, ask at 3-5 s by personality, react +2.6 s, cooldown 25 s; `Looking` cone) | camera / body-facing stare detection in `NpcLife10`, not while driving over 3 m/s or in combat |
+
+Tests: `Npc10Tests` (17). Smoke: `Meta/NpcSmoke10.cs`. Renders: `people_npc_crowd`, `people_npc_walkers`, `people_npc_bubble`, `people_npc_outfit`, `anim_npc_acts`, `anim_npc_acts2`, `anim_npc_stare`.

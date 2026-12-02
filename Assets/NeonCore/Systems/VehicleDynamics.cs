@@ -88,7 +88,7 @@ namespace NeonCore
         }
 
         /// <summary>Swift `truncatingRemainder` (C# `%`), then wrapped into -π...π.</summary>
-        internal static double Normalized(double angle)
+        public static double Normalized(double angle)
         {
             double a = angle % (2 * Math.PI);
             if (a > Math.PI) a -= 2 * Math.PI;

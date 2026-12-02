@@ -22,6 +22,9 @@ namespace NeonGateway
         void SubmitScore(string leaderboardId, long value);
         void ReportAchievement(string achievementId, double percent, bool showBanner);
         void Show(GameCenterView view, string leaderboardId);
+        /// <summary>Round 10: the LOCAL player's own rank on one leaderboard (all-time, everyone). Nobody else's entries
+        /// are read or kept. Answer: RankLoaded.</summary>
+        void LoadLocalRank(string leaderboardId);
 
         /// <summary>(signed in, alias or the reason it isn't).</summary>
         event Action<bool, string> AuthChanged;
@@ -29,6 +32,8 @@ namespace NeonGateway
         event Action<string, bool> ScoreDone, AchievementDone;
         /// <summary>Apple's Game Center screen was closed.</summary>
         event Action Closed;
+        /// <summary>Round 10: (id, rank 1... or 0 = not ranked / failed, players on the board, the player's score).</summary>
+        event Action<string, long, long, long> RankLoaded;
     }
 
     /// <summary>
@@ -51,10 +56,22 @@ namespace NeonGateway
         public readonly Dictionary<string, long> Scores = new Dictionary<string, long>();
         public readonly Dictionary<string, double> Percents = new Dictionary<string, double>();
         public readonly List<string> Banners = new List<string>();
+        /// <summary>Round 10: the rank the mock reports for any board (0 = not ranked) and how many players it has.</summary>
+        public long MockRank = 0, MockPlayers = 0;
+        public int RankCalls;
 
         public event Action<bool, string> AuthChanged;
         public event Action<string, bool> ScoreDone, AchievementDone;
         public event Action Closed;
+        public event Action<string, long, long, long> RankLoaded;
+
+        public void LoadLocalRank(string id)
+        {
+            RankCalls++;
+            bool ok = SignedIn && !Offline && id != null && Scores.ContainsKey(id);
+            long rank = ok ? (MockRank > 0 ? MockRank : 1) : 0;
+            RankLoaded?.Invoke(id, rank, ok ? Math.Max(rank, MockPlayers) : 0, ok ? Scores[id] : 0);
+        }
 
         public void Authenticate(bool mayPrompt)
         {

@@ -46,6 +46,8 @@ namespace NeonGateway
             int car = city.ScriptTraffic(VehicleID.Dorado, new Vec2(j.Box.MinX - 380, lane), 0, path);
             Ticks(game, 540, dt);
             var held = city.TrafficFor(car);
+            // Round 10: more people and racers about can hold the car up on its way in; give it time to settle.
+            for (int i = 0; i < 240 && !(held != null && held.HeldBySignal && city.Vehicles[car].State.Speed < 5); i++) { s.Clock = 0.5; game.Tick(dt); held = city.TrafficFor(car); }
             Need(held != null && held.HeldBySignal && city.Vehicles[car].State.Speed < 5, $"traffic didn't stop at the red (speed {city.Vehicles[car].State.Speed:0})");
             Need(j.Box.MinX - city.Vehicles[car].State.Position.X >= TrafficSignals.StopLine - 15, "stopped past the line");
             Need(game.CityView.SignalsShownNs == 0 && game.CityView.SignalsShownEw == 2, $"lamps show {game.CityView.SignalsShownNs}/{game.CityView.SignalsShownEw}");

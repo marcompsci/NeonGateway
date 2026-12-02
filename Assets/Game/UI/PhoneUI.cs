@@ -29,7 +29,9 @@ namespace NeonGateway
             // Round 9 combat (UI/CombatPhone.cs).
             Crews,
             // Round 9 loot (UI/LootPhone.cs).
-            Loot }
+            Loot,
+            // Round 10 racing (Racing/RacingPhone.cs).
+            Racing }
 
         public readonly Fader Fader;
         public event Action Closed;
@@ -87,6 +89,8 @@ namespace NeonGateway
             (App.Crews, "CREWS", Icons.Kind.Player, new Color(1f, 0.32f, 0.4f)),
             // Round 9 loot (UI/LootPhone.cs).
             (App.Loot, "LOOT", Icons.Kind.Business, new Color(1f, 0.8f, 0.3f)),
+            // Round 10: street racing (Racing/RacingPhone.cs).
+            (App.Racing, "RACING", Icons.Kind.Star, new Color(1f, 0.25f, 0.68f)),
             (App.Home, "SETTINGS", Icons.Kind.Settings, new Color(0.8f, 0.8f, 0.9f)),
         };
 
@@ -181,6 +185,8 @@ namespace NeonGateway
         partial void BuildCombat9();
         /// <summary>Round 9 loot page (UI/LootPhone.cs).</summary>
         partial void BuildLoot9(App app);
+        /// <summary>Round 10 racing page (Racing/RacingPhone.cs).</summary>
+        partial void BuildRacing10();
 
         public void Open(App app)
         {
@@ -226,6 +232,7 @@ namespace NeonGateway
                 case App.Calendar: case App.Collect: BuildEvents8(app); break;   // Round 8 (UI/EventsPhone.cs)
                 case App.Crews: BuildCombat9(); break;   // Round 9 (UI/CombatPhone.cs)
                 case App.Loot: BuildLoot9(app); break;   // Round 9 (UI/LootPhone.cs)
+                case App.Racing: BuildRacing10(); break;   // Round 10 (Racing/RacingPhone.cs)
             }
             Opened?.Invoke();
         }
@@ -417,15 +424,15 @@ namespace NeonGateway
             {
                 var c = Card(Ui.Gold);
                 Ui.Heading(c, $"Keep the {v.Spec.DisplayName}?", Ui.Gold, 30);
-                Ui.Body(c, $"You're at one of your garages. Keep it and it's yours: worth {Ui.Credits(v.Model.MarketValue())} as an asset. Slots used: {p.Garage.Count}/{GarageRules.Slots}.", 22);
-                var keep = Ui.Button(c, p.Garage.Count < GarageRules.Slots ? "KEEP IT" : "GARAGE FULL", Ui.Gold, () =>
+                Ui.Body(c, $"You're at one of your garages. Keep it and it's yours: worth {Ui.Credits(v.Model.MarketValue())} as an asset. Slots used: {p.Garage.Count}/{GarageRules.SlotsFor(p)}.", 22);
+                var keep = Ui.Button(c, p.Garage.Count < GarageRules.SlotsFor(p) ? "KEEP IT" : "GARAGE FULL", Ui.Gold, () =>
                 {
                     Say(game.KeepCurrentCar() ? "It's yours now. Find it in the list below." : "No room in the garage.");
                     Open(App.Garage);
                 }, 28, 70);
-                keep.Enabled = p.Garage.Count < GarageRules.Slots;
+                keep.Enabled = p.Garage.Count < GarageRules.SlotsFor(p);
             }
-            Ui.Heading(pageContent, $"Your cars ({p.Garage.Count}/{GarageRules.Slots})", Ui.Magenta, 32);
+            Ui.Heading(pageContent, $"Your cars ({p.Garage.Count}/{GarageRules.SlotsFor(p)})", Ui.Magenta, 32);
             for (int i = 0; i < p.Garage.Count; i++)
             {
                 int slot = i;
@@ -615,7 +622,7 @@ namespace NeonGateway
             var p = game.Session.Progress;
             var top = Card(Ui.Sunset);
             Ui.Heading(top, CarLineup.DealerName, Ui.Sunset, 32);
-            Ui.Body(top, $"New cars, delivered to your nearest home ({game.HomeNow.Spec().Name}). Test drives last {CarLineup.TestDriveSeconds:0} seconds, from where you stand. Garage: {p.Garage.Count}/{GarageRules.Slots}  ·  cash {Ui.Credits(p.Credits)}  ·  rep level {p.RepLevel}.", 22);
+            Ui.Body(top, $"New cars, delivered to your nearest home ({game.HomeNow.Spec().Name}). Test drives last {CarLineup.TestDriveSeconds:0} seconds, from where you stand. Garage: {p.Garage.Count}/{GarageRules.SlotsFor(p)}  ·  cash {Ui.Credits(p.Credits)}  ·  rep level {p.RepLevel}.", 22);
             if (game.TestDriving) Ui.Button(top, "END THE TEST DRIVE", Ui.Danger, () => { game.EndTestDrive(); Open(App.Dealer); }, 26, 66);
             foreach (var tier in new[] { CarTier.Dealer, CarTier.Exclusive, CarTier.Legendary })
             {

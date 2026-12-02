@@ -26,6 +26,11 @@ namespace NeonGateway
         readonly List<(int road, int seg)> segs = new List<(int, int)>();
         readonly bool[] owned = new bool[StateChunk.N * StateChunk.N];
         readonly bool[] used = new bool[StateChunk.N * StateChunk.N];
+        /// <summary>Round 10 fix: tiles of this chunk that lie inside Port Aurora. The city builder draws those; the
+        /// chunk marks them Building so nothing reads them as open ground, and the builder must draw nothing there
+        /// (before this, state buildings were drawn over Port Aurora's streets near the chunk edges).</summary>
+        readonly bool[] pa = new bool[StateChunk.N * StateChunk.N];
+        bool anyPa;
         readonly int[] siteOf = new int[StateChunk.N * StateChunk.N];
         StateChunk ch;
         StateMeshData m;
@@ -63,6 +68,15 @@ namespace NeonGateway
             Array.Clear(owned, 0, owned.Length);
             Array.Clear(used, 0, used.Length);
             for (int i = 0; i < siteOf.Length; i++) siteOf[i] = -1;
+            anyPa = false;
+            for (int lr = 0; lr < StateChunk.N; lr++)
+                for (int lc = 0; lc < StateChunk.N; lc++)
+                {
+                    var s = SolaraFrame.SimOfGeo(ch.Col0 + lc, ch.Row0 + lr);
+                    bool inside = SolaraFrame.InPortAurora(s.Col, s.Row);
+                    pa[lr * StateChunk.N + lc] = inside;
+                    anyPa |= inside;
+                }
             MarkSites();
             Terrain();
             Water();
@@ -99,6 +113,8 @@ namespace NeonGateway
                     double gx = GX(ch.Col0 + lc), gy = GY(ch.Row0 + lr);
                     float h00 = ch.Heights[j * HN + i], h10 = ch.Heights[j * HN + i + 1], h01 = ch.Heights[(j + 1) * HN + i], h11 = ch.Heights[(j + 1) * HN + i + 1];
                     var a = U(gx, gy, h00); var b = U(gx + 0.02, gy, h10); var c = U(gx + 0.02, gy - 0.02, h11); var d = U(gx, gy - 0.02, h01);
+                    if (anyPa && pa[lr * StateChunk.N + lc] && pa[lr * StateChunk.N + Math.Min(StateChunk.N - 1, lc + 1)]
+                        && pa[Math.Min(StateChunk.N - 1, lr + 1) * StateChunk.N + lc]) continue;   // the city draws its own ground
                     int cell = CellOf(bio, ch.Tile(lc, lr));
                     var col = Colour(bio, gx + 0.01, gy - 0.01, (h00 + h11) * 0.5f, lc, lr);
                     float us = 1f / 24f;
@@ -421,6 +437,7 @@ namespace NeonGateway
                 for (int lc = 0; lc < N; lc++)
                 {
                     int i = lr * N + lc;
+                    if (pa[i]) continue;
                     var k = ch.Tile(lc, lr);
                     int cell; float lift; float size = 3f;
                     switch (k)

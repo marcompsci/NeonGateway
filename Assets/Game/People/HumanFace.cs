@@ -121,6 +121,8 @@ namespace NeonGateway
                 if (talkingNow) want[Smile] = Mathf.Max(want[Smile], Speaking ? 22f : 38f);
             }
 
+            anim.ApplyFace10(want, Smile, Frown, BrowUp, BrowDown, Squint, Jaw, Wide, Pucker, BlinkL, BlinkR);   // Round 10: the life layer's face
+
             // Speech: phrases of syllables with pauses; each syllable a mouth shape, the jaw leading.
             if (talkingNow && Speaking && fear < 0.5f)
             {

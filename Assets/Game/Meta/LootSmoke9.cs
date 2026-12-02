@@ -294,7 +294,7 @@ namespace NeonGateway
             Debug.Log($"[NG Smoke] chop ok: {car.Model} worth {Ui.Credits(q.Value)} sold at {q.SellPct}% = {Ui.Credits(q.Sell)} (keep was {q.KeepPct}% = {Ui.Credits(q.Keep)})");
 
             int mansion = StateAnchors.Count(AnchorKind.Mansion) > 1 ? 1 : 0;
-            while (p.Garage.Count >= GarageRules.Slots) GarageRules.Sell(p.Garage.Count - 1, p);
+            while (p.Garage.Count >= GarageRules.SlotsFor(p)) GarageRules.Sell(p.Garage.Count - 1, p);
             StealFrom(game, dt, mansion);
             var car2 = s.CarriedCar.Value;
             var q2 = CarDeals.QuoteFor(s.Seed, car2.Model, car2.Source);

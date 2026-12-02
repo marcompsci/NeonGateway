@@ -23,6 +23,15 @@ namespace NeonGateway
         /// <summary>Hundredths of a second; 0 = never finished.</summary>
         public long BestCoastRunCs;
         public long BestFiveStarSeconds;
+        // Round 10 racing (fed by GameCenterHooks; the race agent's systems call them).
+        /// <summary>Best driver points (the racing reputation ladder) ever reached.</summary>
+        public long BestDriverPoints;
+        /// <summary>Best drift score in one run.</summary>
+        public long BestDriftScore;
+        public int StateRaceWins;
+        /// <summary>Race region key (GameCenterCatalog.RaceRegions) → best time in hundredths of a second.</summary>
+        public Dictionary<string, long> BestSprintCs = new Dictionary<string, long>();
+        public Dictionary<string, long> BestCircuitCs = new Dictionary<string, long>();
         /// <summary>Full Game Center ID → the last value Game Center confirmed (a score, or an achievement's percent x100).</summary>
         public Dictionary<string, long> Reported = new Dictionary<string, long>();
 
@@ -32,6 +41,8 @@ namespace NeonGateway
         {
             var c = (GameCenterState)MemberwiseClone();
             c.Reported = new Dictionary<string, long>(Reported);
+            c.BestSprintCs = new Dictionary<string, long>(BestSprintCs);
+            c.BestCircuitCs = new Dictionary<string, long>(BestCircuitCs);
             return c;
         }
 
@@ -44,6 +55,8 @@ namespace NeonGateway
                 ["stashCash"] = StashCash, ["cabins"] = (long)CabinsFound, ["cabinTotal"] = (long)CabinTotal,
                 ["jetLandings"] = (long)JetLandings, ["jumpDm"] = BestJumpDm, ["coastCs"] = BestCoastRunCs,
 ["fiveStarS"] = BestFiveStarSeconds, ["reported"] = rep,
+                ["driverPts"] = BestDriverPoints, ["driftScore"] = BestDriftScore, ["stateWins"] = (long)StateRaceWins,
+                ["sprintCs"] = Times(BestSprintCs), ["circuitCs"] = Times(BestCircuitCs),
             };
         }
 
@@ -53,6 +66,8 @@ namespace NeonGateway
             StashCash = L(d, "stashCash"); CabinsFound = I(d, "cabins"); CabinTotal = I(d, "cabinTotal");
             JetLandings = I(d, "jetLandings"); BestJumpDm = L(d, "jumpDm"); BestCoastRunCs = L(d, "coastCs");
 BestFiveStarSeconds = L(d, "fiveStarS");
+            BestDriverPoints = L(d, "driverPts"); BestDriftScore = L(d, "driftScore"); StateRaceWins = I(d, "stateWins");
+            BestSprintCs = Times(d, "sprintCs"); BestCircuitCs = Times(d, "circuitCs");
             Reported = new Dictionary<string, long>();
             if (d.TryGetValue("reported", out var r) && r is Dictionary<string, object> rd)
                 foreach (var kv in rd)
@@ -61,6 +76,28 @@ BestFiveStarSeconds = L(d, "fiveStarS");
                     if (v > 0 && kv.Key.StartsWith("com.phoronomicstudios.neongetaway.", StringComparison.Ordinal)) Reported[kv.Key] = v;
                 }
         }
+
+        static Dictionary<string, object> Times(Dictionary<string, long> t)
+        {
+            var d = new Dictionary<string, object>();
+            foreach (var kv in t) d[kv.Key] = kv.Value;
+            return d;
+        }
+
+        static Dictionary<string, long> Times(Dictionary<string, object> d, string k)
+        {
+            var t = new Dictionary<string, long>();
+            if (d.TryGetValue(k, out var r) && r is Dictionary<string, object> rd)
+                foreach (var kv in rd)
+                {
+                    long v = Num(kv.Value);
+                    if (v > 0 && GameCenterCatalog.FindRaceRegion(kv.Key) != null) t[kv.Key] = v;
+                }
+            return t;
+        }
+
+        /// <summary>0 when there's no time for the region yet.</summary>
+        public static long Best(Dictionary<string, long> t, string region) => t != null && t.TryGetValue(region, out var v) ? v : 0;
 
         static long Num(object o)
         {

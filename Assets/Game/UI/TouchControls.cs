@@ -58,6 +58,7 @@ namespace NeonGateway
             Root = (RectTransform)cgo.transform;
             var safe = Panel("Safe", Root, Color.clear);
             safe.gameObject.AddComponent<SafeArea>();
+            SafeRoot = safe;   // round 10: the driving layout parents its controls here
 
             // Left half: the stick zone.
             var left = Panel("StickZone", safe, new Color(0, 0, 0, 0.001f));
@@ -121,8 +122,18 @@ namespace NeonGateway
             stickComp.Opacity = ButtonOpacity;
         }
 
+        // Round 10 (Driving/DriveLayout10.cs places the driving cluster from NeonCore.TouchLayout10).
+        public RectTransform SafeRoot { get; private set; }
+        public RectTransform BrakeRt => (RectTransform)brake.transform;
+        public RectTransform DriftRt => (RectTransform)drift.transform;
+        public RectTransform ContextRt => (RectTransform)contextButton.transform;
+        public bool DrivingMode { get; private set; }
+        /// <summary>Bumped whenever the buttons are put back at their own spots (the driving layout re-applies after).</summary>
+        public int LayoutVersion { get; private set; }
+
         void PlaceButtons()
         {
+            LayoutVersion++;
             bool on = LeftHanded;
             foreach (var (rt, pos) in buttons)
             {
@@ -143,6 +154,7 @@ namespace NeonGateway
 
         public void SetMode(bool driving, string context)
         {
+            if (DrivingMode != driving) { DrivingMode = driving; PlaceButtons(); }   // round 10: back to the on-foot spots
             brake.gameObject.SetActive(driving);
             drift.gameObject.SetActive(driving);
             sprint.gameObject.SetActive(!driving);

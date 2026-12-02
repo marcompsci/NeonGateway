@@ -73,7 +73,11 @@ namespace NeonGateway
             else TraceNote = "editor (not recorded)";
 
             // 2. The variants NGBuild collected.
-            var svc = Resources.Load<ShaderVariantCollection>("NGShaderVariants");
+            // Round 10 fix: not on Metal. A variant collection warms pipelines without knowing the render target, so
+            // Metal builds them with no pixel formats: the iOS simulator's always-on validation aborts the app at boot
+            // ("No valid pixelFormats set"), and on a phone those pipelines are never the ones the game uses. Steps 1 and
+            // 3 warm real pipeline states on Metal.
+            var svc = SystemInfo.graphicsDeviceType == GraphicsDeviceType.Metal ? null : Resources.Load<ShaderVariantCollection>("NGShaderVariants");
             if (svc != null)
             {
                 SvcVariants = svc.variantCount;
