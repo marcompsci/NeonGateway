@@ -18,11 +18,15 @@ namespace NeonGateway
         public bool Brake => brake.Held;
         public bool Drift => drift.Held;
         public bool Sprint => sprint.Held;
+        /// <summary>Round 9 movement: JUMP held, and how many times it has been pressed (a tap between steps still counts).</summary>
+        public bool JumpHeld => jump.Held;
+        public int JumpPresses => jump.Presses;
         public event Action Context, Punch;
         public event Action<Vector2> Look;
         public readonly Canvas Canvas;
         public readonly RectTransform Root;
-        readonly HoldButton brake, drift, sprint;
+        readonly HoldButton brake, drift, sprint, jump;
+        Text jumpLabel;
         readonly Button contextButton, punchButton;
         readonly Text contextLabel;
         readonly RectTransform stickZone, lookZone;
@@ -77,6 +81,10 @@ namespace NeonGateway
             sprint = Hold(safe, "RUN", new Vector2(-290, 60), 100, new Color(0.3f, 0.85f, 0.75f));
             contextButton = Tap(safe, "ENTER", new Vector2(-150, 220), 110, new Color(0.25f, 0.85f, 0.95f), () => Context?.Invoke(), out contextLabel);
             punchButton = Tap(safe, "PUNCH", new Vector2(-150, 70), 120, new Color(0.95f, 0.45f, 0.8f), () => Punch?.Invoke(), out _);
+            // Round 9 movement: JUMP (its word follows what it would do: VAULT, CLIMB, PULL UP, ROLL...).
+            jump = Hold(safe, "JUMP", new Vector2(-292, 196), 100, new Color(0.55f, 0.92f, 0.4f));
+            jumpLabel = jump.GetComponentInChildren<Text>();
+            buttons.Add(((RectTransform)jump.transform, ((RectTransform)jump.transform).anchoredPosition));
             foreach (var rt in new[] { (RectTransform)brake.transform, (RectTransform)drift.transform, (RectTransform)sprint.transform,
                                        (RectTransform)contextButton.transform, (RectTransform)punchButton.transform })
                 buttons.Add((rt, rt.anchoredPosition));
@@ -130,7 +138,7 @@ namespace NeonGateway
         {
             if (Canvas.enabled == on) return;
             Canvas.enabled = on;
-            if (!on) { Stick = Vector2.zero; stickComp.Release(); brake.Clear(); drift.Clear(); sprint.Clear(); }
+            if (!on) { Stick = Vector2.zero; stickComp.Release(); brake.Clear(); drift.Clear(); sprint.Clear(); jump.Clear(); }
         }
 
         public void SetMode(bool driving, string context)
@@ -139,8 +147,32 @@ namespace NeonGateway
             drift.gameObject.SetActive(driving);
             sprint.gameObject.SetActive(!driving);
             punchButton.gameObject.SetActive(!driving);
+            jump.gameObject.SetActive(!driving);   // Round 9 movement
             contextButton.gameObject.SetActive(!string.IsNullOrEmpty(context));
             if (!string.IsNullOrEmpty(context)) contextLabel.text = Loc.T(context);
+        }
+
+        string jumpShown = "JUMP";
+
+        /// <summary>Round 9 movement: the JUMP button's word (VAULT, CLIMB...). Only changes the text when it differs.</summary>
+        public void SetJumpLabel(string word)
+        {
+            if (jumpLabel == null || ReferenceEquals(word, jumpShown) || word == jumpShown) return;
+            jumpShown = word;
+            jumpLabel.text = Loc.T(word);
+        }
+
+        /// <summary>Round 9: with a weapon out, FIRE (UI/CombatControls.cs) takes PUNCH's place.</summary>
+        public void SetArmed(bool armed)
+        {
+            bool show = !armed && sprint.gameObject.activeSelf;
+            if (punchButton.gameObject.activeSelf != show) punchButton.gameObject.SetActive(show);
+            // Round 9 integration: the combat AIM button sits where JUMP rests, so JUMP steps up-left while armed
+            // (keeping whichever side the layout mirrored it to).
+            var jr = (RectTransform)jump.transform;
+            float side = jr.anchoredPosition.x < 0 ? -1f : 1f;
+            var want = armed ? new Vector2(440f * side, 320f) : new Vector2(292f * side, 196f);
+            if ((jr.anchoredPosition - want).sqrMagnitude > 1f) jr.anchoredPosition = want;
         }
 
         static RectTransform Panel(string name, Transform parent, Color c)
@@ -226,9 +258,11 @@ namespace NeonGateway
     public sealed class HoldButton : MonoBehaviour, IPointerDownHandler, IPointerUpHandler
     {
         public bool Held { get; private set; }
+        /// <summary>Round 9: presses so far (a tap shorter than a sim step still registers).</summary>
+        public int Presses { get; private set; }
         /// <summary>Round 8: the size the button rests at (Settings › Touch controls › Button size).</summary>
         float Rest => transform.parent != null && TouchControlsScale.Value > 0 ? TouchControlsScale.Value : 1f;
-        public void OnPointerDown(PointerEventData e) { Held = true; transform.localScale = Vector3.one * 0.92f * Rest; }
+        public void OnPointerDown(PointerEventData e) { Held = true; Presses++; transform.localScale = Vector3.one * 0.92f * Rest; }
         public void OnPointerUp(PointerEventData e) { Held = false; transform.localScale = Vector3.one * Rest; }
         void OnDisable() => Clear();
         public void Clear() { Held = false; transform.localScale = Vector3.one * Rest; }

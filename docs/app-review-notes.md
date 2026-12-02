@@ -4,11 +4,54 @@ These fields go into App Store Connect.
 
 ## Beta App Description
 
-Neon Getaway is an original third-person driving and street game set in Port Aurora, a fictional harbour city.
+Neon Getaway is an original third-person open-world crime game for adults, set in Port Aurora, a fictional harbour city, and the invented Solara State around it.
 - Drive sports cars, vans and motorbikes through the docks, by day, by night and in the rain.
 - Get out and walk among the city's people.
 - Take jobs, run businesses, buy cars and homes, tune and repair your rides.
 - Stay ahead of the patrols when your heat rises.
+- From 0.22.0 (18+): free roam across all of Solara State, guns and rival crews, break-ins, safes and rare watches,
+  flying, climbing, and Game Center leaderboards and achievements (optional).
+
+## What to Test (0.22.0)
+
+This build is a big one: the game is now **rated 18+** and plays as free roam across all of **Solara State**, with guns
+and crews, break-ins and loot, flying, new cars and bikes, climbing and Game Center. There is no storyline any more:
+side missions and activities replace it. Your saves come across (the save gains a "round 9" block; nothing you had is
+taken away).
+
+Please try:
+1. **Solara State:** drive out of Port Aurora over the bridges and along the coast highway, into the valley, the desert
+   and up into the Grizzly Mountains. The map (Phone › MAP) shows the whole state; set a GPS route to a far town. Tell
+   us where it stutters while new land streams in, and anywhere you fall through the ground or hit invisible walls.
+2. **Combat:** buy a carry permit and a weapon at the gun shop, aim (the camera goes over the shoulder), fire, reload,
+   swap shoulders. Try aim assist, snap, gyro aiming and the crosshair settings (Settings and the combat controls
+   screen). Try Heartline: time slows, tag targets, release to fire. Work a job for a crew, or raid a rival crew's
+   stash house or stash car and see them come for you. Violence in a hood brings the police in two or three minutes;
+   at high stars officers are armed and the helicopter comes up.
+3. **Penalties:** get killed (you wake at the hospital and pay ¢1,000, everything you own is kept) and get busted
+   (¢1,000 plus ¢2,500 bail, never below zero). Loot you're carrying is lost either way: it is only yours once stored
+   at one of your homes.
+4. **Loot:** break into a mansion, house, warehouse, stash house or mountain cabin. Read the clue in the room, crack the
+   safe (a wrong guess trips the alarm), search the glowing stash spots, then carry it home and store it (Phone ›
+   LOOT). Follow a rare-watch rumour or riddle to its vault. Steal a supercar from a mansion drive and deliver it home
+   to keep it (papers and plates) or chop it; get a car back from the police impound (pay, or cut the fence and run).
+   Tow a junkyard wreck home and rebuild it stage by stage. Side jobs arrive by text.
+5. **Flying:** at an airfield or a helipad, walk up to an aircraft and press ENTER. Throttle, pitch and roll with the
+   stick, yaw buttons, gear, the overlook camera. Take off, land on a runway or a pad, and tell us how stalls and
+   crashes feel.
+6. **Vehicles:** the new handling (drift from DRIFT or a flick, counter-steer assist levels), NITRO from drifts, near
+   misses, air and slipstreams; motorbike wheelies, stoppies and getting thrown off in a hard crash; HOOK / DROP with
+   a tow truck or pickup; the new exotic cars and bikes (rare in rich areas' traffic).
+7. **Movement:** JUMP, climb onto walls and roofs, run across roofs and drop off with a roll; a punch in the air is a
+   flying knee.
+8. **Game Center (only if this build has it switched on):** Apple's sign-in sheet appears at most once after launch;
+   close it and keep playing. Settings › Game Center shows whether you're signed in and opens Game Center; Phone ›
+   Trophies has the same button. Earn a trophy and check the achievement and its banner; set a top speed or a long
+   drift and look at the leaderboards. Put the phone in airplane mode: nothing should change in play, and scores go up
+   later. TestFlight uses Apple's Game Center sandbox.
+9. **Spanish:** the new combat, loot, flying and vehicle screens and toasts are translated; tell us anything cut off.
+
+Send feedback from TestFlight (take a screenshot in the game) or email hello@phoronomicstudios.com.
 
 ## What to Test (0.21.0)
 
@@ -84,7 +127,8 @@ Send feedback from TestFlight (take a screenshot in the game) or email hello@pho
 ## Review notes (for Apple)
 
 - No account, sign-in or demo account is needed. The game starts straight into play.
-- The game is fully offline. It sends no data and has no ads, purchases, chat or user-generated content. All prices are in-game credits earned by playing; nothing can be bought with real money.
+- **Game Center (from 0.22.0, optional):** leaderboards and achievements through Apple's Game Center only. If the device isn't signed in, Apple's own sign-in sheet may appear once after launch; closing it changes nothing in the game. Settings › Game Center shows the status and opens Apple's Game Center screen; the phone's Trophies app has the same button. Everything plays the same signed out or offline. There is no multiplayer, chat, friends list or score download, and no other network code.
+- Apart from Game Center the game is offline. It has no ads, purchases, chat or user-generated content, and we (the developer) collect no data: Game Center scores and achievements go to Apple. All prices are in-game credits earned by playing; nothing can be bought with real money.
 - **Photo mode** saves pictures inside the app only (its own data folder, shown in the phone's Gallery app). It never writes to the Photos library, so the app asks for no photo, camera or microphone permission.
 - **Game controllers** work through the standard iOS game controller support; no permission is needed.
 - **Messages** are in-game texts from invented characters, shown only inside the game. The app sends no notifications and asks for no notification, microphone or other permission. The Help search box uses the normal keyboard.
@@ -103,34 +147,47 @@ Send feedback from TestFlight (take a screenshot in the game) or email hello@pho
   - BRAKE and DRIFT while driving
   - ENTER to get in or out
   - PUNCH and RUN on foot
-- **Content:**
-  - cartoon-style car theft
-  - punches that knock people down (no blood, no weapons in this build)
-  - police pursuit
-  - cars dent and smoke when crashed (no fire, no injury shown)
-  - the player is "busted" or "knocked out", never killed
+- **Content (from 0.22.0, rated 18+):** an open-world crime game for adults, free play with side missions (no storyline).
+  - car theft, robberies, safe-cracking and stolen goods (invented watch and jewellery brands)
+  - guns: the player and invented street crews can shoot, and police respond with armed officers at high wanted levels; people can be killed. Not gratuitous: no dismemberment, no torture, no gore close-ups
+  - fist fights, police pursuits, crashes
+  - "product"/"packages" are delivered and sold as crime jobs; no drug is named, shown being made or taken
+  - if the player is killed they wake up at a hospital and pay ¢1,000; if busted they pay ¢1,000 plus ¢2,500 bail (never into debt)
+  - no sexual content or nudity, no romance; everyone in the game is an adult; no real gangs, brands, guns or places
 - Port Aurora, every vehicle and every character are original designs. No real brands or logos.
 - Encryption: none beyond what iOS itself provides (`ITSAppUsesNonExemptEncryption = NO`).
 
-## Age rating questionnaire (suggested answers; App Store Connect works out the rating)
+## Age rating questionnaire (from 0.22.0: 18+)
 
-| Question | Suggested answer |
-| --- | --- |
-| Cartoon or fantasy violence | Infrequent/Mild |
-| Realistic violence | Infrequent/Mild. People look realistic and can be punched and knocked down; no blood or injury detail. |
-| Prolonged graphic or sadistic violence; guns or other weapons | None |
-| Profanity, sexual content, nudity, horror | None |
-| Alcohol, tobacco or drug use | None |
-| Medical/treatment information | None |
-| Gambling, simulated gambling, contests, loot boxes | None |
-| Unrestricted web access, messaging or chat, user-generated content | No |
-| Parental controls, age assurance, advertising | No / none |
+Omari's decision for round 9: **18+**. Suggested answers to App Store Connect's questionnaire (App Information › Age
+Rating). If the result comes out lower, use the questionnaire's option to choose a higher rating and pick 18+.
 
-Round 7 changes nothing in these answers: friendships are platonic (no romance or sexual content), the dog only gets pats and car rides, the hustles and the arcade cabinet are skill-based and pay in-game credits only (no chance-based payouts, nothing bought with money), and no new violence was added.
+| Question | Answer | Why |
+| --- | --- | --- |
+| Cartoon or fantasy violence | None | The violence is realistic in style (see next row) |
+| Realistic violence | **Frequent/Intense** | Shooting crews and police, fist fights, people can be killed |
+| Prolonged graphic or sadistic realistic violence | None | No torture, dismemberment or gore close-ups |
+| Guns or other weapons | **Yes** | Invented handguns, long guns and melee weapons are used throughout |
+| Mature or suggestive themes | **Frequent/Intense** | Crime as the core: theft, robbery, gang fights, the police |
+| Alcohol, tobacco or drug use or references | **Infrequent/Mild** | Crime jobs move unnamed "product"/"packages"; nothing is shown being used |
+| Horror/fear themes | None | |
+| Profanity or crude humor | None | Check again if any new dialogue adds swearing |
+| Sexual content or nudity / graphic sexual content | None | |
+| Medical or treatment information | None | The hospital is only where the player wakes up |
+| Gambling (real money) | No | |
+| Simulated gambling | None | No casino, betting or chance-based payouts |
+| Contests | None | Game Center leaderboards have no prizes |
+| Loot boxes | No | Rewards are fixed; nothing random is bought |
+| Unrestricted web access | No | |
+| User-generated content | No | The player's typed name and the dog's name stay on the device |
+| Messaging or chat | No | In-game texts are written by the game; Game Center has no chat here |
+| Advertising | No | |
+| Parental controls / age assurance | No | |
 
-Round 8 changes nothing in these answers either: the notification centre and the translations add no content, the helicopter only searches with a light (no weapons), stunt jumps and the race league are driving challenges paid in in-game credits, and the festival and night market are walk-around events.
+The App Store listing, screenshots and description must match: show and say it is a mature crime game. Keep the
+marketing text free of real brands and other games' names.
 
-Apple's tiers are 4+, 9+, 13+, 16+ and 18+. Answering "realistic violence" usually gives a higher rating than cartoon violence alone. Pick what the build really shows and update the answers when weapons or missions come back.
+Rounds 7 and 8 changed nothing in the earlier answers; round 9 replaces them (guns, killing and crime themes are now in).
 
 ## App Store Connect: Spanish (from 0.21.0)
 
@@ -138,7 +195,7 @@ The game itself is in English and Spanish (Latin America). To show Spanish on th
 1. **The binary** has to declare it: `CFBundleLocalizations` = en, es in the exported Info.plist (the iOS post-process in `Assets/Editor/NGBuild.cs` adds it; `Tools/release_gate.sh` reports MANUAL until it does). The App Store's "Languages" line comes from the binary, not from the listing.
 2. **The listing:** App Store Connect › App Information › Localizable Information › add **Spanish (Mexico)**, the Latin American Spanish locale. Fill in the name (keep "Neon Getaway"), subtitle, description, keywords, What's New and promotional text in Spanish, and add screenshots taken with the game set to Español (the same sizes as the English set).
 3. **TestFlight:** What to Test can stay English; mention that Settings › Language switches to Español.
-4. The privacy policy, App Privacy answers (Data Not Collected) and the age rating don't change with the language.
+4. The privacy policy, App Privacy answers (Data Not Collected) and the age rating (18+ from 0.22.0) don't change with the language.
 
 Suggested Spanish subtitle: "Maneja, trabaja y vive Port Aurora". Keep descriptions as accurate as the English: in-game credits only, offline, no ads.
 
@@ -149,3 +206,4 @@ Suggested Spanish subtitle: "Maneja, trabaja y vive Port Aurora". Keep descripti
 3. The phone button (top right) opens the apps: Map, Messages, Jobs, Garage, Business, Dealer, Homes, Mechanic, Trophies, Radio, Gallery, Taxi, Aurora, Help and Settings (and the life-in-the-city apps; round 7 adds Friends, Challenges, Dog, Gullway, Hustle and Flips). From 0.21.0 a new game shows the everyday apps first and the rest arrive with play; Settings › Phone › Show all apps shows them all. The bell at the top of the phone opens the notification centre.
 4. The pause button (top right) has Instant replay, Photo mode, Settings, Help, Restart at nearest home and Quit to title.
 5. The title screen's SAVE SLOTS keeps three separate games.
+6. Game Center (when the build has it switched on): Settings › Game Center › OPEN GAME CENTER, or Phone › Trophies › GAME CENTER. Use a sandbox Game Center account.

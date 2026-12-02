@@ -75,6 +75,8 @@ namespace NeonCore
             Points.Clear();
             Progress = 0;
             if (!(Target is Vec2 t)) return false;
+            // Round 9: across Solara State, over the state road graph (short trips keep the tile route).
+            if (StateGps.Fill(d, from, t, Points)) { Points[Points.Count - 1] = t; Recomputes++; return true; }
             var route = d.DrivingRoute(d.Coord(from), d.Coord(t));
             if (route == null || route.Count == 0) return false;
             for (int i = 0; i < route.Count; i++) Points.Add(d.Center(route[i]));

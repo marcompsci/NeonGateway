@@ -30,6 +30,8 @@ namespace NeonGateway
         static readonly int NightId = Shader.PropertyToID("_NGNight");
         /// <summary>The camera's far plane: fog ends before it (Bootstrap sets it from the graphics setting).</summary>
         public float ViewDistance { get; set; } = 3000f;
+        /// <summary>Round 9: stretches the haze (1 = normal). Aircraft and the state renders raise it to see the region.</summary>
+        public float FogScale { get; set; } = 1f;
         /// <summary>Round 8 weather events: a dense marine fog bank (0…1, over the bay neighbourhoods at night) and a
         /// heatwave (0…1: hazy, warm light). Set before SetHour.</summary>
         public float FogBank { get; set; }
@@ -200,7 +202,9 @@ namespace NeonGateway
             float day = Mathf.InverseLerp(6f, 20f, hour);
             float elev = Mathf.Sin(Mathf.Clamp01(day) * Mathf.PI) * 66f;
             bool up = hour > 6f && hour < 20f;
-            float azim = Mathf.Lerp(-110f, 110f, Mathf.Clamp01(day)) + 30f;
+            // Round 9: geo north is the sim's -z (Port Aurora is San Francisco turned half round, see NeonCore SolaraFrame), so
+            // the sun turns with the map: up over the East Bay hills, south at noon, down over the Sundown Ocean.
+            float azim = Mathf.Lerp(-110f, 110f, Mathf.Clamp01(day)) + 30f + 180f;
             Sun.transform.rotation = Quaternion.Euler(up ? Mathf.Max(elev, 4f) : 35f, azim, 0f);
             float golden = up ? Mathf.Clamp01(1f - elev / 22f) : 0f;
             Night = up ? Mathf.Clamp01(1f - elev / 8f) * 0.6f : 1f;
@@ -266,8 +270,8 @@ namespace NeonGateway
                 end = Mathf.Lerp(end, end * 0.55f, Heat * (1f - Night));
                 Sun.intensity *= 1f + 0.12f * Heat;
             }
-            RenderSettings.fogStartDistance = start;
-            RenderSettings.fogEndDistance = Mathf.Min(end, ViewDistance - 60f);
+            RenderSettings.fogStartDistance = start * FogScale;
+            RenderSettings.fogEndDistance = Mathf.Min(end * FogScale, ViewDistance - 60f);
             if (sky != null)
             {
                 sky.SetFloat("_SunSize", 0.035f);

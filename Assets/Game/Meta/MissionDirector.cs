@@ -115,10 +115,8 @@ namespace NeonGateway
         {
             var p = session.Progress;
             if (Active) return "FINISH YOUR JOB FIRST";
-            if (!ProgressionRules.IsUnlocked(def, p)) return $"NEEDS REP LEVEL {def.RequiredRepLevel}";
-            if (ChapterTwo.IsChapterTwo(def.Id) && !ChapterTwo.IsUnlocked(def, p)) return ChapterTwo.LockReason(def, p);
-            if (def.Id == MissionID.StreetRace && !RaceSeries.IsUnlocked(p)) return "FINISH \"HILL COURIER\" FIRST";
-            if (def.Id == MissionID.TowJob && !p.Log.Has("towJobs")) return "FINISH \"LOOKOUT DROP\" FIRST";
+            // Round 9: free play. The old story jobs, Juno's chapter, the race series and tow work are all optional side
+            // jobs now: none of them waits for rep or for another job (the unlock rules stay in NeonCore for the texts).
             return null;
         }
 

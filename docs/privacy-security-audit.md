@@ -1,6 +1,6 @@
 # Neon Getaway (Unity): privacy and security audit
 
-Date: 12 Nov 2026. Scope: the Unity project in `~/RetroGTC` and the Xcode project it exports.
+Date: 12 Nov 2026, updated 1 Dec 2026 for round 9 (0.22.0, Game Center). Scope: the Unity project in `~/RetroGTC` and the Xcode project it exports.
 
 ## Data inventory
 
@@ -10,15 +10,27 @@ Date: 12 Nov 2026. Scope: the Unity project in `~/RetroGTC` and the Xcode projec
 | Photo mode pictures | `Documents/Photos` in the app's own container (`Application.persistentDataPath`), PNG plus a small thumbnail | No (they're included in the user's own device backup like any app document) | Shown, enlarged and deleted in the phone's Gallery app; capped at 60. Never written to the Photos library; no sharing. Deleting the app deletes them. |
 | Save slots (round 6) | App's own UserDefaults (`neon.unity.slot1.v1` ... `slot3.v1`) | No | Three local games: each holds the same progress JSON as `neon.unity.progress.v1` plus a summary (player name, play time, cash, last neighbourhood, when saved) and which in-game texts arrived and were read. Round-6 preferences (difficulty, traffic/pedestrian density, map filters, the slot in use) sit inside `neon.unity.settings.v1`. Deleting a slot empties its key. |
 | Round 7 progress (schema 5) | Inside the existing progress JSON (`neon.unity.progress.v1` and the slot keys), block "round7": "social" holds friendship points and hangout counts, the dog (the name the player typed, shape, coat, pats, rides, at home or not), the challenge board and streak, and a few counts (races won, stickers placed, decorated photos); "hustle" holds the side-hustle and business data | No | Game progress only. The dog's name is the only new text the player types (1-12 letters, kept in the save, never sent). No new keys, files or folders; decorated photos are the same gallery PNGs |
+| Round 9 progress | Inside the same progress JSON, block "round9" (one keyed block per system; "gamecenter" holds stash/safe/watch/cabin/flight counts and bests, and the last value Game Center accepted per ID) | No (the block itself stays on the device) | Game progress only |
+| Game Center (round 9, optional, only in builds made with `Logs/enable_game_center`) | Apple's Game Center service, through GameKit (`Plugins/iOS/NGGameCenter.mm`) | **To Apple only**, and only when the player is signed in to Game Center: the player's Game Center identity (handled by iOS), leaderboard scores and achievement progress | Apple's leaderboards and achievements. We run no server and never receive it; the game does not download other players' scores, friends lists or anything else. Signed out or offline, nothing is sent |
 | Anything else | — | — | Nothing else is stored, collected or sent. In-game "texts" are written by the game and never leave it; there are no notifications. |
 
 **App Privacy answer: Data Not Collected.** **Tracking: no.**
+
+Round 9 check of that answer with Game Center in: Apple defines "collect" as "transmitting data off the device in a way
+that allows you and/or your third-party partners to access it", and its App Privacy guidance for Apple frameworks says
+"You are not responsible for disclosing data collected by Apple." Game Center scores and achievements go to Apple under
+Apple's own Game Center privacy terms; Phoronomic Studios has no server, no analytics and no access to the data beyond
+what Apple shows any player on a public leaderboard. So **Data Not Collected still holds**. Things that would change it:
+our own backend, analytics, reading Game Center data and sending it anywhere, or a third-party SDK. The privacy policy
+should add one line: "If you sign in to Apple's Game Center, your scores and achievements are sent to Apple and handled
+under Apple's privacy policy." (manual: the policy page isn't in the repo)
 
 ## Checks
 
 | Item | Status | Evidence |
 | --- | --- | --- |
-| HTTPS/TLS | n/a: no network code | Gate scan: no UnityWebRequest, sockets, HttpClient, NSURLSession or OpenURL in game code |
+| HTTPS/TLS | Only Apple's: GameKit talks to Game Center itself (iOS handles TLS); the game has no other network code | Gate scan (round 9, wider): no UnityWebRequest, WebClient, sockets, HttpClient, NSURLSession/NSURLConnection, Network.framework, Bonjour, Multipeer, web views, Safari views, URL opening, Unity Services or analytics; GameKit only in `Plugins/iOS/NGGameCenter.mm` and `Assets/Game/Online`; no Game Center multiplayer, voice chat, friends list, cloud saves or score downloads |
+| Game Center entitlement (round 9) | Off by default | `NGPostBuild` adds `com.apple.developer.game-center` and Info.plist `NGGameCenter = YES` only with `Logs/enable_game_center`; the gate FAILs if the export disagrees with the flag and flags any other entitlement. Signing and provisioning are not changed |
 | ATS | No exceptions, enforced | `NGPostBuild` removes any `NSAllowsArbitraryLoads*` key; gate fails if one appears |
 | Secrets in the bundle | None | Gate scans for private keys, AWS/Stripe-style keys and `.p8`/`.p12`/`.mobileprovision` files in the project |
 | Token storage / sessions / server auth / RLS / Firebase rules | n/a | No accounts, no backend |
@@ -28,7 +40,7 @@ Date: 12 Nov 2026. Scope: the Unity project in `~/RetroGTC` and the Xcode projec
 | Notifications, microphone, iCloud (round 6) | None | Gate FAILs on notification, microphone or speech code, `UIBackgroundModes` / tracking / iCloud plist keys, push or iCloud entitlements, permission strings written by the build scripts, and file writes outside `persistentDataPath` |
 | Notification centre, languages, haptics, remapping (round 8) | On-device only | The notification centre is a list inside the game (no system notifications, no permission). Language, haptic, touch-layout and controller-map choices are in the settings key; unlocked apps and the last 40 notices are in the save slot. Gate FAILs on any UserNotifications/authorization/remote-registration code and checks the localization tables are plain data |
 | Privacy policy | Needed in App Store Connect | URL must load; the policy should say the game collects no data (manual) |
-| Account deletion | n/a | No accounts |
+| Account deletion | n/a | No accounts of ours. Game Center is the player's Apple account, managed in iOS Settings |
 | Data deletion and retention | On-device only | Deleting the app removes it |
 | Privacy manifests | App manifest added by `NGPostBuild` (no tracking, no collected data, UserDefaults CA92.1); Unity ships `UnityFramework/PrivacyInfo.xcprivacy` (file timestamps 0A2A.1, C617.1) and one for UnityRuntime | Gate checks they exist and lint |
 | Required-reason APIs | UserDefaults (CA92.1) declared; file timestamps declared by Unity. The photo gallery lists, reads, writes and deletes files by name only (sorted by file name, not by timestamp) and doesn't query disk space | Unity-generated manifests plus ours; code review of `PhotoGallery.cs` |

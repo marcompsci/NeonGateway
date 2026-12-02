@@ -35,6 +35,8 @@ namespace NeonGateway
         /// <summary>Round 7: use the place you're at (life-sim prompts: go inside, eat, work out, shoot hoops, fish,
         /// show your car) - the right shoulder button, free on foot and at the wheel.</summary>
         public bool Use { get; private set; }
+        /// <summary>Round 9 movement: JUMP held on foot (vault, climb, roll on landing).</summary>
+        public bool Jump { get; private set; }
         /// <summary>The use button's name on the connected pad ("RB", "R1").</summary>
         public string UseLabel { get; private set; } = "RB";
         string driving, onFoot, menus;
@@ -49,6 +51,8 @@ namespace NeonGateway
         public bool InCar;
         /// <summary>The remap screen is waiting for a button: actions are held back and the press is reported instead.</summary>
         public bool Listening;
+        /// <summary>Round 9: buttons (bit per PadButton) the combat map uses while a gun is out on foot (0 = none).</summary>
+        public int CombatMask;
         /// <summary>The first button pressed this frame, or null.</summary>
         public PadButton? Pressed { get; private set; }
 
@@ -98,7 +102,7 @@ namespace NeonGateway
             var pad = Gamepad.current;
             EnterExit = Punch = Pause = Phone = Radio = Back = Use = false;
             Move = Look = Vector2.zero;
-            Brake = Drift = false;
+            Brake = Drift = Jump = false;
             Pressed = null;
             if (pad != null)
             {
@@ -113,11 +117,18 @@ namespace NeonGateway
                     Drift = car ? Held(pad, PadAction.DriveDrift) : Held(pad, PadAction.FootRun);
                     EnterExit = Down(pad, car ? PadAction.DriveExit : PadAction.FootEnter);
                     Punch = !car && Down(pad, PadAction.FootPunch);
+                    Jump = !car && Held(pad, PadAction.FootJump);   // Round 9 movement
                     Radio = Down(pad, car ? PadAction.DriveRadio : PadAction.FootRadio);
                     Use = Down(pad, car ? PadAction.DriveUse : PadAction.FootUse);
                     Pause = Down(pad, PadAction.Pause);
                     Phone = Down(pad, PadAction.Phone);
                     Back = Down(pad, PadAction.MenuBack);
+                    // Round 9: a gun out on foot: the combat buttons (Settings › Aiming) win over run and punch.
+                    if (!car && CombatMask != 0)
+                    {
+                        if ((CombatMask & (1 << (int)PadMapRules.Get(Map, PadAction.FootRun))) != 0) Drift = false;
+                        if ((CombatMask & (1 << (int)PadMapRules.Get(Map, PadAction.FootPunch))) != 0) Punch = false;
+                    }
                 }
                 bool used = Move != Vector2.zero || Look != Vector2.zero || Pressed != null || Brake || Drift;
                 if (used && !Active) { Active = true; Labels(pad); }
@@ -174,7 +185,8 @@ namespace NeonGateway
             driving = Loc.F("LEFT STICK drive   {0} brake   {1} drift   {2} get out   {3} radio   {4} pause   {5} phone",
                             N(PadAction.DriveBrake), N(PadAction.DriveDrift), N(PadAction.DriveExit), N(PadAction.DriveRadio), N(PadAction.Pause), N(PadAction.Phone));
             onFoot = Loc.F("LEFT STICK walk   {0} run   {1} get in   {2} punch   {3} use place   RIGHT STICK look   {4} pause   {5} phone",
-                           N(PadAction.FootRun), N(PadAction.FootEnter), N(PadAction.FootPunch), N(PadAction.FootUse), N(PadAction.Pause), N(PadAction.Phone));
+                           N(PadAction.FootRun), N(PadAction.FootEnter), N(PadAction.FootPunch), N(PadAction.FootUse), N(PadAction.Pause), N(PadAction.Phone))
+                     + "   " + Loc.F("{0} jump / climb", N(PadAction.FootJump));   // Round 9 movement
             menus = Loc.F("D-PAD choose   {0} select   {1} back", ButtonName(PadButton.South), N(PadAction.MenuBack));
         }
 

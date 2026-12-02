@@ -14,6 +14,14 @@ namespace NeonCore
         /// <summary>Below this forward speed, the brake pedal becomes reverse.</summary>
         public const double ReverseEngageSpeed = 12;
 
+        /// <summary>Round 9: the arcade-racing model for the player's car (null = the classic model above, which traffic,
+        /// patrols, ghosts and the Swift-parity tests keep using). The game sets it; City.Drive steps through StepPlayer.</summary>
+        public static ArcadeDrive Arcade;
+
+        /// <summary>Round 9: the player's car - the arcade model when it is on, else the classic Step.</summary>
+        public static VehicleState StepPlayer(VehicleState state, VehicleInput input, VehicleSpec spec, double dt) =>
+            Arcade != null ? Arcade.Step(state, input, spec, dt) : Step(state, input, spec, dt);
+
         public static VehicleState Step(VehicleState state, VehicleInput rawInput, VehicleSpec spec, double dt)
         {
             var s = state;

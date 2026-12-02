@@ -134,13 +134,42 @@ New since 4d. Player experience (phases 25-30, this section's author): the phone
 
 What was verified for round 8 UX in the cloud: the C# compiles against the real Unity 6000.6.3f1 assemblies, the NeonCore tests pass, a scratch harness ran 51 checks on the pure round-8 rules (the Spanish table loads, templates and fallbacks, every placeholder matches; the controller map's swaps, refused and shown clashes and reset; prefs and slot round trips, including saves and settings written before round 8; new-player and old-save unlocks; notice classification, repeats, the 40-notice cap and clearing; Help search finding a Spanish title), and the release gate's new source checks pass. **Not yet run:** the Unity check on the Mac (EditMode tests in Unity, the smoke test with the five round-8 UX lines and the perf lines), the iOS export, the full gate and any device test (Spanish fit at 1334x750, a real controller, haptics by feel).
 
+## 4f. Round 9 additions (1 Dec 2026, cloud pass, version 0.22.0)
+
+New since 4e (Omari's decisions for round 9): the rating goes to **18+** (guns, shooting crews and police, armed police
+response, crime as the core; not gratuitous), free play with side missions (no storyline), and **Game Center
+leaderboards and achievements as the only online feature**. Game Center pass (this section's author): a GameKit bridge
+(`Plugins/iOS/NGGameCenter.mm`) for sign-in, scores, achievement progress with Apple's banners and Apple's Game Center
+screens; a C# side (`Assets/Game/Online/`) with a mock for the Editor and tests; 10 leaderboards and 58 achievements
+(985 points) in `GAME_CENTER_SETUP.md`; Settings › Game Center and a Game Center button in the phone's Trophies app.
+Other round-9 passes (combat, loot, movement, vehicles, the Solara State map) are described in What to Test.
+
+| # | Guideline / requirement | Where | Sev. | Finding | Handling | Done? | Verified by |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| 49 | 1.1 / 1.1.2 objectionable content; age rating | the whole game | HIGH | Guns, killing, robbery and police shootouts are now in | Rated 18+ with the questionnaire answers in `app-review-notes.md`; no torture, dismemberment, gore close-ups or sexual content; adults only; invented crews (no real gangs, no ethnic stereotyping); drugs only as unnamed "product"/"packages" | Partly (store answers are manual) | Gate: wider real-name scan (gangs, drug names, gun makers); App Store Connect answers MANUAL |
+| 50 | 4.1 copycats; 5.2.1 IP | names, cars, watches, guns | HIGH | Crime games invite comparison with a famous series; watch and gun content invites real brands | Every name is invented; the gate FAILs on other games' and studios' names (and their trademarks), real car/bike makers, watch makers, gun makers, real gangs and drug names (word-bounded, the gate and the tests left out) | Yes (code) | Gate: "no real brand, franchise, studio, watch/gun maker, gang or drug names". Body shapes and watch designs still need a human look (MANUAL) |
+| 51 | 5.1.1 / 5.1.2 data; App Privacy | Game Center | HIGH if wrong | Scores and achievements leave the device | They go to Apple through GameKit only when the player is signed in; we have no server and receive nothing. Apple: "You are not responsible for disclosing data collected by Apple" → App Privacy stays **Data Not Collected** (`privacy-security-audit.md`). The player is told in Settings › Game Center and About; the privacy policy needs one line about Game Center (manual) | Yes (code + docs) | Gate: no network code except GameKit; GameKit only in the bridge; no multiplayer, chat, friends list, cloud saves or score downloads |
+| 52 | 4.2 / GameKit; 2.1 completeness | `NGGameCenter.mm`, `GameCenterService.cs` | MEDIUM | Game Center must not block play, nag, or break when offline; IDs in the binary must exist in App Store Connect | Sign-in asked once per launch (Apple's sheet at most once on its own); no floating access point; scores/progress sent every ~6 s only when they moved, marked only when accepted, retried after a minute when offline; signed out, nothing changes in play. **Switched off by default**: the entitlement and `NGGameCenter = YES` only with `Logs/enable_game_center`, so no build reaches review with IDs that don't exist yet | Yes (cloud) | Smoke on the mock: 7 "game center ... ok" lines (gate requires them). Device and sandbox test MANUAL |
+| 53 | Entitlements / signing | `NGPostBuild.cs` | MEDIUM | Game Center needs `com.apple.developer.game-center` in the app and the profile | Added only with the flag file; signing and provisioning untouched. The "Neon Getaway Dev" profile (UUID 76558bca-…) **includes** `com.apple.developer.game-center` (read from the copy embedded in the 12 Nov archive). The App Store distribution profile is not made yet | Partly | Gate: exported entitlement must match the flag; any other entitlement is MANUAL |
+| 54 | Export compliance | Info.plist | LOW | Online feature added | GameKit uses Apple's own encryption only; `ITSAppUsesNonExemptEncryption = NO` stays correct | Yes | Gate (existing check) |
+
+What was verified for round 9 Game Center in the cloud (1 Dec 2026): the C# compiles against the real Unity
+6000.6.3f1 assemblies with the Editor defines and, separately, with the device defines (the GameKit DllImport path);
+the NeonCore tests pass (527/527 at the time); a scratch harness ran 15 checks on the pure Game Center rules (catalog
+valid for App Store Connect, one sign-in per launch, hooks filed while signed out, nothing sent signed out, lower-is-
+better boards, no resends, offline sends kept and retried, banners at 100%, the save block's round trip and damaged
+input, 0 bytes allocated by the per-frame hook); the gate's new source checks pass on the cloud tree. The Objective-C
+bridge has not been compiled (no Xcode in the cloud). **Not yet run:** the
+Unity check on the Mac with the new smoke lines, the iOS export with and without the flag file, and any device or
+sandbox test.
+
 ## 5. Result
 
 **CONDITIONAL** (as of the 12 Nov verification run; rounds 3-8 still need the Mac run in 4b, 4c, 4d and 4e). Still open before an external TestFlight build:
 
 1. **Distribution signing (BLOCKER for upload):** needs Omari's approval to switch from the "Neon Getaway Dev" profile to App Store distribution.
 2. **Missing features (#7):** menus, saves, jobs, the phone and sound came back in round 2, and round 3 adds more; What to Test now lists what to try. Re-check against the Swift 0.16 feature list once the Mac run passes.
-3. **App Store Connect:** App Privacy → Data Not Collected; age rating answers; beta agreement; privacy policy URL; Test Information; from 0.21.0 a Spanish (Mexico) localization of the listing, once the binary declares `es` (#44).
+3. **App Store Connect:** App Privacy → Data Not Collected (still true with Game Center, #51); age rating answers (18+ from 0.22.0, #49); Game Center leaderboards and achievements created and added to the version before the flag file is used (#52); beta agreement; privacy policy URL; Test Information; from 0.21.0 a Spanish (Mexico) localization of the listing, once the binary declares `es` (#44).
 4. **Fresh-install test on an iPhone.**
 
 Apple's review still decides; this report does not guarantee approval.

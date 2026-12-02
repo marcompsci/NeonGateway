@@ -24,7 +24,7 @@ namespace NeonGateway.EditorTools
         public const string Bundle = "com.phoronomicstudios.neongetaway";
         public const string Team = "X6LZQ3FS36";
         public const string Profile = "76558bca-ef0f-41f4-a012-af491bf71026";
-        public const string Version = "0.21.0";
+        public const string Version = "0.22.0";
         const string MainScene = "Assets/Scenes/Main.unity";
 
         [MenuItem("Neon Getaway/Setup Project")]
@@ -221,7 +221,7 @@ namespace NeonGateway.EditorTools
             if (unlit != null) Save(new Material(unlit) { name = "NGUnlit" }, "NGUnlit");
             if (simple != null) Save(new Material(simple) { name = "NGSimple" }, "NGSimple");
             // Round 4: the city atlas shader and the water (Assets/Game/Render), so they're in the build.
-            foreach (var (shaderName, matName) in new[] { ("NeonGetaway/City", "NGCity"), ("NeonGetaway/Water", "NGWater"), ("NeonGetaway/Paint", "NGPaint"), ("NeonGetaway/SkyDome", "NGSkyDome") })
+            foreach (var (shaderName, matName) in new[] { ("NeonGetaway/City", "NGCity"), ("NeonGetaway/Water", "NGWater"), ("NeonGetaway/Paint", "NGPaint"), ("NeonGetaway/SkyDome", "NGSkyDome"), ("NeonGetaway/PulseRim", "NGPulseRim") })   // Round 9: the Heartline reveal
             {
                 var sh = Shader.Find(shaderName);
                 if (sh == null || !sh.isSupported) { Debug.LogWarning($"[NG Setup] shader {shaderName} missing or unsupported; the city falls back to Lit"); continue; }

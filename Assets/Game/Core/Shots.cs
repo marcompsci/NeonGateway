@@ -21,6 +21,8 @@ namespace NeonGateway
             /// returns its framing; the frames are tiled into one contact sheet.</summary>
             public int Frames;
             public Func<int, (Vector3 eye, Vector3 at, float fov)> Frame;
+            /// <summary>Round 9: a far clip plane for views over the whole state (0 = the default).</summary>
+            public float FarClip;
         }
 
         /// <summary>Round 8 event previews (World/FestivalShots.cs; compiles away without it).</summary>
@@ -56,6 +58,10 @@ namespace NeonGateway
             Round7Shots.Add(list);   // round 7 world: marina, boats, canyon road, tunnel, diner, arcade, pitch
             Round8Shots.Add(list);   // round 8 visuals: penalty + keeper, rider, friend seat, jet ski hands, taco livery, tunnel hill
             AddRound8(list);   // round 8 events (World/FestivalShots.cs): festival night, night market, helicopter, stunt jump, neon tag
+            LootShots.Add(list);
+            StateShots.Add(list);   // round 9 map (World/State/StateShots.cs): the whole state, the bay, the mountains, the valley city, the south, the desert   // round 9 loot (Loot/LootShots.cs): stash glow, junkyard tow, rebuild stages, watch case, watch close-ups
+            Round9VehicleShots.Add(list);   // round 9 vehicles: exotics, bikes, drift on nitro, aircraft, clouds, overlook, tow
+            MoveShots9.Add(list);   // round 9 movement (Movement/MoveShots9.cs): vault, climbing a house, rooftops, fists-out, turning
             return list;
         }
 
@@ -378,6 +384,7 @@ namespace NeonGateway
                 cam.fieldOfView = fov;
                 if (shot.Name.StartsWith("people") || shot.Name.StartsWith("anim") || shot.Name.StartsWith("veh")) cam.nearClipPlane = 0.05f;
                 if (shot.Name.StartsWith("world") || shot.Name == "aerial") { cam.farClipPlane = 3000f; sky.ViewDistance = 3000f; sky.SetHour(shot.Hour); }
+                if (shot.FarClip > 0) { cam.farClipPlane = shot.FarClip; cam.nearClipPlane = Mathf.Max(cam.nearClipPlane, shot.FarClip / 20000f); sky.ViewDistance = shot.FarClip; sky.SetHour(shot.Hour); }
                 sky.UpdateLamps(eye);
                 sky.ProbeForShot(eye);
                 // Round 5: what this view costs (estimated draws and triangles; see RenderStats).

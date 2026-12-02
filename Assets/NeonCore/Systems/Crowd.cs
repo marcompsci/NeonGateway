@@ -235,6 +235,7 @@ namespace NeonCore
                 for (int dc = -span; dc <= span; dc++)
                     if (FootpathBuckets.TryGetValue((c.Row / size + dr) * 10_000 + (c.Col / size + dc), out var list))
                         output.AddRange(list);
+            District.AddOuterFootpathsNear(p, radius, output);   // round 9: the towns of Solara State
             return output;
         }
 

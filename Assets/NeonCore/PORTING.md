@@ -247,3 +247,56 @@ Tests: `Round7WorldTests` (13).
 | Save | `Round8State` ("round8" beside "round7", partial with `CloneExtra/EncodeExtra/DecodeExtra/MigrateExtra` hooks for other round-8 blocks), `EventsCodec`; no schema bump: a save without the block is migrated (series wins seed the first season's points) | — |
 
 Trophies: 15 more in `Economy/Achievements.cs`. Tests: `Round8EventsTests` (14).
+
+## Round 9 vehicles (phases 17-22; NeonCore `Vehicles9/`, Unity `Game/Vehicles`, `Game/Aircraft`)
+
+| Area | NeonCore | Unity |
+|---|---|---|
+| Arcade handling | `ArcadeDrive` (grip, speed-sensitive steering, handbrake / flick drift, angle hold + counter-steer assist by `DriveAssist`, NITRO meter from drift / near miss / air / slipstream, boost); `VehicleDynamics.Arcade` + `StepPlayer` (City.Drive only; traffic, patrols and the Swift tests keep `Step`) | `Vehicles9Features.cs` (NITRO button / N / pad, FOV kick, roll, speed lines, nitro flames `NitroFx`) |
+| Exotics | 6 invented brands appended to `CarBrand`, 12 cars + 6 bikes in `CarLineup`, `Round9Fleet` (specs, models, voices, paints, `Pick`, `Street` = rare rich-area street exotics when `RichTraffic` is on) | `ExoticKit` (active wing, scissor / butterfly doors, flatbed deck), `ExoticSpawner.Spawn(VehicleID, anchor)` |
+| Aircraft | `Flight` / `FlightSpec` (plane + helicopter model, stall, gear, landing / crash rules) | `AircraftView`, `FlightFeatures.cs` (hangar at Airfield / Helipad anchors, controls, chase + overlook camera), `SkyLayers` (clouds, haze, glare, fallback far terrain) |
+| Towing | `TowHitch` (flatbed / wheel-lift / hitch, trailing with a fold limit, events, delivery destinations), `City.Carried` | HOOK / DROP button, deck tilt, towed car drawn on the deck |
+| Audio | `EngineVoice`, `EngineVoices` (per-brand combustion shapes, electric whine, prop / jet / rotor), `StreetSynth.Wind` | `AudioDirector.FlightEngine / Wind` |
+| Save | `VehiclesBlock9` ("vehicles9": assist, nitro, aircraft, flight / tow / wheelie records) | — |
+
+VehicleIDs appended after `Speedboat` (Tempesta = 23 ... FlatbedTow = 47). Tests: `Round9VehiclesTests`.
+
+## Round 9 Solara State (map)
+
+The game now runs on **`District.Solara`**: Port Aurora (same 120 × 64 tiles, zones, streets, flow, landuse, at the
+same sim positions) with the whole state around it. `District.PortAurora` is unchanged and still walled in, so every
+older test of it holds. Any tile outside Port Aurora's grid comes from `SolaraTiles` (generated on demand, 640 m chunks,
+thread-safe, deterministic, ~2.4 ms a chunk on a desktop core).
+
+| Area | NeonCore (`State/`) | Unity (`Game/World/State/`, `Game/UI/MapView.State.cs`) |
+|---|---|---|
+| Frame | `SolaraFrame`: geo km (north up, origin at Port Aurora's north-east corner) ↔ sim points ↔ geo tiles. **Geo north is sim -y, geo east is sim -x** (Port Aurora was built as San Francisco turned half round: ocean +x, bay -y). 31 × 38 km, 10 m tiles; the bay area is drawn ~2.7× larger than the rest (≈1:40) | the sun now rises over the East Bay and sets over the ocean (Atmosphere azimuth +180°) |
+| Shape | `SolaraShape`: the outline traced from the reference map, Aurora Bay + Dawnline Strait + Pelican Reach, islands (Sentinel Isles, Isla Coral), lakes (Mirrormere, Saltmere, reservoirs), rivers, Harvest Valley, the Ember Desert; ridges and peaks (Grizzly crest ~1150 m, Mount Kodiak 1420 m, Mount Hesper 1500 m); `Height` (visual + aircraft), `BiomeAt` | `StateChunkBuilder` terrain on 20 m cells (same triangle split as `StateChunk.HeightAt`), skirts |
+| Roads | `SolaraRoads`: interstates/highways/roads as polylines (coast highway = coastline pushed 250 m inland), town avenues, the valley's 1.6 km section grid, town access roads; graph split at crossings and T-junctions; A* `Route`; bridge `Spans` + `DeckAt` (the Dawnline keeps the city's own deck profile) | ribbons along centre lines with markings, bridge decks/piers, the Tidegate suspension towers; tiles stay the sim's collision |
+| Towns | `SolaraTowns`: 60+ towns/districts (all invented names), `Pattern` per kind (downtown, suburb, mansion, hood, industrial, farm, beach, tech, resort, desert, mountain, village); regions for the HUD (`District.NeighborhoodName` outside the city) | buildings from tile rectangles styled by town, trees by biome, kerbs |
+| Places | `SolaraSites` (lots beside a named road + a drive; gate = anchor) → `StateAnchors` built-ins (Port Aurora's own places snapped onto open ground + 120+ state places). `SolaraLandmarks` (hill sign, observatory, pier wheel, Glow Tower, arches, geyser, giant trees, capitol, Ashgrove's water tower, the Marquee, Raisin Bowl, derricks, wind farm, lighthouse, castle, mission, sky towers) | site dressing (runways, helipads, wrecks, impound rows, cranes, overlooks), landmark meshes |
+| GPS | `StateGps.Fill`: long trips = tile route to a junction → graph → tile route; `GpsRoute.Recompute` calls it first | route dots on the minimap and the state map |
+| Density | `StateDensity.At` (traffic/walkers/parked fractions and car mix per town kind/region). Traffic and patrols already follow the player via `RoadTilesNear` (now includes generated state roads); walkers via `Crowd.NearbyFootpaths` (+ state footpaths) | — |
+| Sim hooks (targeted) | `District.Tile` (outside the grid → state), `RoadTilesNear`, `NeighborhoodName`, search caps (`OuterSearchCap` = 60 000 tiles) in `Reachable`/`Path`/`DrivingRoute`; `Gps.Recompute`; `Crowd.NearbyFootpaths` | `WorldGround.HeightSim` (+ state ground), `Bootstrap.KerbAt` (+ state ground for people), CityBuilder skips the painted hills/far shore when `StateAround` |
+
+Streaming (`StateWorld`): chunks within 2 rings of the camera's ground point (pushed ahead with altitude) are generated
+and meshed on a worker thread, copied into pooled meshes under `BudgetMs` (2.5 ms) a frame, unloaded beyond 3 rings.
+`StateFar`: the whole state at 160 m (+5 km beyond the border) in 5 km blocks, highways as ribbons; cells under loaded
+chunks are cut out by re-setting the block's triangles only. The sea is one 2 km-quad mesh around Port Aurora's water.
+Aircraft: raise `Camera.farClipPlane`, `Atmosphere.ViewDistance` and `Atmosphere.FogScale` when flying high.
+
+Tests: `Round9MapTests` (frame, Port Aurora unchanged, gates, shape, tiles, graph connectivity, GPS across the state,
+every anchor kind placed and drivable, invented names, HUD names, nearby roads, mixes, search caps). Smoke:
+`Meta/Map9Smoke.cs`. Renders: `state_aerial`, `bay_area_aerial`, `grizzly_mountains`, `valley_city`, `southern_city`,
+`desert`, `state_street`.
+
+## Round 9 movement (phases 13-16; Unity-only unless `City.EnableMovement()` is called, in `Movement/`)
+
+| Area | NeonCore | Unity |
+|---|---|---|
+| Climb map | `ClimbMap`: blocks (sim rect + bottom/top metres + `ClimbKind`: Building, LowWall, Fence, Container, Overhead, Pole, Tower) in a 5 m grid; `SurfaceAt`, `RoofAt`, `Resolve` (walls at a height), `Probe` (the face ahead), `FaceSpan`; owners for streamed chunks (`Add(..., owner)`, `RemoveOwner`); `AddDistrict` fallback from tiles; `ClimbMap.Current` | `Movement/ClimbWorld.cs`: every `ColliderBoxes.Box` of the city builder is a block (`House` = flat roof + front parapet); chunks: `BeginChunk/EndChunk/UnloadChunk` |
+| Parkour + locomotion | `Parkour` (state machine, no allocation): gears walk/jog/run/sprint with stamina and winded, momentum turning circles, plant-and-turn, turn in place, carry load; vault (walls, fences, still cars), mantle/step-up, wall run, climb (≤ 24 m), hang + shimmy + drop, pull-up, jumps with air control and ledge grabs, landing (soft / roll / stumble + fall damage, timed JUMP roll), slide under overheads, dodge roll (fists up), swim + climb out; `MoveHint` for the button | `Movement/MovePoser.cs` (sim → root height + `ParkourPose`), `People/HumanAnimatorParkour.cs` (key poses + hand IK, 0.12 s cross-fades), `Movement/MovementFeatures.cs` (Bootstrap hooks: input, pose, camera, fidgets) |
+| City hook | `Movement/CityMovement.cs`: `City.EnableMovement(map)`, `Moves`, `MoveIn` (JUMP), `MoveStance`, `PlayerElevation`, `PlaceOnFoot`, `QueueAirStrike` (flying knee), barges and vault-punches through `StrikeWith`/`KnockDownPerson`; `Movement.SetCarryLoad(kg)` | JUMP touch button (`TouchControls`), `PadAction.FootJump` (East), space bar |
+
+`City.Walk` calls `MovesWalk` first (one line); `City.Step` calls `MovesAfterWalk(events)`. Without `EnableMovement` the walk is
+the original FootDynamics. Tests: `Round9MovementTests` (21).

@@ -90,3 +90,39 @@ seabreeze 5.52×2.03×1.34, aerin 4.88×2.12×1.41.
   warm-lit kitchen (`Taco.SetSelling`), a chalk menu board (invented items, prices in credits) and a crescent-moon sign over
   the cab. The game fits it to the van you drive while you own the taco truck business (BootstrapAnimation
   `UpdateTacoTruck`); the hatch follows `Truck.Open`.
+
+## Round 9: exotics, superbikes, aircraft, the flatbed (`round9.py`)
+
+    python3 Tools/vehicles/round9.py Assets/Resources/Vehicles [--preview] [names...]
+
+Same conventions and NGV1 format as `vehicles.py` (it imports its Body / wheel / cockpit / light helpers). Every design
+and maker is invented (no real model's body, lamp signature or grille copied). Contact sheet: `round9_sheet.png`.
+
+| model | VehicleID | maker (feel) | what it is |
+|-------|-----------|--------------|------------|
+| tempesta | Tempesta | Fulmara (Italian) | V12 hypercar, scissor doors, active wing, louvred bay, hex exhausts |
+| brezza | Brezza | Fulmara | mid-engined V8, twin round tails, ducktail |
+| kreis | KreisR | Stahlberg (German) | track supercar, roof scoop, canards, swan-neck active wing |
+| vierling | Vierling | Stahlberg | four-door fast saloon, blade DRLs, quad pipes |
+| sovereign | Sovereign | Ashcombe (British) | long-bonnet V12 GT, chrome strakes, bonnet bulge |
+| regent | Regent | Ashcombe | big luxury saloon, low slatted grille, coach line |
+| raijin | Raijin | Akatora (Japanese) | hybrid supercar, butterfly doors, floating blue blade, fixed wing |
+| kaiten | KaitenR | Akatora | light drift GT, riveted flares, ducktail |
+| thunderline | Thunderline | Vantor (American) | mid-engined V8, hood vents, twin bar tails, active wing |
+| overdrive | Overdrive | Vantor | supercharged muscle saloon, power dome |
+| ion | VoltaraIon | Voltara (electric) | EV hypercar, glass canopy, light bars, butterfly doors, active wing |
+| lumen | VoltaraLumen | Voltara | EV GT saloon, wrap-around light bar |
+| furia / kiba / pfeil / afterburn | Furia / Kiba / Pfeil / Afterburn | Fulmara / Akatora / Stahlberg / Vantor | superbikes (afterburn naked, supercharged) |
+| doro | DirtBike | Akatora | dirt bike, wire wheels, knobbly tyres |
+| drifter | Drifter | Vantor | V-twin cruiser |
+| wren | Wren | Skywright | high-wing prop plane (`_r0` propeller) |
+| altair | Altair | Skywright | twin-jet business jet (`_gear` retracts) |
+| starling | Starling | Skywright | two-seat air-show jet, civilian and unarmed (`_gear`) |
+| firefly | Firefly | Skywright | light helicopter (`_r0` main, `_r1` tail rotor) |
+| aurelia | Aurelia | Skywright | luxury twin-turbine helicopter (`_r0`, `_r1`) |
+| deckhand | FlatbedTow | - | flatbed tow truck (`_deck` tilts) |
+
+Extra rig kinds: 7 rotor / prop hub (radius = disc radius, width = spin axis 0 z / 1 y / 2 x, flag bits 2-4 = `_r<i>`),
+8 landing gear pivot (`_gear`), 9 active wing pivot (`_wing`), 10 deck pivot (`_deck`). The game: `ExoticKit` (wing,
+deck, scissor / butterfly doors), `AircraftView` (rotors, gear, wreck). Paints: `Round9Fleet.Paint`; liveries in
+`round9.LIVERIES` and `VehicleLibrary.liveries` (keep in step).

@@ -789,7 +789,7 @@ namespace NeonGateway
 
     public static class HelpHub
     {
-        public static readonly string[] Sections = { "Controls", "Jobs", "Heat & police", "Businesses", "Homes", "Stats", "City life", "Phone", "Tips" };
+        public static readonly string[] Sections = { "Controls", "Free play", "Jobs", "Heat & police", "Businesses", "Homes", "Stats", "City life", "Phone", "Tips" };
 
         public static readonly IReadOnlyList<HelpTopic> Topics = new[]
         {
@@ -797,7 +797,14 @@ namespace NeonGateway
             new HelpTopic("Controls", "Touch: on foot", "Left half walks, RUN sprints, PUNCH throws a jab. ENTER gets into the nearest car; EXIT gets out."),
             new HelpTopic("Controls", "Game controller", "Left stick drives or walks, right stick looks. Left trigger (or B) brakes, right trigger drifts or runs, A gets in or out, X punches, Y changes the radio station, Menu pauses, View opens the phone. In menus: d-pad to choose, A to select, B to go back. Touch the screen to switch back to touch controls."),
             new HelpTopic("Controls", "Menus", "The phone button (top right) opens the apps. The pause button has Instant Replay, Photo mode, Settings, Help, Restart and Quit."),
-            new HelpTopic("Jobs", "Taking a job", "Phone > JOBS lists street work (starts where you are), story jobs, Juno's chapter, races and the weekly Street Challenge. Texts in MESSAGES link straight to jobs."),
+            // Round 9: free play and loot (Loot/LootFeatures.cs).
+            new HelpTopic("Free play", "No story, your city", "There's no storyline to follow. Work the city however you like: side jobs, businesses, homes, races, and loot. The old story jobs are still in JOBS as optional classic jobs, in any order."),
+            new HelpTopic("Free play", "Keep it home", "Loot you pick up - cash bags, watches, jewellery, art, packages, a stolen car - is only yours once you store it at one of your homes (STORE YOUR LOOT at the door: that also saves). Killed or busted on the way and you lose what you're carrying."),
+            new HelpTopic("Free play", "Safes and stashes", "Break into mansions, houses, warehouses, stash houses and cabins. Every safe's code is written down somewhere in the same room: a note, a calendar with circled dates, the back of a photo, a sticky note under the lamp, a word on a painting or a book spine. Three wrong tries trip the alarm and the police arrive. Cash stashes (mattress, freezer, vent...) glow faintly when you're close and looking at them."),
+            new HelpTopic("Free play", "Stolen supercars", "Mansions and warehouses keep expensive cars in the drive. Get one to a home and choose: sell it to the chop shop, or pay papers & plates to keep it (always more than selling pays). Short on cash? Sell one of your other cars right there."),
+            new HelpTopic("Free play", "Junkyards, rebuilds and the impound", "Buy a wreck at a junkyard, tow it home and rebuild it stage by stage (frame, engine, body, paint: parts plus time) to sell at a profit or keep. Busted in your own car? It waits at the impound lot for a fee. Robbing the lot brings the whole force."),
+            new HelpTopic("Free play", "Rare watches and the fence", "Rumours in your texts and the news, collectors' riddles, trails of hidden clues and mansion vaults lead to rare Aubervane and Kairovant watches worth ¢100,000-¢500,000. Show them off in the case at home, or sell them, jewellery and art to the fence. Side jobs (LOOT app) pay clean cash."),
+            new HelpTopic("Jobs", "Taking a job", "Phone > JOBS lists street work (starts where you are), the classic jobs, Juno's jobs, races and the weekly Street Challenge - all optional, in any order. Phone > LOOT has the day's side jobs. Texts in MESSAGES link straight to jobs."),
             new HelpTopic("Jobs", "Checkpoints and retries", "Long jobs save a checkpoint after each objective (and every so often when you're not wanted). If a job fails you can retry from the last checkpoint or from the start, free of charge."),
             new HelpTopic("Jobs", "Getting paid", "Pay is the base price, a time bonus for every second left, a drift bonus, minus damage. Reputation unlocks better jobs."),
             new HelpTopic("Heat & police", "Heat stars", "Crashing into patrols, stealing cars and some jobs raise heat. One to five stars: more stars, more patrols, then roadblocks and PIT moves."),

@@ -60,6 +60,7 @@ namespace NeonGateway
 
         public ColliderBoxes(Chunks layout)
         {
+            ClimbWorld.BeginCity();   // Round 9 movement: these boxes are the climbable world too
             this.layout = layout;
             verts = new List<Vector3>[layout.Count];
             tris = new List<int>[layout.Count];
@@ -68,6 +69,7 @@ namespace NeonGateway
 
         public void Box(Vector3 min, Vector3 max)
         {
+            ClimbWorld.Box(min, max);   // Round 9 movement (Movement/ClimbWorld.cs)
             int i = layout.IndexAt((min.x + max.x) * 0.5f, (min.z + max.z) * 0.5f);
             var v = verts[i];
             var t = tris[i];

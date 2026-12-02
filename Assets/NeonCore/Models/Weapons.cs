@@ -4,41 +4,84 @@ using System.Linq;
 
 namespace NeonCore
 {
-    /// <summary>Weapons in Port Aurora. Names and models are invented.</summary>
-    public enum WeaponID { Bat, Pistol, Smg, Shotgun, Rifle }
+    /// <summary>Weapons in Solara State. Every maker and model name is invented.
+    /// Round 9: the first five are the Swift original's (their raw values and stats are unchanged); the rest are
+    /// appended so saved raw values never move. The last five are rare, found-only variants (`Arms.Info(w).Rare`).</summary>
+    public enum WeaponID
+    {
+        Bat, Pistol, Smg, Shotgun, Rifle,
+        // Round 9 (Combat/Arms.cs has the handling: magazine, reload, spread, recoil, class, maker).
+        TireIron, CompactPistol, HeavyPistol, Revolver, MachinePistol, AutoShotgun, Carbine, BattleRifle, MarksmanRifle,
+        // Round 9 rare variants: never sold, only found.
+        Dawnbreaker, Wraith, Frostline, Cinderhorn, Starling,
+    }
 
     public static class WeaponIDExtensions
     {
-        public static readonly WeaponID[] AllCases = { WeaponID.Bat, WeaponID.Pistol, WeaponID.Smg, WeaponID.Shotgun, WeaponID.Rifle };
+        public static readonly WeaponID[] AllCases =
+        {
+            WeaponID.Bat, WeaponID.Pistol, WeaponID.Smg, WeaponID.Shotgun, WeaponID.Rifle,
+            WeaponID.TireIron, WeaponID.CompactPistol, WeaponID.HeavyPistol, WeaponID.Revolver, WeaponID.MachinePistol,
+            WeaponID.AutoShotgun, WeaponID.Carbine, WeaponID.BattleRifle, WeaponID.MarksmanRifle,
+            WeaponID.Dawnbreaker, WeaponID.Wraith, WeaponID.Frostline, WeaponID.Cinderhorn, WeaponID.Starling,
+        };
+
+        static readonly string[] Raw =
+        {
+            "bat", "pistol", "smg", "shotgun", "rifle",
+            "tireiron", "compact", "heavypistol", "revolver", "machinepistol", "autoshotgun", "carbine", "battlerifle", "marksman",
+            "dawnbreaker", "wraith", "frostline", "cinderhorn", "starling",
+        };
 
         /// <summary>Swift raw value ("bat", "pistol", ...), used as the inventory/save key.</summary>
         public static string RawValue(this WeaponID w)
         {
-            switch (w)
-            {
-                case WeaponID.Bat: return "bat";
-                case WeaponID.Pistol: return "pistol";
-                case WeaponID.Smg: return "smg";
-                case WeaponID.Shotgun: return "shotgun";
-                default: return "rifle";
-            }
+            int i = (int)w;
+            return i >= 0 && i < Raw.Length ? Raw[i] : "rifle";
+        }
+
+        /// <summary>The weapon for a raw value, or null for an unknown one (a newer save's weapon).</summary>
+        public static WeaponID? FromRaw(string raw)
+        {
+            if (raw == null) return null;
+            for (int i = 0; i < Raw.Length; i++) if (Raw[i] == raw) return (WeaponID)i;
+            return null;
+        }
+
+        static readonly WeaponSpec[] Specs = BuildSpecs();
+
+        static WeaponSpec[] BuildSpecs()
+        {
+            var s = new WeaponSpec[Raw.Length];
+            // The Swift original's five (unchanged).
+            s[0] = new WeaponSpec(WeaponID.Bat, "Slugger bat", 1, 0.5, 52, Math.PI / 3, 0, 120, 0, 0, isMelee: true);
+            s[1] = new WeaponSpec(WeaponID.Pistol, "Ember 9 pistol", 1, 0.35, 420, Math.PI / 6, 120, 300, 24, 40);
+            s[2] = new WeaponSpec(WeaponID.Smg, "Rattler SMG", 1, 0.11, 360, Math.PI / 7, 300, 900, 60, 90);
+            s[3] = new WeaponSpec(WeaponID.Shotgun, "Breaker shotgun", 4, 0.85, 230, Math.PI / 4, 40, 1200, 8, 80);
+            s[4] = new WeaponSpec(WeaponID.Rifle, "Longshot rifle", 3, 1.2, 620, Math.PI / 10, 60, 1600, 10, 100);
+            // Round 9.
+            s[5] = new WeaponSpec(WeaponID.TireIron, "Tire iron", 1, 0.6, 50, Math.PI / 3, 0, 60, 0, 0, isMelee: true);
+            s[6] = new WeaponSpec(WeaponID.CompactPistol, "Wren 380 compact", 1, 0.28, 340, Math.PI / 6, 104, 240, 26, 35);
+            s[7] = new WeaponSpec(WeaponID.HeavyPistol, "Brakeman 45", 2, 0.5, 440, Math.PI / 7, 84, 650, 21, 55);
+            s[8] = new WeaponSpec(WeaponID.Revolver, "Thunderhead revolver", 2, 0.7, 480, Math.PI / 8, 48, 900, 12, 60);
+            s[9] = new WeaponSpec(WeaponID.MachinePistol, "Hornet machine pistol", 1, 0.075, 280, Math.PI / 6, 240, 1100, 60, 80);
+            s[10] = new WeaponSpec(WeaponID.AutoShotgun, "Tempest auto shotgun", 3, 0.32, 210, Math.PI / 4, 48, 2600, 12, 110);
+            s[11] = new WeaponSpec(WeaponID.Carbine, "Vanguard carbine", 2, 0.12, 560, Math.PI / 9, 210, 2400, 60, 120);
+            s[12] = new WeaponSpec(WeaponID.BattleRifle, "Ironclad battle rifle", 3, 0.16, 640, Math.PI / 10, 160, 3400, 40, 140);
+            s[13] = new WeaponSpec(WeaponID.MarksmanRifle, "Heron marksman rifle", 4, 0.9, 900, Math.PI / 14, 50, 4200, 10, 150);
+            // Rare variants (price = what a collector would pay; never sold in a shop).
+            s[14] = new WeaponSpec(WeaponID.Dawnbreaker, "Dawnbreaker revolver", 3, 0.6, 520, Math.PI / 8, 60, 6000, 12, 60);
+            s[15] = new WeaponSpec(WeaponID.Wraith, "Wraith machine pistol", 1, 0.07, 320, Math.PI / 6, 280, 5500, 60, 80);
+            s[16] = new WeaponSpec(WeaponID.Frostline, "Frostline marksman rifle", 5, 0.8, 1000, Math.PI / 16, 60, 9000, 10, 150);
+            s[17] = new WeaponSpec(WeaponID.Cinderhorn, "Cinderhorn shotgun", 4, 0.45, 240, Math.PI / 4, 56, 7000, 12, 110);
+            s[18] = new WeaponSpec(WeaponID.Starling, "Starling carbine", 3, 0.11, 600, Math.PI / 9, 240, 8000, 60, 120);
+            return s;
         }
 
         public static WeaponSpec Spec(this WeaponID w)
         {
-            switch (w)
-            {
-                case WeaponID.Bat:
-                    return new WeaponSpec(w, "Slugger bat", 1, 0.5, 52, Math.PI / 3, 0, 120, 0, 0, isMelee: true);
-                case WeaponID.Pistol:
-                    return new WeaponSpec(w, "Ember 9 pistol", 1, 0.35, 420, Math.PI / 6, 120, 300, 24, 40);
-                case WeaponID.Smg:
-                    return new WeaponSpec(w, "Rattler SMG", 1, 0.11, 360, Math.PI / 7, 300, 900, 60, 90);
-                case WeaponID.Shotgun:
-                    return new WeaponSpec(w, "Breaker shotgun", 4, 0.85, 230, Math.PI / 4, 40, 1200, 8, 80);
-                default:
-                    return new WeaponSpec(w, "Longshot rifle", 3, 1.2, 620, Math.PI / 10, 60, 1600, 10, 100);
-            }
+            int i = (int)w;
+            return Specs[i >= 0 && i < Specs.Length ? i : 4];
         }
 
         /// <summary>One-line description for the onboarding picker and the store.</summary>
@@ -50,7 +93,21 @@ namespace NeonCore
                 case WeaponID.Pistol: return "Reliable all-rounder. Easy to find ammo for.";
                 case WeaponID.Smg: return "Sprays fast at mid range. Eats ammo.";
                 case WeaponID.Shotgun: return "Huge hit up close. Slow to fire again.";
-                default: return "Reaches across a whole block. Slow and steady.";
+                case WeaponID.Rifle: return "Reaches across a whole block. Slow and steady.";
+                case WeaponID.TireIron: return "Heavy steel from the trunk. Never runs out.";
+                case WeaponID.CompactPistol: return "Small, light, quick to draw. Low punch.";
+                case WeaponID.HeavyPistol: return "Big rounds, real kick. Rewards a steady hand.";
+                case WeaponID.Revolver: return "Six rounds that hit hard. Slow to reload.";
+                case WeaponID.MachinePistol: return "A pistol that won't stop. Hard to hold on target.";
+                case WeaponID.AutoShotgun: return "Close-range power, as fast as you can pull.";
+                case WeaponID.Carbine: return "Accurate, controllable, good at any street range.";
+                case WeaponID.BattleRifle: return "Hits hard at long range. Heavy recoil.";
+                case WeaponID.MarksmanRifle: return "One careful shot across the block. Scope ready.";
+                case WeaponID.Dawnbreaker: return "Rare. A gilded revolver with a mirror finish.";
+                case WeaponID.Wraith: return "Rare. Built-in suppressor, smoke-grey finish.";
+                case WeaponID.Frostline: return "Rare. White-frost stock, the longest reach in the state.";
+                case WeaponID.Cinderhorn: return "Rare. Engraved ember receiver, tight spread.";
+                default: return "Rare. Pearl and violet, light as a pistol to hold.";
             }
         }
     }

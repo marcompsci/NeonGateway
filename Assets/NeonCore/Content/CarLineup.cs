@@ -5,12 +5,14 @@ using System.Linq;
 namespace NeonCore
 {
     /// <summary>Fictional car makers. Every brand and model is invented for Neon Getaway.</summary>
-    public enum CarBrand { Vesper, Kaze, Ironside, Halcyon, Brisa, Volta, Corvane, Aurora }
+    public enum CarBrand { Vesper, Kaze, Ironside, Halcyon, Brisa, Volta, Corvane, Aurora,
+        // Round 9 exotic makers (all invented): Italian-feel, German-feel, British-feel, Japanese-feel, American-feel, electric.
+        Fulmara, Stahlberg, Ashcombe, Akatora, Vantor, Voltara }
 
     public static class CarBrandExtensions
     {
         /// <summary>Display name (Swift raw value).</summary>
-        public static string DisplayName(this CarBrand b) => b == CarBrand.Aurora ? "Aurora Motor Works" : b.ToString();
+        public static string DisplayName(this CarBrand b) => b == CarBrand.Aurora ? "Aurora Motor Works" : b == CarBrand.Vantor ? "Vantor Motor Co." : b.ToString();
 
         public static string Tagline(this CarBrand b)
         {
@@ -23,13 +25,21 @@ namespace NeonCore
                 case CarBrand.Brisa: return "Tough 4x4s for every road in Solara.";
                 case CarBrand.Volta: return "Electric: instant shove, no gears, no fuel.";
                 case CarBrand.Corvane: return "Hand-built supercars from the coast.";
+                case CarBrand.Fulmara: return "Screaming V12s, scissor doors and red leather from the old hill-town works.";
+                case CarBrand.Stahlberg: return "Engineered to the millimetre: mid-engined precision and very fast saloons.";
+                case CarBrand.Ashcombe: return "Hand-stitched grand tourers with long bonnets and quiet manners.";
+                case CarBrand.Akatora: return "Featherweight, high-revving machines tuned on mountain passes.";
+                case CarBrand.Vantor: return "Big displacement, big tyres, big grins.";
+                case CarBrand.Voltara: return "Electric hypercars: silent, savage and instant.";
                 default: return "Everyday cars and vans for Port Aurora.";
             }
         }
     }
 
     /// <summary>How a car is drawn (top-down and side-on).</summary>
-    public enum BodyStyle { Coupe, Sedan, Van, Bike, CruiserBike, Muscle, Luxury, Suv, Ev, Supercar, Fastback, Finned, Wedge, Truck, Patrol }
+    public enum BodyStyle { Coupe, Sedan, Van, Bike, CruiserBike, Muscle, Luxury, Suv, Ev, Supercar, Fastback, Finned, Wedge, Truck, Patrol,
+        // Round 9.
+        Hypercar, GrandTourer, SportSedan, Superbike, DirtBike }
 
     /// <summary>Where a car comes from.</summary>
     public enum CarTier
@@ -123,6 +133,44 @@ namespace NeonCore
                          "A 1957 cruiser with tail fins and a two-tone roof. Three Street Challenge golds."),
             new CarEntry(VehicleID.Ombra, CarBrand.Corvane, CarTier.Legendary, BodyStyle.Wedge, 0, 0, 5,
                          "The 1972 wedge that made Corvane famous. Five Street Challenge golds."),
+            // Round 9 exotics (also found in mansion driveways and, rarely, in traffic in the hills).
+            new CarEntry(VehicleID.Brezza, CarBrand.Fulmara, CarTier.Dealer, BodyStyle.Supercar, 58_000, 5, 0,
+                         "A mid-engined V8 with a voice like a choir. Light, sharp, forgiving at the limit."),
+            new CarEntry(VehicleID.KreisR, CarBrand.Stahlberg, CarTier.Dealer, BodyStyle.Supercar, 52_000, 5, 0,
+                         "Rear-engined and razor-precise. Trail the brakes and it rotates on a coin."),
+            new CarEntry(VehicleID.Vierling, CarBrand.Stahlberg, CarTier.Dealer, BodyStyle.SportSedan, 34_000, 4, 0,
+                         "Four doors, four seats, twin turbos. The fastest way to take friends anywhere."),
+            new CarEntry(VehicleID.Sovereign, CarBrand.Ashcombe, CarTier.Dealer, BodyStyle.GrandTourer, 62_000, 5, 0,
+                         "A long-bonnet V12 grand tourer. Crosses Solara State in one sitting."),
+            new CarEntry(VehicleID.Regent, CarBrand.Ashcombe, CarTier.Dealer, BodyStyle.SportSedan, 46_000, 4, 0,
+                         "Hushed, huge and quicker than it has any right to be."),
+            new CarEntry(VehicleID.Raijin, CarBrand.Akatora, CarTier.Dealer, BodyStyle.Supercar, 66_000, 5, 0,
+                         "Hybrid supercar with butterfly doors. Electric shove out of every corner."),
+            new CarEntry(VehicleID.KaitenR, CarBrand.Akatora, CarTier.Dealer, BodyStyle.GrandTourer, 38_000, 4, 0,
+                         "Revs to the sky and slides on command. The drift crowd's favourite."),
+            new CarEntry(VehicleID.Thunderline, CarBrand.Vantor, CarTier.Dealer, BodyStyle.Supercar, 55_000, 5, 0,
+                         "A mid-engined V8 with a flat-plane bark. Stupidly fast in a straight line."),
+            new CarEntry(VehicleID.Overdrive, CarBrand.Vantor, CarTier.Dealer, BodyStyle.SportSedan, 31_000, 3, 0,
+                         "A supercharged family saloon that lights its rear tyres in third."),
+            new CarEntry(VehicleID.VoltaraLumen, CarBrand.Voltara, CarTier.Dealer, BodyStyle.Ev, 48_000, 4, 0,
+                         "An electric grand tourer: silent, sleek and brutal off the line."),
+            new CarEntry(VehicleID.Tempesta, CarBrand.Fulmara, CarTier.Exclusive, BodyStyle.Hypercar, 140_000, 5, 0,
+                         "The V12 hypercar: scissor doors, a wing that stands up under braking, and 12,000 rpm."),
+            new CarEntry(VehicleID.VoltaraIon, CarBrand.Voltara, CarTier.Exclusive, BodyStyle.Hypercar, 160_000, 5, 0,
+                         "Four motors, butterfly doors, no noise but a rising whine. Nothing in Solara is quicker."),
+            // Round 9 bikes.
+            new CarEntry(VehicleID.Furia, CarBrand.Fulmara, CarTier.Dealer, BodyStyle.Superbike, 22_000, 4, 0,
+                         "A red-blooded V4 superbike. Tuck in and hold on."),
+            new CarEntry(VehicleID.Kiba, CarBrand.Akatora, CarTier.Dealer, BodyStyle.Superbike, 19_000, 3, 0,
+                         "Inline-four, screaming to 14,000. Lifts its front wheel in three gears."),
+            new CarEntry(VehicleID.Pfeil, CarBrand.Stahlberg, CarTier.Dealer, BodyStyle.Superbike, 21_000, 4, 0,
+                         "Winglets, launch control, and German manners until you open it up."),
+            new CarEntry(VehicleID.Afterburn, CarBrand.Vantor, CarTier.Dealer, BodyStyle.Superbike, 18_000, 3, 0,
+                         "A supercharged naked bike. All torque, no manners."),
+            new CarEntry(VehicleID.DirtBike, CarBrand.Akatora, CarTier.Dealer, BodyStyle.DirtBike, 6_000, 1, 0,
+                         "Long travel, knobbly tyres. Wheelies on demand, hills for breakfast."),
+            new CarEntry(VehicleID.Drifter, CarBrand.Vantor, CarTier.Dealer, BodyStyle.CruiserBike, 14_000, 2, 0,
+                         "A low, long V-twin cruiser built for coast roads and sunsets."),
         };
 
         public static CarEntry? Entry(VehicleID model)

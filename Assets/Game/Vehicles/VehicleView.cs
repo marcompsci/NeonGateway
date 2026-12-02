@@ -44,6 +44,7 @@ namespace NeonGateway
         public Vector3 Handlebar { get; private set; }
         float handlebarHalf = 0.3f, wheelRadiusRig = 0.17f;
         readonly float wheelbase, springHz, springZeta, pitchGain, rollGain;
+        readonly float wheelFront, wheelRear;
         public bool IsBike => bike;
         public float Length => model.Bounds.size.z;
 
@@ -109,6 +110,7 @@ namespace NeonGateway
             seatRig = Seat;
             if (!bike) Seat += Vector3.down * 0.2f;
             wheelbase = zf > zr ? zf - zr : 2.6f;
+            wheelFront = zf > float.MinValue ? zf : 0.7f; wheelRear = zr < float.MaxValue ? zr : -0.7f;
             // Springs: sports cars stiff and quick, the saloon softer, the SUV and the van softest.
             switch (modelName)
             {
@@ -122,9 +124,27 @@ namespace NeonGateway
                 case "seabreeze": springHz = 1.1f; springZeta = 0.32f; pitchGain = 0.4f; rollGain = 0.7f; break;
                 case "aerin": springHz = 1.7f; springZeta = 0.55f; pitchGain = 0.22f; rollGain = 0.38f; break;
                 case "pipit": case "metrocab": springHz = 1.5f; springZeta = 0.45f; pitchGain = 0.32f; rollGain = 0.5f; break;
+                // Round 9: exotics sit stiff and flat, the saloons a touch softer, the tow truck like the other trucks.
+                case "tempesta": case "brezza": case "kreis": case "raijin": case "thunderline": case "ion": case "kaiten":
+                    springHz = 2.1f; springZeta = 0.6f; pitchGain = 0.16f; rollGain = 0.26f; break;
+                case "vierling": case "sovereign": case "regent": case "overdrive": case "lumen":
+                    springHz = 1.7f; springZeta = 0.52f; pitchGain = 0.24f; rollGain = 0.38f; break;
+                case "deckhand": springHz = 1.15f; springZeta = 0.4f; pitchGain = 0.4f; rollGain = 0.75f; break;
                 default: springHz = 1.6f; springZeta = 0.5f; pitchGain = 0.28f; rollGain = 0.45f; break;
             }
+            Exotic = ExoticKit.TryAttach(this, body, model);   // round 9: active wing, door style, deck (Vehicles/ExoticKit.cs)
         }
+
+        /// <summary>Round 9: the active wing / tilting deck and door style, or null for an ordinary car.</summary>
+        public ExoticKit Exotic { get; private set; }
+        /// <summary>Round 9: the sprung body (parts that ride with the suspension hang here).</summary>
+        public Transform BodyTransform => body;
+        /// <summary>Round 9: the car's own paint (parts like the wing share it).</summary>
+        public Material PaintMaterial => paint;
+        /// <summary>Round 9 (bikes): nose-up degrees about the rear contact (a wheelie), negative = a stoppie about the front.</summary>
+        public float Wheelie;
+        /// <summary>Round 9 (bikes): 0 sitting up ... 1 tucked in behind the screen (the rider follows).</summary>
+        public float Tuck;
 
         bool bike, hasWheelRig, hasEye, hasGauges;
         Vector3 eyeRig, speedoRig, tachoRig;
@@ -682,6 +702,7 @@ namespace NeonGateway
             TickWash(dt);
             if (split != null) UpdateParts(dt);
             Taco?.Tick(dt);
+            Exotic?.Tick(speed, braking, dt);
             UpdateNeedles(speed, dt);
         }
 
@@ -790,6 +811,14 @@ namespace NeonGateway
                 Root.transform.rotation = Quaternion.Euler(-groundPitch, yaw, lean);
                 body.localRotation = Quaternion.Euler(pitch, 0, 0);
                 body.localPosition = Vector3.zero;
+                if (Wheelie > 0.05f || Wheelie < -0.05f)
+                {
+                    // Round 9: pivot about the rear tyre's contact (wheelie) or the front's (stoppie).
+                    var contact = new Vector3(0f, 0f, Wheelie > 0f ? wheelRear : wheelFront);
+                    var before = Root.transform.TransformPoint(contact);
+                    Root.transform.rotation = Quaternion.Euler(-groundPitch - Wheelie, yaw, lean);
+                    Root.transform.position += before - Root.transform.TransformPoint(contact);
+                }
             }
             else
             {
@@ -916,6 +945,8 @@ namespace NeonGateway
         {
             ["meridian"] = (-0.85f, true), ["haulmark"] = (-0.25f, true), ["pipit"] = (-0.95f, true), ["bastion"] = (-0.85f, true),
             ["metrocab"] = (-0.85f, true), ["aerin"] = (-0.9f, true), ["seabreeze"] = (-0.95f, false),
+            // Round 9: the four-door fast saloons.
+            ["vierling"] = (-0.9f, true), ["regent"] = (-0.95f, true), ["overdrive"] = (-0.88f, true), ["lumen"] = (-0.95f, true),
         };
 
         static readonly Dictionary<string, Split> splits = new Dictionary<string, Split>();
@@ -963,7 +994,7 @@ namespace NeonGateway
             doorOpen[door] = value;
             if (doorOpen[door] > 0f) EnsureSplit();
             if (split != null && doorPivots[door] != null && split.Doors[door] != null)
-                doorPivots[door].localRotation = Quaternion.Euler(0f, -split.Doors[door].Side * 68f * doorOpen[door], 0f);
+                doorPivots[door].localRotation = ExoticKit.DoorRotation(ModelName, split.Doors[door].Side, doorOpen[door]);
         }
 
         /// <summary>Round 8: cut every side door (true) - before a passenger opens one - or go back to the driver-only
@@ -1127,7 +1158,7 @@ namespace NeonGateway
                 doorRenderers[d] = dgo.AddComponent<MeshRenderer>();
                 doorMats[d] = new Material[cut.Subs.Length];
                 doorPivots[d] = pivot;
-                pivot.localRotation = Quaternion.Euler(0f, -cut.Side * 68f * doorOpen[d], 0f);
+                pivot.localRotation = ExoticKit.DoorRotation(ModelName, cut.Side, doorOpen[d]);
             }
             if (split.Wheel != null)
             {

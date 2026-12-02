@@ -299,9 +299,13 @@ namespace NeonGateway
 
     /// <summary>What a button can do. Driving and on-foot actions only clash with others of the same context; Pause and
     /// Phone work everywhere; Back works in the menus.</summary>
-    public enum PadAction { DriveBrake, DriveBrakeAlt, DriveDrift, DriveExit, DriveRadio, DriveUse, FootRun, FootEnter, FootPunch, FootUse, FootRadio, Pause, Phone, MenuBack }
+    public enum PadAction { DriveBrake, DriveBrakeAlt, DriveDrift, DriveExit, DriveRadio, DriveUse, FootRun, FootEnter, FootPunch, FootUse, FootRadio, Pause, Phone, MenuBack,
+        // Round 9 (vehicles): appended so saved maps keep their meaning.
+        DriveNitro, FlyYawLeft, FlyYawRight, FlyGear, FlyView,
+        // Round 9 (movement): jump / vault / climb on foot.
+        FootJump }
 
-    public enum PadContext { Driving, OnFoot, Menus, Everywhere }
+    public enum PadContext { Driving, OnFoot, Menus, Everywhere, /* round 9 */ Flying }
 
     public static class PadMapRules
     {
@@ -332,12 +336,20 @@ namespace NeonGateway
                 case PadAction.FootRadio: return PadButton.North;
                 case PadAction.Pause: return PadButton.Start;
                 case PadAction.Phone: return PadButton.Select;
+                case PadAction.DriveNitro: return PadButton.West;
+                case PadAction.FlyYawLeft: return PadButton.LeftShoulder;
+                case PadAction.FlyYawRight: return PadButton.RightShoulder;
+                case PadAction.FlyGear: return PadButton.North;
+                case PadAction.FlyView: return PadButton.West;
+                case PadAction.FootJump: return PadButton.East;
                 default: return PadButton.East;
             }
         }
 
         public static PadContext Context(PadAction a) =>
-            a <= PadAction.DriveUse ? PadContext.Driving : a <= PadAction.FootRadio ? PadContext.OnFoot : a == PadAction.MenuBack ? PadContext.Menus : PadContext.Everywhere;
+            a == PadAction.FootJump ? PadContext.OnFoot :   // Round 9 movement
+            a == PadAction.DriveNitro ? PadContext.Driving : a > PadAction.DriveNitro ? PadContext.Flying
+            : a <= PadAction.DriveUse ? PadContext.Driving : a <= PadAction.FootRadio ? PadContext.OnFoot : a == PadAction.MenuBack ? PadContext.Menus : PadContext.Everywhere;
 
         public static bool Overlap(PadContext a, PadContext b) => a == b || a == PadContext.Everywhere || b == PadContext.Everywhere;
 
@@ -345,7 +357,7 @@ namespace NeonGateway
         public static bool Allowed(PadAction a, PadButton b)
         {
             var c = Context(a);
-            if (c == PadContext.Driving || c == PadContext.OnFoot) return true;
+            if (c == PadContext.Driving || c == PadContext.OnFoot || c == PadContext.Flying) return true;
             return b != PadButton.South && b != PadButton.DpadUp && b != PadButton.DpadDown && b != PadButton.DpadLeft && b != PadButton.DpadRight;
         }
 
@@ -430,12 +442,18 @@ namespace NeonGateway
                 case PadAction.FootRadio: return "Change station (on foot)";
                 case PadAction.Pause: return "Pause";
                 case PadAction.Phone: return "Phone";
+                case PadAction.DriveNitro: return "Nitro";
+                case PadAction.FlyYawLeft: return "Yaw left (flying)";
+                case PadAction.FlyYawRight: return "Yaw right (flying)";
+                case PadAction.FlyGear: return "Landing gear";
+                case PadAction.FlyView: return "Overlook camera";
+                case PadAction.FootJump: return "Jump / vault / climb";
                 default: return "Back";
             }
         }
 
         public static string ContextLabel(PadContext c) =>
-            c == PadContext.Driving ? "Driving" : c == PadContext.OnFoot ? "On foot" : c == PadContext.Menus ? "Menus" : "Everywhere";
+            c == PadContext.Driving ? "Driving" : c == PadContext.OnFoot ? "On foot" : c == PadContext.Menus ? "Menus" : c == PadContext.Flying ? "Flying" : "Everywhere";
     }
 
     // MARK: Haptics categories (phase 28)

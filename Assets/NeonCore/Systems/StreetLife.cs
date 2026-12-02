@@ -489,6 +489,7 @@ namespace NeonCore
                 else
                 {
                     var model = TrafficRules.Models[(s * 7 + 3) % TrafficRules.Models.Length];
+                    model = Round9Fleet.Street(model, slot.Position, (uint)(s * 7919 + nextVehicleID));   // round 9: rare exotics in rich areas
                     vi = Vehicles.Count;
                     Vehicles.Add(new CityVehicle(nextVehicleID++, model, model.Spec(), new VehicleState(slot.Position, slot.Heading), false));
                 }

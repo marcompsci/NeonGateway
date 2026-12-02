@@ -134,19 +134,22 @@ namespace NeonGateway
             world = new GameObject("World").transform;
             yield return (0.05f, "Building Port Aurora");
 
-            var builder = new CityBuilder(District.PortAurora, world);
+            CityBuilder.StateAround = StateWorld.Enabled;   // round 9: Solara State around the city (World/State)
+            var builder = new CityBuilder(StateWorld.Enabled ? District.Solara : District.PortAurora, world);
             builder.Build();
+            BuildState();
             cityBuilder = builder;
             yield return (0.3f, "Lighting the sky");
             sky = new Atmosphere(world, builder.NightGlow, builder.LampPositions);
             Camera = new ChaseCamera(world);
             Controls = new TouchControls(transform);
-            Hud = new Hud(Controls.Root, District.PortAurora);
+            Hud = new Hud(Controls.Root, StateWorld.Enabled ? District.Solara : District.PortAurora);
             Controls.Context += () => wantEnterExit = true;
             Controls.Punch += () => wantStrike = Strike.Jab;
             Controls.Look += d =>
             {
                 if (State != Mode.Playing || Frozen) return;
+                if (CombatLook(d)) return;   // Round 9: a weapon out: the drag aims (Combat/CombatFeatures.cs)
                 var s = Session.Settings;
                 Camera.Orbit(d.x * s.CameraSensitivity, (s.InvertLook ? d.y : -d.y) * 0.5f * s.CameraSensitivity);
             };
@@ -182,6 +185,8 @@ namespace NeonGateway
             yield return (0.75f, "Getting you dressed");
             player = new HumanView(PlayerLook(), world, true);
             InitAnimation();
+            InitCombat();   // Round 9 (Combat/CombatFeatures.cs): weapons, aiming, Heartline, crews, police response
+            InitMovement();   // Round 9 (Movement/MovementFeatures.cs): JUMP, feet on roofs
             sky.SetHour(hour);
             Session.SettingsChanged += ApplySettings;
             ApplySettings();
@@ -232,7 +237,7 @@ namespace NeonGateway
         // MARK: Modes and overlays
 
         /// <summary>The street waits: paused, phone or results open, a settings panel, or making a character.</summary>
-        public bool Frozen => State == Mode.Creating || Pause.IsOpen || Phone.IsOpen || Results.IsOpen || Settings.IsOpen || Photo.IsOpen || JobCam.Active || TaxiRiding || ReplayActive || LifeFrozen || SocialFrozen || HustleFrozen || World7Frozen;
+        public bool Frozen => State == Mode.Creating || Pause.IsOpen || Phone.IsOpen || Results.IsOpen || Settings.IsOpen || Photo.IsOpen || JobCam.Active || TaxiRiding || ReplayActive || LifeFrozen || SocialFrozen || HustleFrozen || World7Frozen || LootFrozen;
         public bool Paused => Pause.IsOpen;
 
         void EnterTitle()
@@ -379,10 +384,11 @@ namespace NeonGateway
         void NewCity()
         {
             var p = Session.Progress;
-            City = new City(District.PortAurora, GameCoreSpawns.SafehouseRoad, p.SelectedModel, p.Upgrades, seed: 7,
+            City = new City(StateWorld.Enabled ? District.Solara : District.PortAurora, GameCoreSpawns.SafehouseRoad, p.SelectedModel, p.Upgrades, seed: 7,
                             parked: District.RegionParked, pickups: District.RegionPickups, dealer: District.RegionDealer, traffic: 14);
             // Round 5: signals, crosswalks, kerbside parking, buses and Harbor Patrol tactics (Meta/StreetLifeFeatures.cs).
             City.EnableStreetLife();
+            EnableMovement9();   // Round 9 (Movement/MovementFeatures.cs): climbing, parkour, weighty locomotion
             CityBuiltRound5();
             ownedSlot[0] = p.SelectedVehicle;
             PrepareOwned(0);
@@ -450,8 +456,11 @@ namespace NeonGateway
             else accumulator = 0;
 
             FeaturesTick(dt);
+            CombatTick(frozen ? 0f : dt, dt);   // Round 9: before the views are posed
             Sync(frozen ? 0f : dt, dt);
+            StateTick();   // round 9: stream Solara State around the camera (World/State/StateFeatures.cs)
             FeaturesLateTick(frozen ? 0f : dt, dt);
+            CombatLate(frozen ? 0f : dt, dt);   // Round 9: the aim camera, armed people, effects, HUD
             UxLateTick(frozen ? 0f : dt, dt);
             lampTimer -= dt;
             if (lampTimer <= 0) { lampTimer = 0.5f; sky.UpdateLamps(Camera.Cam.transform.position); }
@@ -504,6 +513,8 @@ namespace NeonGateway
         void Step()
         {
             BoatPreStep();   // Round 7 (Meta/WaterFeatures.cs): drives a rented boat; the street's player then waits ashore
+            MovementInput();   // Round 9 (Movement/MovementFeatures.cs): JUMP, fists-up stance, flying knees
+            FlightPreStep();   // Round 9 (Aircraft/FlightFeatures.cs): flies an aircraft; the street's player waits below
             bool input = State == Mode.Playing;
             // On the board (the skate plaza) the punch button pops a trick instead.
             var actions = input ? new CityActions(enterExit: wantEnterExit, strike: City.OnBoard ? null : wantStrike,
@@ -520,6 +531,8 @@ namespace NeonGateway
             // Getting in or out of a vehicle (or up off the ground): the controls wait for the body.
             if (input && AnimHoldsInput) vin = car != null ? new VehicleInput(brake: 1) : VehicleInput.Idle;
             if (OnWater) vin = VehicleInput.Idle;   // Round 7: aboard a boat
+            if (Flying) vin = VehicleInput.Idle;    // Round 9: in an aircraft
+            else if (car != null && input) { vin.Boost = NitroHeld; vin.Drift |= ScriptDrift9; }   // Round 9: NITRO (Vehicles/Vehicles9Features.cs)
             inputSteer = (float)vin.Steer;
             inputSteerThrottle = (float)vin.Throttle;
             Audio.SetThrottle((float)vin.Throttle);
@@ -535,6 +548,7 @@ namespace NeonGateway
             if (City.CurrentVehicle != null && car != null) tutorialDriven += (City.CurrentVehicle.State.Position - before).Length;
             Hud.Events(events);
             Audio.Events(events);
+            CombatEvents(events);   // Round 9: officers' shots as tracers, officers down count
             if (State == Mode.Playing) Missions.Step(VehicleDynamics.FixedStep);
             for (int i = 0; i < events.Count; i++)
             {
@@ -549,9 +563,9 @@ namespace NeonGateway
                 {
                     bool busted = e.Kind == CityEventKind.Busted;
                     Missions.End(busted ? MissionOutcome.Busted : MissionOutcome.KnockedOut);
-                    int fee = Session.ChargeFee(e.Kind);
+                    int fee = CombatPenalty(busted);   // Round 9: killed ¢1,000 (hospital); busted ¢1,000 + ¢2,500 bail
                     if (Results.IsOpen) Results.AddFee(fee);
-                    Hud.Toast((busted ? "BUSTED" : "KNOCKED OUT") + (fee > 0 ? $"  −{Ui.Credits(fee)}" : ""), Ui.Danger);
+                    Hud.Toast((busted ? "BUSTED" : "DOWN") + (fee > 0 ? $"  −{Ui.Credits(fee)}" : ""), Ui.Danger);
                     Recovering = 2.5f;
                     break;
                 }
@@ -566,6 +580,7 @@ namespace NeonGateway
         void Recover()
         {
             Recovering = 0;
+            if (CombatRecover()) return;   // Round 9: wake at the hospital or outside the jail
             var home = HomeNow;
             City.Respawn(Homes.Spawn(home, City.District));
             ParkOwnCar(home);
@@ -747,6 +762,7 @@ namespace NeonGateway
                 case VehicleID.Seabreeze: return "seabreeze";
                 case VehicleID.Vandal: return "vexa";
                 default:
+                    if (Round9Fleet.Model(id) is string r9) return r9;   // round 9: exotics, bikes, aircraft, the flatbed
                     var n = VehicleLibrary.Names;
                     return n[((int)id * 7 + 3) % (n.Length - 2)];
             }
@@ -767,6 +783,7 @@ namespace NeonGateway
             if (v.Model == VehicleID.TowTruck) return new Color(0.95f, 0.62f, 0.08f);
             if (v.Model == VehicleID.Scooter) return new Color(0.9f, 0.2f, 0.3f);
             if (v.Owned) return new Color(0.55f, 0.04f, 0.08f);
+            if (Round9Fleet.Model(v.Model) != null) return Vehicles9Paint(v.Model);   // round 9 factory paints
             return Palette[(int)(unchecked((uint)v.Id * 2654435761u) % (uint)Palette.Length)];
         }
 
@@ -913,8 +930,10 @@ namespace NeonGateway
                 Camera.Cam.fieldOfView = 42f;
                 Camera.Snap();
             }
+            else if (State == Mode.Playing && PoseLoot(realDt)) { }   // Round 9: inside a building you broke into (Loot/LootFeatures.cs)
             else if (State == Mode.Playing && PoseLife(realDt)) { }   // Round 6: inside a room, or a street activity
             else if (State == Mode.Playing && PoseBoat(dt, realDt)) { }   // Round 7: on a rented boat (Meta/WaterFeatures.cs)
+            else if (State == Mode.Playing && PoseFlight(dt, realDt)) { }   // Round 9: flying (Aircraft/FlightFeatures.cs)
             else if (car != null && cityCar != null)
             {
                 player.AirLift = 0f;
@@ -931,8 +950,9 @@ namespace NeonGateway
                 float speed = Units.Speed(f.Speed);
                 var motion = speed > 2.6f ? HumanMotion.Run : speed > 0.2f ? HumanMotion.Walk : HumanMotion.Stand;
                 if (punchTimer > 0) motion = HumanMotion.Punch;
-                var pos = Units.ToWorld(f.Position, CityBuilder.Kerb * KerbAt(f.Position) + WorldGround.HeightSim(f.Position));   // round 7: raised canyon road
+                var pos = Units.ToWorld(f.Position, CityBuilder.Kerb * KerbAt(f.Position) + WorldGround.CanyonSim(f.Position));   // round 7: raised canyon road (round 9: the state's ground is in KerbAt)
                 player.AirLift = SkateAirHeight;   // the rider leaves the ground with the board
+                pos = MovementPose(pos, dt);   // Round 9 (Movement/MovementFeatures.cs): roofs, walls, parkour poses
                 var focus = PosePlayerOnFoot(pos, Units.Yaw(f.Heading), speed, motion, dt);
                 if (State == Mode.Title) TitleCamera(pos, realDt);
                 else Camera.Follow(focus, Units.Yaw(f.Heading), speed, true, 0, Mathf.Max(dt, 0.0001f));
@@ -962,7 +982,8 @@ namespace NeonGateway
         float KerbAt(Vec2 p)
         {
             var k = City.District.Tile(p);
-            return k == TileKind.Sidewalk || k == TileKind.Plaza ? 1f : 0f;
+            // Round 9: out in Solara State the ground has height (as a multiple of the kerb, which every caller applies).
+            return (k == TileKind.Sidewalk || k == TileKind.Plaza ? 1f : 0f) + StateWorld.GroundSim(p) / CityBuilder.Kerb;
         }
 
         public void NotePunch() => punchTimer = 0.35f;

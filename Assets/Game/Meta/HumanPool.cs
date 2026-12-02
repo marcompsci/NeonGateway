@@ -33,7 +33,7 @@ namespace NeonGateway
 
         public void Release(HumanView h)
         {
-            if (h == null) return;
+            if (h == null || h.Root == null) return;   // destroyed with its scene: nothing to keep
             h.Root.SetActive(false);
             free.Push(h);
         }

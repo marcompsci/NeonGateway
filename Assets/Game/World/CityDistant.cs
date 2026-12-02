@@ -51,7 +51,7 @@ namespace NeonGateway
             var b = new GlowBuilder();
             var rng = new System.Random(77);
             int n = 0;
-            for (int i = 0; i < 2600; i++)
+            for (int i = 0; i < (StateAround ? 0 : 2600); i++)   // round 9: the state's own towns light the far shore
             {
                 float x = -1600f + (float)rng.NextDouble() * (Width + 2800f);
                 float depth = Mathf.Pow((float)rng.NextDouble(), 1.8f) * 700f;

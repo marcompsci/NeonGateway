@@ -35,6 +35,58 @@ namespace NeonCore
         JetSki,
         /// <summary>A small open speedboat (bow rider): faster flat out, wider turns.</summary>
         Speedboat,
+        // Round 9 (vehicles agent): invented exotics. Appended only - saves store these numbers. See CarLineup / Round9Fleet.
+        /// <summary>Fulmara Tempesta: V12 hypercar, scissor doors, active wing.</summary>
+        Tempesta,
+        /// <summary>Fulmara Brezza: mid-engined V8 supercar.</summary>
+        Brezza,
+        /// <summary>Stahlberg Kreis R: track-bred rear-engined supercar.</summary>
+        KreisR,
+        /// <summary>Stahlberg Vierling: four-door fast saloon.</summary>
+        Vierling,
+        /// <summary>Ashcombe Sovereign: long-bonnet V12 grand tourer.</summary>
+        Sovereign,
+        /// <summary>Ashcombe Regent: big, quick luxury saloon.</summary>
+        Regent,
+        /// <summary>Akatora Raijin: hybrid supercar with butterfly doors.</summary>
+        Raijin,
+        /// <summary>Akatora Kaiten R: light, high-revving GT coupe.</summary>
+        KaitenR,
+        /// <summary>Vantor Thunderline: American mid-engined V8 supercar.</summary>
+        Thunderline,
+        /// <summary>Vantor Overdrive: supercharged muscle saloon.</summary>
+        Overdrive,
+        /// <summary>Voltara Ion: electric hypercar, butterfly doors.</summary>
+        VoltaraIon,
+        /// <summary>Voltara Lumen: electric grand-touring saloon.</summary>
+        VoltaraLumen,
+        // Round 9 bikes.
+        /// <summary>Fulmara Furia 1200 superbike.</summary>
+        Furia,
+        /// <summary>Akatora Kiba RR superbike.</summary>
+        Kiba,
+        /// <summary>Stahlberg Pfeil S superbike.</summary>
+        Pfeil,
+        /// <summary>Vantor Afterburn superbike.</summary>
+        Afterburn,
+        /// <summary>Akatora Doro 450 dirt bike.</summary>
+        DirtBike,
+        /// <summary>Vantor Drifter 1800 cruiser.</summary>
+        Drifter,
+        // Round 9 aircraft (flown, not driven: see NeonCore.Flight). Never on the street sim.
+        /// <summary>Skywright Wren 180: four-seat high-wing prop plane.</summary>
+        Wren,
+        /// <summary>Skywright Altair 7: twin-engined business jet.</summary>
+        Altair,
+        /// <summary>Skywright Starling: two-seat air-show jet (civilian, unarmed).</summary>
+        Starling,
+        /// <summary>Skywright Firefly: light two-seat helicopter.</summary>
+        Firefly,
+        /// <summary>Skywright Aurelia 9: big luxury twin-turbine helicopter.</summary>
+        Aurelia,
+        // Round 9 tow work.
+        /// <summary>A flatbed (rollback) tow truck. TowTruck is the wheel-lift one.</summary>
+        FlatbedTow,
     }
 
     public static class VehicleIDExtensions
@@ -47,6 +99,10 @@ namespace NeonCore
             VehicleID.Vesper, VehicleID.Dorado, VehicleID.Ridgeback, VehicleID.Flicker, VehicleID.Kestrel,
             VehicleID.Bruiser, VehicleID.Solace, VehicleID.Summit, VehicleID.Arc, VehicleID.Razor, VehicleID.Vandal,
             VehicleID.RazorNoir, VehicleID.KestrelMidnight, VehicleID.Stormhawk, VehicleID.Seabreeze, VehicleID.Ombra,
+            // Round 9 exotics and bikes.
+            VehicleID.Tempesta, VehicleID.Brezza, VehicleID.KreisR, VehicleID.Vierling, VehicleID.Sovereign, VehicleID.Regent,
+            VehicleID.Raijin, VehicleID.KaitenR, VehicleID.Thunderline, VehicleID.Overdrive, VehicleID.VoltaraIon, VehicleID.VoltaraLumen,
+            VehicleID.Furia, VehicleID.Kiba, VehicleID.Pfeil, VehicleID.Afterburn, VehicleID.DirtBike, VehicleID.Drifter,
         };
 
         public static VehicleSpec Spec(this VehicleID id)
@@ -75,14 +131,22 @@ namespace NeonCore
                 case VehicleID.Scooter: return VehicleSpec.Scooter;
                 case VehicleID.JetSki: return VehicleSpec.JetSki;
                 case VehicleID.Speedboat: return VehicleSpec.Speedboat;
-                default: return VehicleSpec.Ombra;
+                case VehicleID.Ombra: return VehicleSpec.Ombra;
+                default: return Round9Fleet.Spec(id);
             }
         }
 
-        public static bool IsMotorcycle(this VehicleID id) => id == VehicleID.Flicker || id == VehicleID.Vandal || id == VehicleID.Scooter;
+        public static bool IsMotorcycle(this VehicleID id) => id == VehicleID.Flicker || id == VehicleID.Vandal || id == VehicleID.Scooter
+            || (id >= VehicleID.Furia && id <= VehicleID.Drifter);
+
+        /// <summary>Round 9: planes, jets and helicopters (flown with NeonCore.Flight, never stepped by the street sim).</summary>
+        public static bool IsAircraft(this VehicleID id) => id >= VehicleID.Wren && id <= VehicleID.Aurelia;
+
+        /// <summary>Round 9: helicopters among the aircraft.</summary>
+        public static bool IsHelicopter(this VehicleID id) => id == VehicleID.Firefly || id == VehicleID.Aurelia;
 
         /// <summary>Round 5 service vehicles: lent for jobs or driven by the city, never kept or sold.</summary>
-        public static bool IsService(this VehicleID id) => id == VehicleID.Bus || id == VehicleID.TowTruck || id == VehicleID.Scooter;
+        public static bool IsService(this VehicleID id) => id == VehicleID.Bus || id == VehicleID.TowTruck || id == VehicleID.Scooter || id == VehicleID.FlatbedTow;
 
         /// <summary>Big freight rigs: slow to start, can't drift, can't be kept.</summary>
         public static bool IsTruck(this VehicleID id) => id == VehicleID.Hauler;
@@ -102,8 +166,9 @@ namespace NeonCore
                 case VehicleID.TowTruck:
                 case VehicleID.Scooter:
                 case VehicleID.JetSki:
-                case VehicleID.Speedboat: return 0;
-                default: return CarLineup.Entry(id)?.Price ?? 0;
+                case VehicleID.Speedboat:
+                case VehicleID.FlatbedTow: return 0;
+                default: return id.IsAircraft() ? Round9Fleet.AircraftPrice(id) : CarLineup.Entry(id)?.Price ?? 0;
             }
         }
     }
@@ -197,14 +262,17 @@ namespace NeonCore
         public bool Drift;
         /// <summary>On foot with the stick: direction to move in (+y = north), length 0...1. null = tank pads.</summary>
         public Vec2? Move;
+        /// <summary>Round 9: NITRO held (ArcadeDrive spends the boost meter).</summary>
+        public bool Boost;
         /// <summary>On foot: SPRINT held.</summary>
         public bool Sprint;
         /// <summary>On foot: AIM held.</summary>
         public bool Aim;
 
         public VehicleInput(double throttle = 0, double brake = 0, double steer = 0, bool drift = false,
-                            Vec2? move = null, bool sprint = false, bool aim = false)
+                            Vec2? move = null, bool sprint = false, bool aim = false, bool boost = false)
         {
+            Boost = boost;
             Throttle = throttle;
             Brake = brake;
             Steer = steer;
@@ -218,7 +286,7 @@ namespace NeonCore
 
         public bool Equals(VehicleInput o) =>
             Throttle == o.Throttle && Brake == o.Brake && Steer == o.Steer && Drift == o.Drift
-            && Nullable.Equals(Move, o.Move) && Sprint == o.Sprint && Aim == o.Aim;
+            && Nullable.Equals(Move, o.Move) && Sprint == o.Sprint && Aim == o.Aim && Boost == o.Boost;
         public override bool Equals(object obj) => obj is VehicleInput o && Equals(o);
         public override int GetHashCode() => HashCode.Combine(Throttle, Brake, Steer, Drift, Move, Sprint, Aim);
         public static bool operator ==(VehicleInput a, VehicleInput b) => a.Equals(b);

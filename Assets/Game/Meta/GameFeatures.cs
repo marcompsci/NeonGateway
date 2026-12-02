@@ -50,6 +50,13 @@ namespace NeonGateway
         partial void StreetTickEvents(float dt);
         partial void TickEvents(float dt);
         partial void LateEvents(float dt, float realDt);
+        // Round 9 loot hooks (implemented in Loot/LootFeatures.cs).
+        partial void InitLoot();
+        partial void CloseLoot();
+        partial void ResetLoot();
+        partial void StreetTickLoot(float dt);
+        partial void TickLoot(float dt);
+        partial void StepLoot(List<CityEvent> events);
 
         void InitFeatures()
         {
@@ -68,6 +75,8 @@ namespace NeonGateway
             InitHustle();   // Round 7 (Meta/HustleFeatures.cs)
             InitSocial();   // Round 7 (Meta/SocialFeatures.cs): friends, the dog, photo stickers, challenges
             InitEvents();   // Round 8 (Meta/EventsFeatures.cs): weather events, festival, night market, league, helicopter, stunts, tags, calendar
+            InitLoot();   // Round 9 (Loot/LootFeatures.cs): safes, stashes, side jobs, stolen cars, junkyards, watches, keep it home
+            InitVehicles9();   // Round 9 (Vehicles/Vehicles9Features.cs): arcade handling, nitro, exotics, bikes, aircraft, towing
             Photo.FilterChanged += f => sky.SetGrade(f);
             Photo.CaptureTapped += () => CapturePhoto();
             Photo.Closed += () =>
@@ -94,6 +103,8 @@ namespace NeonGateway
             CloseHustle();
             CloseSocial();
             CloseEvents();
+            CloseLoot();   // Round 9
+            CloseVehicles9();
         }
 
         /// <summary>A new game rebuilds the city: forget per-car state and effects.</summary>
@@ -111,6 +122,8 @@ namespace NeonGateway
             ResetHustle();
             ResetSocial();
             ResetEvents();
+            ResetLoot();   // Round 9
+            ResetVehicles9();
             RefreshHomes();
         }
 
@@ -139,6 +152,7 @@ namespace NeonGateway
             // Round 7: the shoulder button uses the place prompt on screen (go inside, eat, gym, court, fishing, meet).
             if (Pad.Use && LifeUi != null && LifeUi.PromptShown != null) UseLifePrompt();
             else if (Pad.Use && HustleUi != null && HustleUi.PromptShown != null) UseHustlePrompt();   // Round 7: pitch, fuel, truck, tow
+            else if (Pad.Use && LootUi != null && LootUi.PromptShown != null) UseLootPrompt();   // Round 9: break in, safes, stashes, keep or sell
             if (Pad.Look != Vector2.zero)
             {
                 var s = Session.Settings;
@@ -161,8 +175,10 @@ namespace NeonGateway
             StreetTickLifeSim(dt);
             StreetTickWorld7(dt);
             StreetTickHustle(dt);
+            StreetTickVehicles9(dt);   // Round 9
             StreetTickSocial(dt);
             StreetTickEvents(dt);   // Round 8
+            StreetTickLoot(dt);   // Round 9
             wearClock += dt;
             if (wearClock >= 5f)
             {
@@ -180,6 +196,8 @@ namespace NeonGateway
             TickWorld7(dt);
             TickHustle(dt);
             TickEvents(dt);   // Round 8: before the weather view (storms force the rain)
+            TickLoot(dt);   // Round 9: loot prompts, rooms, the alarm
+            TickVehicles9(dt);   // Round 9
             SocialUi.Tick(dt);
             Decor.Tick(dt);
             Weather.Tick(dt, Camera.Cam, Session.Progress.PlaytimeSeconds, s.ClearWeatherOnly, reducedMotion);
@@ -221,6 +239,7 @@ namespace NeonGateway
             LateWorld7(dt);
             LateSocial(dt, realDt);
             LateEvents(dt, realDt);   // Round 8: the helicopter, rival ghosts, a car in the air
+            LateVehicles9(dt, realDt);   // Round 9: nitro HUD, camera kick, tow, bikes, aircraft, sky
             Fx.Tick(dt, Camera.Cam);
             var cam = Camera.Cam;
             if (Photo.IsOpen) { Photo.Drive(cam); return; }
@@ -281,8 +300,10 @@ namespace NeonGateway
             if (City.Stats.Knocks != lastKnocks) { if (carIndex >= 0 && ownedSlot.ContainsKey(carIndex)) wearKnocks += City.Stats.Knocks - lastKnocks; lastKnocks = City.Stats.Knocks; }
 
             StepRound5(events);
+            StepVehicles9(carIndex, events);   // Round 9: near misses, slipstream, tow, bike crash
             StepLifeSim(events);
             StepHustle(events);
+            StepLoot(events);   // Round 9: stolen loot cars, carried loot lost on a bust or knockout
             for (int i = 0; i < events.Count; i++)
             {
                 var e = events[i];

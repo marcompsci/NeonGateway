@@ -30,6 +30,10 @@ namespace NeonGateway
         Segmented language, hapticLevel;
         NeonSwitch allApps, hapticCrashes, hapticPunches, hapticUi, hapticEvents;
         NeonSlider touchScale, touchOpacity;
+        // Round 9: Settings › Game Center (Online/GameCenterService.cs).
+        UnityEngine.UI.Text gcStatus;
+        /// <summary>The Game Center row's line as shown (the smoke test reads it).</summary>
+        public string GameCenterStatus => gcStatus != null ? gcStatus.text : "";
         /// <summary>REMAP CONTROLLER BUTTONS was tapped (Bootstrap opens the remap screen).</summary>
         public event Action RemapRequested;
 
@@ -89,6 +93,7 @@ namespace NeonGateway
             touchScale = Ui.Slider(list, "Touch button size", u.TouchScale, v => session.ChangeUx(x => x.TouchScale = Mathf.Round(v * 20f) / 20f), UxPrefs.MinTouchScale, UxPrefs.MaxTouchScale);
             touchOpacity = Ui.Slider(list, "Touch button opacity", u.TouchOpacity, v => session.ChangeUx(x => x.TouchOpacity = Mathf.Round(v * 20f) / 20f), UxPrefs.MinTouchOpacity, UxPrefs.MaxTouchOpacity);
             Ui.Button(list, "REMAP CONTROLLER BUTTONS", Ui.Teal, () => RemapRequested?.Invoke(), 26, 70);
+            CombatSettings.Build(list);   // Round 9: Settings › Aiming (UI/CombatPanels.cs)
 
             // Round 8 (phase 25): the phone's apps arrive as you play; this shows them all at once.
             Ui.Heading(list, "Phone", Ui.Magenta, 32);
@@ -120,8 +125,14 @@ namespace NeonGateway
             subtitles = Ui.Switch(list, "Subtitles for sounds and radio", s.Subtitles, v => session.ChangeSettings(x => x.Subtitles = v));
             Ui.Body(list, "Game controllers work too: drive, walk and use every menu with one connected.", 22);
 
+            // Round 9 (phase 29): Game Center, optional (Apple's service: leaderboards and achievements only).
+            Ui.Heading(list, "Game Center", Ui.Magenta, 32);
+            gcStatus = Ui.Body(list, GameCenterService.StatusLine(), 22);
+            Ui.Button(list, "OPEN GAME CENTER", Ui.Teal, () => { GameCenterService.Open(); RefreshGameCenter(); }, 26, 70);
+            GameCenterService.Changed += RefreshGameCenter;
+
             Ui.Heading(list, "About", Ui.Magenta, 32);
-            Ui.Body(list, "Neon Getaway is played offline. No accounts, no ads, nothing leaves your phone. Your progress is saved on this device.", 22);
+            Ui.Body(list, "Neon Getaway is played offline. No ads, no tracking, no data collected by us. If you sign in to Game Center, your scores and achievements go to Apple's Game Center; nothing else leaves your phone. Your progress is saved on this device.", 22);
             // Round 8: the in-app error log (Core/CrashGuard.cs), refreshed each time Settings opens.
             errorLog = Ui.Body(list, CrashGuard.AboutText(), 20);
             Ui.Button(list, "CLEAR ERROR LOG", Ui.Teal, () => { CrashGuard.Clear(); errorLog.text = CrashGuard.AboutText(); }, 24, 60);
@@ -141,6 +152,8 @@ namespace NeonGateway
             hapticCrashes.Set(u.HapticCrashes); hapticPunches.Set(u.HapticPunches); hapticUi.Set(u.HapticUi); hapticEvents.Set(u.HapticEvents);
             touchScale.Set(u.TouchScale); touchOpacity.Set(u.TouchOpacity);
             batterySaver.Set(PowerMode.BatterySaver); errorLog.text = CrashGuard.AboutText();   // Round 8
+            CombatSettings.Refresh();   // Round 9
+            RefreshGameCenter();   // Round 9
             Fader.Rt.SetAsLastSibling();
             Fader.Show(true);
         }
@@ -168,6 +181,8 @@ namespace NeonGateway
         public void ScriptChooseLanguage(int i) => language.Click(i);
         public void ScriptChooseHaptics(int i) => hapticLevel.Click(i);
         public void ScriptToggleAllApps() => allApps.Toggle();
+
+        void RefreshGameCenter() { if (gcStatus != null) gcStatus.text = GameCenterService.StatusLine(); }
 
         static int LanguageIndex(string pref) => pref == "en" ? 1 : pref == "es" ? 2 : 0;
         int HapticIndex() => session.Settings.Haptics ? (session.Ux.HapticLevel <= 1 ? 1 : 2) : 0;

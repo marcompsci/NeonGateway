@@ -16,6 +16,11 @@ namespace NeonGateway.EditorTools
     ///   - An app-level privacy manifest: no tracking, no data collected, and UserDefaults
     ///     (PlayerPrefs and the save bridge) declared with reason CA92.1.
     ///   - The App Store category (racing games), as the Swift app had.
+    ///   - Round 9: GameKit linked (Plugins/iOS/NGGameCenter.mm). The Game Center entitlement
+    ///     (com.apple.developer.game-center) and Info.plist NGGameCenter = YES are added ONLY when the flag file
+    ///     Logs/enable_game_center exists in the project folder on the Mac (default off: the "Neon Getaway Dev"
+    ///     profile must include Game Center first, or signing fails). Without the flag the build has no entitlement,
+    ///     NGGameCenter = NO and the game never calls GameKit (docs/GAME_CENTER_SETUP.md).
     /// </summary>
     public static class NGPostBuild
     {
@@ -47,6 +52,13 @@ namespace NeonGateway.EditorTools
 </plist>
 ";
 
+        /// <summary>Round 9: the flag file that switches Game Center on for a build (project folder relative).</summary>
+        public const string GameCenterFlag = "Logs/enable_game_center";
+        public const string GameCenterEntitlement = "com.apple.developer.game-center";
+        public const string DefaultEntitlements = "Unity-iPhone/NeonGetaway.entitlements";
+
+        public static bool GameCenterEnabled => File.Exists(Path.Combine(Directory.GetCurrentDirectory(), GameCenterFlag));
+
         [PostProcessBuild(100)]
         public static void OnPostprocessBuild(BuildTarget target, string path)
         {
@@ -69,6 +81,9 @@ namespace NeonGateway.EditorTools
                     atsDict.values.Remove(key);
                 if (atsDict.values.Count == 0) root.values.Remove("NSAppTransportSecurity");
             }
+            // Round 9: the plugin reads this to know whether Game Center is on in this build.
+            bool gameCenter = GameCenterEnabled;
+            root.SetBoolean("NGGameCenter", gameCenter);
             plist.WriteToFile(plistPath);
 
             File.WriteAllText(Path.Combine(path, "PrivacyInfo.xcprivacy"), PrivacyManifest);
@@ -78,8 +93,26 @@ namespace NeonGateway.EditorTools
             var app = proj.GetUnityMainTargetGuid();
             var fileGuid = proj.FindFileGuidByProjectPath("PrivacyInfo.xcprivacy") ?? proj.AddFile("PrivacyInfo.xcprivacy", "PrivacyInfo.xcprivacy", PBXSourceTree.Source);
             proj.AddFileToBuildSection(app, proj.GetResourcesBuildPhaseByTarget(app), fileGuid);
+
+            // Round 9: GameKit for NGGameCenter.mm (always linked; it is only used when NGGameCenter = YES).
+            proj.AddFrameworkToProject(proj.GetUnityFrameworkTargetGuid(), "GameKit.framework", false);
+            // The Game Center entitlement, only with the flag file. Signing/provisioning settings are not touched.
+            string entRel = proj.GetBuildPropertyForAnyConfig(app, "CODE_SIGN_ENTITLEMENTS");
+            if (string.IsNullOrEmpty(entRel)) entRel = DefaultEntitlements;
+            string entPath = Path.Combine(path, entRel);
+            bool hadFile = File.Exists(entPath);
+            if (gameCenter || hadFile)
+            {
+                var ent = new PlistDocument();
+                if (hadFile) ent.ReadFromFile(entPath);
+                if (gameCenter) ent.root.SetBoolean(GameCenterEntitlement, true);
+                else ent.root.values.Remove(GameCenterEntitlement);
+                ent.WriteToFile(entPath);
+                if (gameCenter && proj.FindFileGuidByProjectPath(entRel) == null) proj.AddFile(entRel, entRel, PBXSourceTree.Source);
+                if (gameCenter) proj.SetBuildProperty(app, "CODE_SIGN_ENTITLEMENTS", entRel);
+            }
             proj.WriteToFile(projPath);
-            UnityEngine.Debug.Log("[NG PostBuild] OK encryption=NO, ATS clean, privacy manifest added");
+            UnityEngine.Debug.Log($"[NG PostBuild] OK encryption=NO, ATS clean, privacy manifest added, Game Center {(gameCenter ? "ON (entitlement added)" : "off (no entitlement; touch " + GameCenterFlag + " to switch on)")}");
 #endif
         }
     }

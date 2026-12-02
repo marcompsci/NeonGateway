@@ -285,6 +285,7 @@ namespace NeonGateway
             var s = Events8;
             if (r.Cleared)
             {
+                NeonGateway.GameCenterHooks.JumpLanded(r.Distance);
                 EventsUi.Banner($"{ramp.Name.ToUpperInvariant()}  ·  CLEARED\n{r.Distance:0.0} m  ·  {r.Air:0.0} s air  ·  {r.Score} pts{(paid > 0 ? "  ·  +" + Ui.Credits(paid) : "")}", Ui.Gold);
                 Audio.MenuCue(Cue.Success);
                 Haptics.Success();
@@ -327,9 +328,14 @@ namespace NeonGateway
 
         // MARK: Police helicopter (phase 21)
 
+        double secondsAtFive;
+
         void HeliTick(float dt)
         {
             int stars = City.Pursuit.Heat.Stars;
+            // Round 9 Game Center: time survived at five stars (no allocation).
+            if (stars >= 5 && !City.Pursuit.IsBusted) { secondsAtFive += dt; NeonGateway.GameCenterHooks.WantedSurvival(stars, secondsAtFive); }
+            else secondsAtFive = 0;
             var pos = City.PlayerPosition;
             bool covered = PoliceHelicopter.Covered(City.District, pos);
             var ev = Heli.Step(pos, stars, covered, dt);

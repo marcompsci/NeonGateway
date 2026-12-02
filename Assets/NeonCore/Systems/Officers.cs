@@ -214,7 +214,7 @@ namespace NeonCore
                     {
                         Hits++;
                         if (CurrentVehicleIndex != null) hullHits++;
-                        else Hurt(CopRules.FootDamage);
+                        else Hurt(CopRules.FootDamage * PoliceResponse.DamageScale(stars));   // Round 9: armed and heavy units hit harder
                         events.Add(CityEvent.Impact(0.35));
                     }
                 }
@@ -249,7 +249,8 @@ namespace NeonCore
             if (Officers.Count == 0 && !Standoff.IsFiring) Standoff = Standoff.None;
 
             // Giving up: standing still near an officer without shooting.
-            bool nearOfficer = Officers.Any(o => !o.IsDown && !o.Returning
+            // Round 9: officers on the street can't cuff a player who is up on a roof or a wall.
+            bool nearOfficer = PlayerElevation < 2.5 && Officers.Any(o => !o.IsDown && !o.Returning
                                                  && (o.Position - player.Position).Length < CopRules.SurrenderDistance);
             if (nearOfficer && player.Speed < 25 && SinceShot > 1 && stars > 0) SurrenderTime += dt;
             else SurrenderTime = Math.Max(0, SurrenderTime - dt * 2);
@@ -296,6 +297,10 @@ namespace NeonCore
                 if (District.Tile(spot).IsSolid()) spot = car.Position - car.Forward * 50;
                 Officers.Add(new Officer(NextOfficerID, patrolID, spot, car.Heading,
                                          Standoff.IsFiring ? 0.25 + (NextOfficerID % 3) * 0.2 : CopRules.FireInterval));
+                // Round 9: tougher officers at three stars and up (Combat/Firefight.cs PoliceResponse).
+                var fresh = Officers[Officers.Count - 1];
+                fresh.Health = PoliceResponse.OfficerHealth(Pursuit.Heat.Stars);
+                Officers[Officers.Count - 1] = fresh;
                 NextOfficerID++;
             }
             var events = new List<CityEvent> { CityEvent.OfficersOut(patrolID) };
@@ -359,7 +364,8 @@ namespace NeonCore
             Officers[i] = officer;
             if (officer.IsDown)
             {
-                Pursuit.Add(HeatEvent.MissionEvent(CopRules.DownHeat));
+                Pursuit.Add(HeatEvent.MissionEvent(CopRules.DownHeat + PoliceResponse.KillHeat));   // Round 9: downing police raises heat sharply
+                PoliceDowned++;
                 events.Add(CityEvent.OfficerDown(id));
                 // Every officer carries a sidearm; it lands in the street.
                 events.AddRange(Drop(WeaponID.Pistol, WeaponID.Pistol.Spec().AmmoPack, officer.Position));

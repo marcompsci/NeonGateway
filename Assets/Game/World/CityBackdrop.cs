@@ -36,9 +36,9 @@ namespace NeonGateway
             bridgeDeck = Mats.Lit("b.deck", new Color(0.3f, 0.33f, 0.34f), 0.3f, 0.4f);
             bridgeLights = Mats.Glow("b.lights", new Color(1f, 0.95f, 0.8f), new Color(0.05f, 0.05f, 0.04f));
             NightGlow.Add((bridgeLights, new Color(0.05f, 0.05f, 0.04f), new Color(7f, 6.2f, 4.5f)));
-            Hills();
+            if (!StateAround) Hills();   // round 9: Solara State's terrain replaces the painted hills
             Bridge();
-            FarShore();
+            if (!StateAround) FarShore();
             FogBanks();
             Distant();
         }

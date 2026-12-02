@@ -123,6 +123,7 @@ namespace NeonCore
                 if (!(PatrolBrain.RandomRoadPoint(District, PlayerPosition, TrafficRules.SpawnDistance, ref Rng) is Vec2 spot))
                     continue;
                 var model = TrafficRules.Models[n % TrafficRules.Models.Length];
+                model = Round9Fleet.Street(model, spot, (uint)(n * 7919 + Vehicles.Count));   // round 9: rare exotics in rich areas
                 int id = Vehicles.Count;
                 Vehicles.Add(new CityVehicle(id, model, model.Spec(),
                                              new VehicleState(spot, (double)(Rng.Next() % 4) * Math.PI / 2), false));

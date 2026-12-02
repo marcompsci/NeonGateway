@@ -279,7 +279,9 @@ namespace NeonGateway
             {
                 raw.raycastTarget = true;
                 map.gameObject.AddComponent<MapTap>().View = this;
+                map.gameObject.AddComponent<MapDrag>().View = this;
             }
+            InitStateView(raw);   // round 9: the phone's map over Solara State (MapView.State.cs)
             arrow = Ui.Rect("Player", content);
             arrow.sizeDelta = new Vector2(34, 34);
             var ai = arrow.gameObject.AddComponent<Image>();
@@ -309,6 +311,7 @@ namespace NeonGateway
                 label.rectTransform.sizeDelta = new Vector2(150, 20);
                 label.gameObject.AddComponent<Shadow>().effectColor = new Color(0, 0, 0, 0.9f);
                 label.rectTransform.anchoredPosition = Local(n.Rect.Center, Vec2.Zero, 1, 0);
+                cityLabels.Add((label, n.Rect.Center));
             }
         }
 
@@ -381,6 +384,13 @@ namespace NeonGateway
         /// <summary>A screen tap on the phone's map (MapTap calls this).</summary>
         internal void Tap(PointerEventData e)
         {
+            if (stateView)
+            {
+                // Round 9: anywhere on the state map (geo north up).
+                if (!RectTransformUtility.ScreenPointToLocalPointInRectangle(content, e.position, e.pressEventCamera, out var cl)) return;
+                Tapped?.Invoke(StateFromLocal(cl - content.rect.center));
+                return;
+            }
             if (!RectTransformUtility.ScreenPointToLocalPointInRectangle(map, e.position, e.pressEventCamera, out var local)) return;
             float w = (float)(district.Cols * district.TileSize), h = (float)(district.Rows * district.TileSize);
             var r = map.rect;
@@ -435,7 +445,7 @@ namespace NeonGateway
                 rt.anchoredPosition = at;
                 rt.sizeDelta = new Vector2(len * 2f, len);
                 float yaw = Units.Yaw(p.Car.Heading);
-                rt.localEulerAngles = new Vector3(0, 0, rotating ? cameraYaw - yaw : -yaw);
+                rt.localEulerAngles = new Vector3(0, 0, rotating ? cameraYaw - yaw : (stateView ? 180f : 0f) - yaw);
             }
             ConesShown = k;
             for (int i = k; i < cones.Count; i++) if (cones[i].gameObject.activeSelf) cones[i].gameObject.SetActive(false);
@@ -459,6 +469,7 @@ namespace NeonGateway
         {
             if (!rotating)
             {
+                if (stateView) return StateLocal(p);   // round 9: geo north up over the state
                 float w = (float)(district.Cols * district.TileSize), h = (float)(district.Rows * district.TileSize);
                 return new Vector2(((float)p.X - w / 2) * scale, ((float)p.Y - h / 2) * scale);
             }
@@ -481,22 +492,26 @@ namespace NeonGateway
             blink += dt;
             var me = city.PlayerPosition;
             TickArea(me, dt);
+            UpdateStateView(me);   // round 9 (MapView.State.cs)
             float rad = (rotating ? cameraYaw : 0) * Mathf.Deg2Rad;
             float cos = Mathf.Cos(rad), sin = Mathf.Sin(rad);
             if (rotating)
             {
-                float w = (float)(district.Cols * district.TileSize), h = (float)(district.Rows * district.TileSize);
-                map.anchorMin = map.anchorMax = new Vector2(0.5f, 0.5f);
-                map.pivot = new Vector2((float)me.X / w, (float)me.Y / h);
-                map.anchoredPosition = Vector2.zero;
-                map.localEulerAngles = new Vector3(0, 0, cameraYaw);
+                if (!StateMinimap(me, cameraYaw))   // round 9: a tile window around the player over Solara State
+                {
+                    float w = (float)(district.Cols * district.TileSize), h = (float)(district.Rows * district.TileSize);
+                    map.anchorMin = map.anchorMax = new Vector2(0.5f, 0.5f);
+                    map.pivot = new Vector2((float)me.X / w, (float)me.Y / h);
+                    map.anchoredPosition = Vector2.zero;
+                    map.localEulerAngles = new Vector3(0, 0, cameraYaw);
+                }
                 arrow.anchoredPosition = Vector2.zero;
                 arrow.localEulerAngles = new Vector3(0, 0, cameraYaw - playerYaw);
             }
             else
             {
                 arrow.anchoredPosition = Local(me, me, 1, 0);
-                arrow.localEulerAngles = new Vector3(0, 0, -playerYaw);
+                arrow.localEulerAngles = new Vector3(0, 0, (stateView ? 180f : 0f) - playerYaw);
             }
             if (district.Zones.TryGetValue(ZoneID.Safehouse, out var safe))
                 safehouse.anchoredPosition = Clamp(Local(safe.Rect.Center, me, cos, sin), 14);

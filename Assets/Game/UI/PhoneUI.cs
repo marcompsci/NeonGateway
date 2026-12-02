@@ -25,7 +25,11 @@ namespace NeonGateway
             // Round 7 side hustles (UI/HustlePhone.cs).
             Rideshare, Hustle, Flips,
             // Round 8 events and collectibles (UI/EventsPhone.cs).
-            Calendar, Collect }
+            Calendar, Collect,
+            // Round 9 combat (UI/CombatPhone.cs).
+            Crews,
+            // Round 9 loot (UI/LootPhone.cs).
+            Loot }
 
         public readonly Fader Fader;
         public event Action Closed;
@@ -79,6 +83,10 @@ namespace NeonGateway
             // Round 8 events and collectibles (UI/EventsPhone.cs).
             (App.Calendar, "CALENDAR", Icons.Kind.Star, new Color(1f, 0.62f, 0.25f)),
             (App.Collect, "COLLECT", Icons.Kind.Compass, new Color(1f, 0.3f, 0.72f)),
+            // Round 9: crews (UI/CombatPhone.cs).
+            (App.Crews, "CREWS", Icons.Kind.Player, new Color(1f, 0.32f, 0.4f)),
+            // Round 9 loot (UI/LootPhone.cs).
+            (App.Loot, "LOOT", Icons.Kind.Business, new Color(1f, 0.8f, 0.3f)),
             (App.Home, "SETTINGS", Icons.Kind.Settings, new Color(0.8f, 0.8f, 0.9f)),
         };
 
@@ -169,6 +177,10 @@ namespace NeonGateway
 
         /// <summary>Round 8 pages (UI/EventsPhone.cs; compiles away without it).</summary>
         partial void BuildEvents8(App app);
+        /// <summary>Round 9 crews page (UI/CombatPhone.cs).</summary>
+        partial void BuildCombat9();
+        /// <summary>Round 9 loot page (UI/LootPhone.cs).</summary>
+        partial void BuildLoot9(App app);
 
         public void Open(App app)
         {
@@ -212,6 +224,8 @@ namespace NeonGateway
                 case App.Hustle: BuildHustle(); break;
                 case App.Flips: BuildFlips(); break;
                 case App.Calendar: case App.Collect: BuildEvents8(app); break;   // Round 8 (UI/EventsPhone.cs)
+                case App.Crews: BuildCombat9(); break;   // Round 9 (UI/CombatPhone.cs)
+                case App.Loot: BuildLoot9(app); break;   // Round 9 (UI/LootPhone.cs)
             }
             Opened?.Invoke();
         }
@@ -350,10 +364,10 @@ namespace NeonGateway
                              : $"Hookline lends you a tow truck  ·  tows done: {p.Log.Tows}";
                 JobCard(def, why != null && !busy, extra, why == null, why ?? "");
             }
-            Ui.Heading(pageContent, "Story jobs", Ui.Magenta, 32);
+            Ui.Heading(pageContent, "Classic jobs (optional)", Ui.Magenta, 32);   // Round 9: free play, no story order
             foreach (var def in Missions.All)
             {
-                bool locked = level < def.RequiredRepLevel;
+                bool locked = false;
                 string best = p.MissionBests.TryGetValue(def.Id.RawValue(), out var b)
                     ? $"Done {b.TimesCompleted}×  ·  best {b.BestScore:N0} pts" + (b.BestTime is double bt ? $" in {bt:0.0} s" : "") : null;
                 JobCard(def, locked, best, !busy, busy ? "FINISH YOUR JOB FIRST" : $"NEEDS REP LEVEL {def.RequiredRepLevel}");
@@ -771,6 +785,8 @@ namespace NeonGateway
             int done = 0;
             foreach (var a in Achievements.All) if (a.IsDone(p)) done++;
             Ui.Heading(top, $"{Mathf.RoundToInt((float)Achievements.Completion(p) * 100)}% complete  ·  {done} of {Achievements.All.Count} trophies", Ui.Gold, 30);
+            if (GameCenterService.Backend.Available)   // Round 9: Apple's achievements and leaderboards (signs in on a tap)
+                Ui.Button(top, GameCenterService.SignedIn ? "GAME CENTER" : "SIGN IN TO GAME CENTER", Ui.Teal, () => GameCenterService.Open(GameCenterView.Achievements), 22, 60);
             var rec = Card(Ui.Teal);
             Ui.Heading(rec, "Records", Ui.Teal, 30);
             foreach (var (label, value) in Records.Lines(p, game.Session.Settings.UseMph)) Ui.Fact(rec, label, value, Ui.Cream, 22);

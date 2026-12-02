@@ -58,6 +58,12 @@ else
     grep -q "\[NG Smoke\] $area ok" "$S" || missing="$missing [$area]"
   done
   [ -z "$missing" ] && PASS "smoke test round 8 performance: shader prewarm, hitch journal, crash guard, atomic saves, battery saver" || FAIL "round-8 performance smoke areas missing from $S:$missing"
+  # Round 9 Game Center (Assets/Game/Meta/GameCenterSmoke9.cs, on the mock: no Apple, no network).
+  missing=""
+  for area in "game center catalog" "game center signed out" "game center sign-in" "game center score submit" "game center achievement report" "game center dashboard" "game center offline"; do
+    grep -q "\[NG Smoke\] $area ok" "$S" || missing="$missing [$area]"
+  done
+  [ -z "$missing" ] && PASS "smoke test round 9 Game Center (mock): catalog valid, signed-out play, one sign-in per launch, scores, achievements + banner, dashboard, offline retry" || FAIL "round-9 Game Center smoke areas missing from $S:$missing"
 fi
 
 # --- 2. Exported Xcode project -----------------------------------------------------------------
@@ -72,6 +78,19 @@ else
   # Round 6: still no notifications, no background modes, no tracking prompt, no iCloud.
   extra=$(grep -oE "UIBackgroundModes|NSUserTrackingUsageDescription|aps-environment|NSUbiquitousContainers|NSSpeechRecognitionUsageDescription" "$PLIST" | sort -u | tr '\n' ' ')
   [ -z "$extra" ] && PASS "no notification, background-mode, tracking, speech or iCloud keys in Info.plist" || FAIL "unexpected capability keys: $extra"
+  # Round 9: Game Center is the only capability, and only when Logs/enable_game_center was there for the build.
+  gcent=$(find "$X" -name '*.entitlements' -maxdepth 3 2>/dev/null | xargs grep -l "com.apple.developer.game-center" 2>/dev/null)
+  gcplist=$(pl NGGameCenter)
+  if [ -f Logs/enable_game_center ]; then
+    [ -n "$gcent" ] && [ "$gcplist" = "true" ] && PASS "Game Center ON for this build: entitlement in $gcent and Info.plist NGGameCenter = YES (flag Logs/enable_game_center)" \
+      || FAIL "Logs/enable_game_center is set but the export has entitlement='${gcent:-none}', NGGameCenter='${gcplist:-missing}': rebuild"
+    MANUAL "Game Center: the signing profiles (Neon Getaway Dev and the App Store one) include com.apple.developer.game-center, and every leaderboard/achievement in docs/GAME_CENTER_SETUP.md exists in App Store Connect and is added to this version"
+  else
+    [ -z "$gcent" ] && [ "$gcplist" != "true" ] && PASS "Game Center off for this build (no flag file, no entitlement, NGGameCenter = NO)" \
+      || FAIL "Game Center entitlement or NGGameCenter = YES present without Logs/enable_game_center: entitlement='${gcent:-none}', NGGameCenter='${gcplist:-missing}'"
+  fi
+  other=$(find "$X" -name '*.entitlements' -maxdepth 3 2>/dev/null | xargs grep -ohE "<key>[^<]+</key>" 2>/dev/null | sed 's/<[^>]*>//g' | grep -vE "^com\.apple\.developer\.game-center$" | sort -u | tr '\n' ' ')
+  [ -z "$other" ] && PASS "no entitlements besides Game Center" || MANUAL "other entitlements in the export, check each: $other"
   ent=$(find "$X" -name '*.entitlements' -maxdepth 3 2>/dev/null | xargs grep -lE "aps-environment|icloud|ubiquity" 2>/dev/null)
   [ -z "$ent" ] && PASS "no push-notification or iCloud entitlements" || FAIL "entitlements ask for push/iCloud: $ent"
   # Round 8: Spanish is in the game; the App Store lists a language only if the binary declares it.
@@ -123,8 +142,20 @@ SRC="Assets/Game Assets/NeonCore Assets/Plugins Assets/Editor Tools"
 sec=$(grep -rIlE "BEGIN (EC |RSA )?PRIVATE KEY|AuthKey_[A-Z0-9]{10}|sk_live_|AKIA[0-9A-Z]{16}|api[_-]?key *[:=] *\"[A-Za-z0-9]{20,}" $SRC 2>/dev/null | grep -v release_gate.sh)
 [ -z "$sec" ] && PASS "no secrets or private keys in the source" || FAIL "possible secrets: $sec"
 [ -z "$(find . \( -name '*.p8' -o -name '*.p12' -o -name '*.mobileprovision' \) 2>/dev/null | grep -vE '^./(Library|Builds)/' | head -1)" ] && PASS "no certificates, keys or profiles in the project folder (built apps under Builds/ carry their own embedded profile)" || FAIL "certificate/key/profile file inside the project"
-net=$(grep -rIlE "UnityWebRequest|\bWWW\(|HttpClient|TcpClient|Socket\(|NSURLSession|Application\.OpenURL" Assets/Game Assets/NeonCore Assets/Plugins 2>/dev/null)
-[ -z "$net" ] && PASS "no networking code (offline game, nothing sent anywhere)" || FAIL "networking code found, privacy answers and docs must change: $net"
+# Round 9: Game Center (GameKit, Apple's service) is the only online code. Everything else stays offline.
+net=$(grep -rIlE "UnityWebRequest|\bWWW\(|HttpClient|WebClient|HttpWebRequest|WebRequest\.Create|TcpClient|UdpClient|TcpListener|Socket\(|System\.Net\.Sockets|NSURLSession|NSURLConnection|NSURLRequest|CFStreamCreatePairWith|CFHTTP|nw_connection|NWConnection|getaddrinfo|NSNetService|MultipeerConnectivity|MCSession|WKWebView|UIWebView|SFSafariViewController|ASWebAuthenticationSession|Application\.OpenURL|openURL:|Unity\.Services|UnityEngine\.Analytics|UnityEngine\.Networking" Assets/Game Assets/NeonCore Assets/Plugins 2>/dev/null)
+[ -z "$net" ] && PASS "no networking code besides Game Center (no web requests, sockets, web views, URL opening or analytics)" || FAIL "networking code found, privacy answers and docs must change: $net"
+gk=$(grep -rIlE "GameKit|GKLocalPlayer|GKLeaderboard|GKAchievement|GKGameCenter|GKAccessPoint" Assets/Game Assets/NeonCore Assets/Plugins 2>/dev/null | grep -vE "^Assets/Plugins/iOS/NGGameCenter\.mm$|^Assets/Game/Online/")
+[ -z "$gk" ] && PASS "GameKit is used only by the Game Center bridge (Plugins/iOS/NGGameCenter.mm, Game/Online)" || FAIL "GameKit used outside the Game Center bridge: $gk"
+gkx=$(grep -rIlE "GKMatch|GKMatchmaker|GKVoiceChat|GKTurnBased|GKGameSession|loadFriends|loadRecentPlayers|GKFriendRequest|NSGKFriendListUsageDescription|GKSavedGame|fetchSavedGames|loadEntriesForPlayerScope|loadEntries" Assets/Game Assets/NeonCore Assets/Plugins Assets/Editor 2>/dev/null)
+[ -z "$gkx" ] && PASS "Game Center limited to sign-in, scores, achievements and Apple's screens (no multiplayer, voice chat, friends list, cloud saves or score downloads)" || FAIL "Game Center features beyond leaderboards/achievements: $gkx"
+gcids=$(grep -ohE 'new Gc(Leaderboard|Achievement)\("[A-Za-z0-9]+"' Assets/Game/Online/GameCenterCatalog.cs 2>/dev/null | sed -E 's/.*\("//; s/"$//' | sort -u)
+if [ -z "$gcids" ]; then FAIL "Game Center catalog not found (Assets/Game/Online/GameCenterCatalog.cs)"
+else
+  gcmiss=""
+  for k in $gcids; do grep -qE "neongetaway\.(leaderboard|achievement)\.$k\b" docs/GAME_CENTER_SETUP.md 2>/dev/null || gcmiss="$gcmiss $k"; done
+  [ -z "$gcmiss" ] && PASS "every Game Center ID in the code is in docs/GAME_CENTER_SETUP.md ($(echo $gcids | wc -w | tr -d ' ') IDs)" || FAIL "Game Center IDs missing from docs/GAME_CENTER_SETUP.md:$gcmiss"
+fi
 photos=$(grep -rIlE "UIImageWriteToSavedPhotosAlbum|PHPhotoLibrary|PHAssetChangeRequest|ALAssetsLibrary|NSPhotoLibrary|ScreenCapture\.CaptureScreenshot|UIActivityViewController|AVCaptureDevice|Microphone\.Start|WebCamTexture" Assets/Game Assets/NeonCore Assets/Plugins 2>/dev/null)
 [ -z "$photos" ] && PASS "no Photos-library, share-sheet, camera or microphone code" || FAIL "media/sharing code found (would need permission strings and privacy answers): $photos"
 # Round 6: no notifications (local or push), no microphone, no permission strings written by the build scripts.
@@ -153,8 +184,11 @@ iap=$(grep -rIlE "StoreKit|UnityEngine\.Purchasing|SKPaymentQueue|SKProduct" Ass
 [ -z "$iap" ] && PASS "no in-app purchase code (the shops take in-game credits only)" || FAIL "purchase code found: $iap"
 grep -q 'Path.Combine(Application.persistentDataPath, "Photos")' Assets/Game/Meta/PhotoGallery.cs 2>/dev/null \
   && PASS "photo gallery is in the app's own data folder (persistentDataPath/Photos)" || FAIL "photo gallery location changed: check Assets/Game/Meta/PhotoGallery.cs"
-brand=$(grep -rIniE "ferrari|porsche|lamborghini|chevrolet|toyota|honda|ducati|yamaha|kawasaki|\bbmw\b|mercedes|nike|adidas|rockstar|\bgta\b|grand theft|vice city|los santos|liberty city" Assets/Game Assets/NeonCore Tools/vehicles Tools/people 2>/dev/null | grep -v release_gate.sh | grep -v "/Tests/" | head -3)
-[ -z "$brand" ] && PASS "no real brand or franchise names in game text or asset generators" || FAIL "brand names: $brand"
+# Round 9: other games and studios, car/bike makers, watch and gun makers, real gang names and real drug names.
+# Word-bounded where a short name could be part of an ordinary word. This file and the tests are left out.
+banned="ferrari|porsche|lamborghini|chevrolet|toyota|honda|ducati|yamaha|kawasaki|\bbmw\b|mercedes|\bnike\b|adidas|rockstar|\bgta\b|grand theft|vice city|los santos|liberty city|red dead|need for speed|\brolex|audemars|piguet|patek philippe|\btesla\b|mclaren|bugatti|\bglock|beretta|\bcolt\b|smith ?& ?wesson|sig sauer|kalashnikov|\bak-?47\b|\buzi\b|harley.davidson|dead ?eye|eagle ?eye|\bnissan\b|\bford\b|\baudi\b|\bbloods\b|\bcrips\b|cocaine|heroin|\bmeth\b|fentanyl"
+brand=$(grep -rIniE "$banned" Assets/Game Assets/NeonCore Assets/Plugins Assets/Editor Tools 2>/dev/null | grep -v "release_gate.sh" | grep -v "/Tests/" | head -3)
+[ -z "$brand" ] && PASS "no real brand, franchise, studio, watch/gun maker, gang or drug names in game code, text tables or asset generators" || FAIL "real names: $brand"
 # Round 7 social: friendships stay platonic (no dating or romance in the friend systems, the dog or the texts).
 rom=$(grep -rIliE "dating|romanc|flirt|girlfriend|boyfriend|\bkiss|sweetheart|valentine|crush on|date night|wedding|marry" Assets/NeonCore/Social Assets/Game/Meta/Social*.cs Assets/Game/UI/Social*.cs Assets/Game/UI/UxCore.cs Assets/Game/Pets 2>/dev/null)
 [ -z "$rom" ] && PASS "friends are platonic: no dating or romance words in the social code or the texts" || FAIL "romance/dating wording in: $rom"
@@ -205,8 +239,10 @@ PYEOF
   [ "$longn" = "0" ] || MANUAL "$longn short Spanish strings are over 1.6x their English length: check they fit on screen ($(echo "$locout" | grep "^LONG" | head -3 | sed 's/^LONG //' | tr '\n' ';'))"
 fi
 cs=ProjectSettings/UnityConnectSettings.asset
+if [ ! -f "$cs" ]; then NOTRUN "Unity services check ($cs missing)"; else
 on=$(grep -E "m_EngineDiagnosticsEnabled: 1|m_EnableCloudDiagnosticsReporting: 1" "$cs"; awk '/UnityAnalyticsSettings:|UnityAdsSettings:|UnityPurchasingSettings:|PerformanceReportingSettings:|InsightsSettings:/{s=$1} /^    m_Enabled: 1/{print s}' "$cs")
 [ -z "$on" ] && PASS "Unity analytics, ads, purchasing, diagnostics and reporting all off" || FAIL "Unity services on: $on"
+fi
 
 # --- 4. Things only a person can confirm ------------------------------------------------------
 MANUAL "fresh install on an iPhone: cold start, drive, get out, walk, punch, get busted, background/foreground"
@@ -217,8 +253,9 @@ MANUAL "on an iPhone (round 8): fresh install shows only the everyday apps and u
 MANUAL "Spanish at 1334x750 (iPhone SE/8 landscape) and on a notch iPhone: title, pause, every settings row, phone tiles, notification centre, remap screen, help chips, results, toasts and controller hints fit without overflow or clipping"
 MANUAL "App Store Connect: add the Spanish (Mexico) localization (name, subtitle, description, keywords, What's New, screenshots) once the binary declares es"
 MANUAL "App Store Connect: Paid Applications / beta agreement active (external testing needs it)"
-MANUAL "App Store Connect: age rating questionnaire matches docs/app-review-notes.md"
-MANUAL "App Store Connect: App Privacy = Data Not Collected; privacy policy URL works"
+MANUAL "App Store Connect: age rating questionnaire matches docs/app-review-notes.md (round 9: 18+; realistic violence and guns now frequent)"
+MANUAL "App Store Connect: App Privacy = Data Not Collected (Game Center data goes to Apple, not to us: docs/GAME_CENTER_SETUP.md section 7); privacy policy URL works and mentions Game Center"
+MANUAL "on an iPhone (round 9, Game Center build only): sign-in sheet at most once per launch, Settings › Game Center shows the name, a score and an achievement banner arrive in the sandbox, airplane mode doesn't stop play"
 MANUAL "TestFlight: What to Test and Beta App Description updated for this build"
 
 echo

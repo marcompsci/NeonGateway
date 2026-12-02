@@ -302,6 +302,7 @@ namespace NeonCore
                     if (roadBuckets.TryGetValue((br + dr) * 10_000 + (bc + dc), out var list)) output.AddRange(list);
                 }
             }
+            outer?.AddRoadTilesNear(p, radius, output);   // round 9: roads of the state around Port Aurora
             return output;
         }
 
@@ -309,7 +310,7 @@ namespace NeonCore
 
         public TileKind Tile(TileCoord c)
         {
-            if (c.Col < 0 || c.Col >= Cols || c.Row < 0 || c.Row >= Rows) return TileKind.Building;
+            if (c.Col < 0 || c.Col >= Cols || c.Row < 0 || c.Row >= Rows) return OuterTile(c);   // round 9: the state around Port Aurora
             return Tiles[c.Row * Cols + c.Col];
         }
 
@@ -370,6 +371,7 @@ namespace NeonCore
         {
             // An index loop: the HUD asks every frame and an interface foreach would allocate.
             for (int i = 0; i < Neighborhoods.Count; i++) if (Neighborhoods[i].Rect.Contains(p)) return Neighborhoods[i].Name;
+            if (outer != null && !Bounds.Contains(p)) return outer.PlaceName(p);   // round 9: towns and regions of the state
             return Name;
         }
 
@@ -386,6 +388,7 @@ namespace NeonCore
             {
                 var c = queue[index];
                 index++;
+                if (outer != null && index > OuterSearchCap) break;   // round 9: the open state
                 foreach (var (dc, dr) in Steps)
                 {
                     var n = new TileCoord(c.Col + dc, c.Row + dr);
@@ -411,6 +414,7 @@ namespace NeonCore
             {
                 var c = queue[index];
                 index++;
+                if (outer != null && index > OuterSearchCap) return null;   // round 9: the open state
                 if (c == b)
                 {
                     var route = new List<TileCoord> { b };
@@ -468,6 +472,7 @@ namespace NeonCore
                 if (done.Contains(current) || !cost.TryGetValue(current, out var known) || top.Cost != known) continue;
                 done.Add(current);
                 if (current == b) break;
+                if (outer != null && done.Count > OuterSearchCap) break;   // round 9: the open state
                 foreach (var (dc, dr) in Steps)
                 {
                     var n = new TileCoord(current.Col + dc, current.Row + dr);

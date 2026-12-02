@@ -407,6 +407,7 @@ namespace NeonGateway
             var fmin = Vector3.Min(Vector3.Min(a, e), Vector3.Min(ba, be));
             var fmax = Vector3.Max(Vector3.Max(a, e), Vector3.Max(ba, be));
             far.At(mid).ABox(fac, plainCell, paint, new Vector3(fmin.x, 0, fmin.z), new Vector3(fmax.x, top + parapet, fmax.z), gnd, CityAtlas.RoofMembrane, C(0.8f, 0.8f, 0.8f), 0f);
+            ClimbWorld.House(fmin, fmax, a, e, n, top, top + parapet);   // Round 9 movement: the flat roof and the front parapet to climb
             solids.Box(new Vector3(fmin.x, 0, fmin.z), new Vector3(fmax.x, top + parapet, fmax.z));
         }
 

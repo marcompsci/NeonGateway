@@ -191,6 +191,9 @@ namespace NeonGateway
         /// <summary>Round 5: hatchback, SUV, taxi, city bus, tow truck, delivery scooter, classic convertible, electric saloon.</summary>
         public static readonly string[] Round5 = { "pipit", "bastion", "metrocab", "tidebus", "hookline", "zipp", "seabreeze", "aerin" };
         public static readonly string[] All = { "kestrel", "razor", "meridian", "haulmark", "atlas", "vexa", "pipit", "bastion", "metrocab", "tidebus", "hookline", "zipp", "seabreeze", "aerin" };
+        /// <summary>Round 9 (Tools/vehicles/round9.py): exotics, superbikes and bikes, aircraft, the flatbed tow truck.</summary>
+        public static readonly string[] Round9 = { "tempesta", "brezza", "kreis", "vierling", "sovereign", "regent", "raijin", "kaiten", "thunderline",
+            "overdrive", "ion", "lumen", "furia", "kiba", "pfeil", "afterburn", "doro", "drifter", "wren", "altair", "starling", "firefly", "aurelia", "deckhand" };
 
         static readonly Dictionary<string, (Color a, Color b)> liveries = new Dictionary<string, (Color, Color)>
         {
@@ -198,6 +201,15 @@ namespace NeonGateway
             ["tidebus"] = (new Color(0.93f, 0.94f, 0.95f), new Color(0.05f, 0.36f, 0.55f)),
             ["hookline"] = (new Color(0.98f, 0.55f, 0.05f), new Color(0.15f, 0.15f, 0.16f)),
             ["zipp"] = (new Color(0.85f, 0.15f, 0.12f), new Color(0.97f, 0.97f, 0.95f)),
+            // Round 9 (round9.py LIVERIES).
+            ["starling"] = (new Color(0.95f, 0.95f, 0.96f), new Color(0.9f, 0.1f, 0.12f)),
+            ["deckhand"] = (new Color(0.1f, 0.12f, 0.16f), new Color(0.55f, 0.57f, 0.6f)),
+            ["raijin"] = (new Color(0.95f, 0.68f, 0.08f), new Color(0.1f, 0.45f, 0.95f)),
+            ["doro"] = (new Color(0.97f, 0.97f, 0.95f), new Color(0.1f, 0.1f, 0.1f)),
+            ["wren"] = (new Color(0.85f, 0.1f, 0.12f), new Color(0.1f, 0.2f, 0.5f)),
+            ["altair"] = (new Color(0.75f, 0.6f, 0.3f), new Color(0.1f, 0.1f, 0.1f)),
+            ["firefly"] = (new Color(0.97f, 0.97f, 0.95f), new Color(0.1f, 0.1f, 0.1f)),
+            ["aurelia"] = (new Color(0.78f, 0.62f, 0.32f), new Color(0.1f, 0.1f, 0.1f)),
         };
 
         public static Model Load(string name)

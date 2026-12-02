@@ -18,6 +18,8 @@ namespace NeonGateway
     {
         /// <summary>Round 8 events smoke (Meta/EventsSmoke.cs; compiles away without it).</summary>
         static partial void RunEvents8(Bootstrap game, float dt);
+        /// <summary>Round 9 combat smoke (Meta/CombatSmoke9.cs; compiles away without it).</summary>
+        static partial void RunCombat9(Bootstrap game, float dt, string shots);
 
         static void Ticks(Bootstrap game, int n, float dt) { for (int i = 0; i < n; i++) game.Tick(dt); }
 
@@ -302,6 +304,12 @@ namespace NeonGateway
             RunEvents8(game, dt);   // Round 8 (Meta/EventsSmoke.cs): weather events, festival, market, finals, helicopter, stunts, tags, photos, calendar, save
             PerfSmoke.Run(game, dt);   // Round 8 (Render/PerfSmoke.cs): shader prewarm, hitch journal, crash guard, atomic saves, battery saver
             UxSmoke8.Run(game, dt);   // Round 8 UX: app unlocks, notification centre, controller remap, haptics, Spanish
+            LootSmoke9.Run(game, dt, shots);   // Round 9 (Meta/LootSmoke9.cs): safes from clues, alarm, stash glow, keep it home, lost on death, keep vs sell, junkyard rebuild, a watch mission, a side job
+            GameCenterSmoke9.Run(game, dt);   // Round 9 (Meta/GameCenterSmoke9.cs): Game Center on the mock: sign-in, scores, achievements, dashboard, offline
+            MoveSmoke9.Run(game, dt, shots);   // Round 9 (Meta/MoveSmoke9.cs): car vault, fists-out vault, climb a house, two roofs + rolled drop, turns, stamina, allocation
+            VehicleSmoke9.Run(game, dt);   // Round 9 (Meta/VehicleSmoke9.cs): drift + nitro, model budgets, wheelie, plane, helicopter, tow, spawner, allocation
+            RunCombat9(game, dt, shots);   // Round 9 (Meta/CombatSmoke9.cs): weapons, shop + permit, aim settings, ADS + assist, Heartline, hoods work/rob + police clock, shootout, alloc, penalties
+            Map9Smoke.Run(game, dt, shots);   // Round 9 (Meta/Map9Smoke.cs): Solara State: anchors, streaming across the regions, a drive, GPS across the state, the maps, Port Aurora intact
             Animation(game, dt);
             game.Weather.Release();
         }

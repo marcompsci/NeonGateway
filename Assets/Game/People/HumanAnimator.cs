@@ -181,6 +181,8 @@ namespace NeonGateway
             accel = 0f; exertion = 0f; stepFoot = -1; punchT = -1f;
             Carry = CarryKind.None; WalkTalk = 0f; Speaking = true; TrustSpeed = true;
             ResetActions();
+            ResetParkour();   // Round 9 movement
+            ResetGun();   // Round 9
             Controls = HumanControls.None;
             Drive = default;
         }
@@ -402,12 +404,15 @@ namespace NeonGateway
                 if (getUpT >= KUpTimes[KUpTimes.Length - 1]) { getUpT = -1f; GetUpsCompleted++; }
             }
 
+            ParkourLayer(dt, first);   // Round 9 movement (HumanAnimatorParkour.cs)
+
             // Idles over whatever the body is doing (standing or on a bench), then reactions.
-            float iw = Smooth(idleW) * (1f - Smooth(moving * 1.6f)) * (1f - sitBlend) * (1f - rideBlend) * (1f - gw) * (1f - cw) * (1f - sw) * (1f - Smooth(guardW));
+            float iw = Smooth(idleW) * (1f - Smooth(moving * 1.6f)) * (1f - sitBlend) * (1f - rideBlend) * (1f - gw) * (1f - cw) * (1f - sw) * (1f - Smooth(guardW)) * (1f - parkW);
             if (iw > 0.001f && strikeT < 0f) IdlePose(shownIdle, iw, seatBlend > 0.5f);
             if (Phone != null) Phone.gameObject.SetActive((shownIdle == IdleActivity.Phone && iw > 0.4f) || (Carry == CarryKind.Phone && moving > 0.3f && rideBlend < 0.1f && sitBlend < 0.1f));
             Reactions(dt, gw);
             HandOverrides();
+            CombatPose(dt, gw);   // Round 9 (HumanAnimatorCombat.cs): weapons in the hands, aim, recoil, reload, swing
             Attention(dt, first, gw);
         }
 
@@ -692,7 +697,7 @@ namespace NeonGateway
             float D = stance * 2f * stepLen;
             bool flee = motion == HumanMotion.Flee;
             float rootYaw = root.eulerAngles.y;
-            float special = Mathf.Max(Mathf.Max(sitW, rideW), Mathf.Max(seatW, Mathf.Max(GroundPoseWeight(), Mathf.Max(cowerW, surrenderW))));
+            float special = Mathf.Max(Mathf.Max(sitW, rideW), Mathf.Max(seatW, Mathf.Max(GroundPoseWeight(), Mathf.Max(cowerW, Mathf.Max(surrenderW, ParkourHold)))));
             bool hold = Controls.Hold;
 
             // ---- feet, pass 1: where each foot is on the ground this frame (world).

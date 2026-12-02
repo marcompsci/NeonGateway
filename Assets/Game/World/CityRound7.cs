@@ -13,9 +13,13 @@ namespace NeonGateway
         /// <summary>Off: everything sits at street level (the old behaviour).</summary>
         public static bool Enabled = true;
 
-        public static float Height(Vector3 world) => Enabled ? (float)Canyon.HeightAt(Units.ToSim(world)) : 0f;
+        public static float Height(Vector3 world) => HeightSim(Units.ToSim(world));
 
-        public static float HeightSim(Vec2 sim) => Enabled ? (float)Canyon.HeightAt(sim) : 0f;
+        /// <summary>Round 9: plus Solara State's terrain and bridge decks outside Port Aurora (0 inside it).</summary>
+        public static float HeightSim(Vec2 sim) => Enabled ? (float)Canyon.HeightAt(sim) + StateWorld.GroundSim(sim) : 0f;
+
+        /// <summary>The canyon road alone (people get the state's ground through Bootstrap.KerbAt).</summary>
+        public static float CanyonSim(Vec2 sim) => Enabled ? (float)Canyon.HeightAt(sim) : 0f;
     }
 
     /// <summary>

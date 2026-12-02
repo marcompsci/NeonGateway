@@ -46,6 +46,8 @@ namespace NeonCore
         /// <summary>0 car, 1 bike, 2 heavy (van/truck).</summary>
         public int EngineKind;
         public float Slip;
+        /// <summary>Round 9: wind noise 0..1 (flying, height and speed).</summary>
+        public float Wind;
         public float Siren;
         public float Ambience = 1f;
         /// <summary>0 downtown ... 1 on the docks.</summary>
@@ -56,6 +58,8 @@ namespace NeonCore
 
         // Engine.
         float engPhase, subPhase, engGain, engLp, engLp2, rpmSmooth;
+        // Round 9: extra voice oscillators and the wind.
+        float voicePhase, voicePhase2, windGain, windLp, windLp2;
         // Squeal.
         float sqPhase, sqGain, sqBp1, sqBp2;
         // Siren.
@@ -222,6 +226,11 @@ namespace NeonCore
             float harbour = Math.Min(1, Math.Max(0, Harbour));
             float idle = kind == 1 ? 42f : kind == 2 ? 22f : 30f;
             float range = kind == 1 ? 230f : kind == 2 ? 70f : 135f;
+            // Round 9 voices (NeonCore.EngineVoice): firing rate range, pulse sharpness, sub weight, brightness.
+            float pulseW = kind == 1 ? 0.7f : 0.4f, subW = kind == 2 ? 0.9f : 0.6f, bright = kind == 1 ? 0.15f : 0f;
+            if (kind >= 3) EngineVoices.Shape(kind, ref idle, ref range, ref pulseW, ref subW, ref bright);
+            bool special = kind == (int)EngineVoice.Electric || kind >= (int)EngineVoice.Prop;
+            float wind = Math.Min(1, Math.Max(0, Wind));
             for (int f = 0; f < frames; f++)
             {
                 float s = 0;
@@ -239,12 +248,23 @@ namespace NeonCore
                     if (subPhase > 1) subPhase -= 1;
                     float saw = engPhase * 2 - 1;
                     float pulse = engPhase < 0.18f ? 1f : -0.2f;
-                    float raw = saw * 0.5f + pulse * (kind == 1 ? 0.7f : 0.4f) + (float)Math.Sin(subPhase * TwoPi) * (kind == 2 ? 0.9f : 0.6f);
+                    float raw = saw * 0.5f + pulse * pulseW + (float)Math.Sin(subPhase * TwoPi) * subW;
                     raw += n * (0.08f + 0.25f * throttle) * (engPhase < 0.3f ? 1f : 0.3f);
-                    float cutoff = 0.05f + 0.25f * throttle + 0.15f * rpmSmooth + (kind == 1 ? 0.15f : 0f);
+                    if (special) raw = EngineVoices.Special(kind, ref voicePhase, ref voicePhase2, freq, rpmSmooth, throttle, n, dt);
+                    float cutoff = 0.05f + 0.25f * throttle + 0.15f * rpmSmooth + bright;
                     engLp += (raw - engLp) * cutoff;
                     engLp2 += (engLp - engLp2) * cutoff;
                     s += engLp2 * engGain;
+                }
+
+                // Round 9: wind - low, slowly gusting noise.
+                windGain += (wind * 0.2f - windGain) * 0.0004f;
+                if (windGain > 0.0005f)
+                {
+                    windLp += (n - windLp) * 0.06f;
+                    windLp2 += (windLp - windLp2) * 0.06f;
+                    float gust = 0.7f + 0.3f * (float)Math.Sin(sirenClock * 0.7f) * (float)Math.Sin(sirenClock * 0.23f + 1f);
+                    s += windLp2 * 2.2f * windGain * gust;
                 }
 
                 // Tyres: band-passed noise plus a wavering squeal tone.

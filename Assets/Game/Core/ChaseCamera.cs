@@ -44,6 +44,8 @@ namespace NeonGateway
         public static string ViewLabel => View == DriveView.Chase ? "CHASE" : View == DriveView.Cockpit ? "COCKPIT" : "BONNET";
         /// <summary>The first-person view is what the camera showed last frame.</summary>
         public bool InFirstPerson { get; private set; }
+        /// <summary>Round 9 movement: on-foot framing on climbs and roofs (pitch degrees, distance and height metres).</summary>
+        public static float FootPitchBias, FootDistBias, FootLiftBias;
 
         /// <summary>A hit: amount 0..1 (a bump ~0.2, a big crash ~0.8+).</summary>
         public void Impact(float amount)
@@ -114,9 +116,9 @@ namespace NeonGateway
                 stretch += stretchV * dt;
             }
             else stretch = Mathf.MoveTowards(stretch, 0f, dt * 2f);
-            float dist = onFoot ? 4.2f : Mathf.Max(5.5f, vehicleLength * 1.25f) + 2.5f * s + stretch;
-            float height = onFoot ? 1.9f : 1.45f + vehicleLength * 0.1f + 0.3f * s;
-            float pitch = (onFoot ? 10f : 6.5f) + pitchOffset;
+            float dist = onFoot ? 4.2f + FootDistBias : Mathf.Max(5.5f, vehicleLength * 1.25f) + 2.5f * s + stretch;
+            float height = onFoot ? 1.9f + FootLiftBias : 1.45f + vehicleLength * 0.1f + 0.3f * s;
+            float pitch = (onFoot ? 10f + FootPitchBias : 6.5f) + pitchOffset;
             var rot = Quaternion.Euler(pitch, yaw + orbit, 0);
             var aim = target + Vector3.up * (onFoot ? 1.55f : 1.0f) + (onFoot ? rot * Vector3.right * 0.55f : Vector3.zero);
             // Look ahead in the direction of travel.

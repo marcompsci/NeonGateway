@@ -125,6 +125,16 @@ namespace NeonCore
             new Achievement("tagHunter", "Tag hunter", "Find 10 neon tags.", NeonTags.RewardEvery, 300, p => R8(p).Tags.Count),
             new Achievement("neonComplete", "Every last glow", "Find all 30 neon tags.", NeonTags.All.Length, 1_500, p => R8(p).Tags.Count),
             new Achievement("postcards", "Postcards from Port Aurora", "Photograph all ten landmarks for the photo hunt.", 10, 800, p => R8(p).Photos.Count),
+            // Round 9 loot (read from the "loot" block, Loot/LootState.cs).
+            new Achievement("safeCracker", "Paper trail", "Crack a safe with the code you found in the room.", 1, 300, p => LootState.Of(p).SafesCracked),
+            new Achievement("safeMaster", "Combination artist", "Crack 15 safes.", 15, 1_500, p => LootState.Of(p).SafesCracked),
+            new Achievement("stashHound", "Under the mattress", "Find 10 cash stashes.", 10, 500, p => LootState.Of(p).StashesFound),
+            new Achievement("papersPlates", "Papers and plates", "Keep a stolen supercar.", 1, 800, p => LootState.Of(p).CarsKept),
+            new Achievement("fromTheScrap", "From the scrap heap", "Rebuild a junkyard wreck.", 1, 600, p => LootState.Of(p).Rebuilt),
+            new Achievement("firstWatch", "Time on your side", "Store a rare watch in your display case.", 1, 1_000, p => LootState.Of(p).WatchesStored),
+            new Achievement("watchCase", "The full case", "Store 10 rare watches at home.", 10, 5_000, p => LootState.Of(p).WatchesStored),
+            new Achievement("sideHustler", "Odd jobs", "Finish 10 side jobs.", 10, 700, p => LootState.Of(p).SideJobsDone),
+            new Achievement("impoundRaid", "Lot lizard", "Drive a car out of the police impound lot.", 1, 1_000, p => LootState.Of(p).ImpoundRaids),
         };
 
         static EventsState R8(PlayerProgress p) => Round8State.Of(p);

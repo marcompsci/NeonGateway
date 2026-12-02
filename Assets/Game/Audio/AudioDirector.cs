@@ -180,7 +180,7 @@ namespace NeonGateway
                 float throttle = Mathf.Clamp01(Mathf.Abs(lastThrottle));
                 Street.Rpm = (float)EngineModel.Rpm(car.State.Speed / top, throttle, out _);
                 Street.Throttle = throttle;
-                Street.EngineKind = car.Model.IsMotorcycle() ? 1 : car.Model == VehicleID.Ridgeback || car.Model.IsTruck() ? 2 : 0;
+                Street.EngineKind = (int)Round9Fleet.Voice(car.Model);   // round 9: a voice per brand (0 car, 1 bike, 2 heavy as before)
                 // Sideways speed is the squeal.
                 var s = car.State;
                 var fwd = new Vec2(Math.Cos(s.Heading), Math.Sin(s.Heading));
@@ -188,6 +188,15 @@ namespace NeonGateway
                 Street.Slip = Mathf.Clamp01((float)((side - 60) / 160));
             }
             else Street.Slip = 0;
+            // Round 9: an aircraft's engine (the street's player is on foot below it), and the wind at height.
+            if (FlightEngine && live)
+            {
+                Street.EngineOn = true;
+                Street.Rpm = FlightRpm;
+                Street.Throttle = FlightThrottle;
+                Street.EngineKind = FlightKind;
+            }
+            Street.Wind = live ? Wind : 0f;
             float siren = 0;
             bool spatialSirens = Listener != null;
             if (city != null && live)
@@ -230,6 +239,11 @@ namespace NeonGateway
 
         float lastThrottle;
         public void SetThrottle(float t) => lastThrottle = t;
+
+        /// <summary>Round 9 (Aircraft/FlightFeatures.cs): the aircraft's engine voice while flying, and the wind (0..1).</summary>
+        public bool FlightEngine;
+        public int FlightKind;
+        public float FlightRpm, FlightThrottle, Wind;
 
         /// <summary>Sounds and taps for what just happened on the street.</summary>
         public void Events(List<CityEvent> events)

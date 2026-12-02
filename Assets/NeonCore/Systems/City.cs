@@ -341,6 +341,7 @@ namespace NeonCore
                 if (actions.Strike is Strike s && !OnBoard) events.AddRange(StrikeWith(s));
                 if (actions.Fire || (actions.AutoFire && ThreatInSights)) events.AddRange(Fire());
             }
+            MovesAfterWalk(events);   // Round 9 (Movement/CityMovement.cs)
             StepTraffic(dt);
             if (Life != null)
             {
@@ -478,6 +479,9 @@ namespace NeonCore
             return events;
         }
 
+        /// <summary>Round 9: the vehicle riding on (or hooked to) the player's tow truck - no shoving between the two.</summary>
+        public int Carried = -1;
+
         /// <summary>Puts the player somewhere else on the map (fast travel).</summary>
         public void Teleport(Vec2 position, double heading)
         {
@@ -544,7 +548,7 @@ namespace NeonCore
             var v = Vehicles[i];
             var spec = Weather.Adjusted(v.Spec);
             spec.TurnRate *= NeonCore.Skills.SteeringMultiplier(Skills.Driving);
-            v.State = VehicleDynamics.Step(v.State, input, spec, dt);
+            v.State = VehicleDynamics.StepPlayer(v.State, input, spec, dt);   // round 9: arcade handling when on
             Stats.Driven += v.State.Speed * dt;
             var contact = Collision.Resolve(v.State, v.Spec.Radius, District.SolidsNear(v.State.Position, v.Spec.Radius));
             v.State = contact.State;
@@ -561,7 +565,7 @@ namespace NeonCore
             // Other vehicles get shoved.
             for (int j = 0; j < Vehicles.Count; j++)
             {
-                if (j == i || Vehicles[j].Retired) continue;
+                if (j == i || Vehicles[j].Retired || j == Carried) continue;   // round 9: a car on the player's flatbed
                 var other = Vehicles[j].State;
                 double radius = (v.Spec.Radius + Vehicles[j].Spec.Radius) / 2;
                 double impact = Collision.Separate(ref v.State, ref other, radius);
@@ -615,6 +619,7 @@ namespace NeonCore
 
         void Walk(VehicleInput input, double dt)
         {
+            if (MovesWalk(input, dt)) return;   // Round 9: the parkour body when enabled (Movement/CityMovement.cs)
             var body = FootDynamics.Step(Foot,
                 new VehicleInput(input.Throttle, input.Brake, input.Steer, move: input.Move, sprint: input.Sprint && !OnBoard),
                 dt, ref Stamina,
