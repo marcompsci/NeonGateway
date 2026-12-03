@@ -53,13 +53,61 @@ namespace NeonGateway
             public int Wager;
             public string Line;
             public float Clock, Alongside, Away;
-            public bool Offered, Leaving;
+            public bool Offered, Leaving, Accepting;
             public float LeaveClock;
         }
         Challenger challenger;
         float challengeCheck;
         double lastChallengeAt = -999;
         public bool ChallengeOffered => challenger != null && challenger.Offered && !challenger.Leaving;
+
+        // Round 11: route planning (the real roads: tile A* and the state graph, 5-300 ms) runs on a worker thread so START /
+        // RACE don't hitch; District.PrivateRouteTables keeps its search tables off the simulation's. Batch-mode checks
+        // (the editor smoke) plan inline so their scripted steps stay synchronous.
+        public bool PlanInBackground;
+        System.Threading.Tasks.Task<RaceDef> planTask;
+        Action<RaceDef> planThen;
+        float planStarted;
+        public bool Planning => planTask != null;
+        /// <summary>Milliseconds the last plan took (main thread time when inline; wall time when in the background).</summary>
+        public float LastPlanMs { get; private set; }
+        public int PlansInBackground { get; private set; }
+
+        void Plan(Func<RaceDef> plan, Action<RaceDef> then)
+        {
+            if (planTask != null) return;
+            if (!PlanInBackground)
+            {
+                float t0 = Time.realtimeSinceStartup;
+                RaceDef def = null;
+                try { def = plan(); } catch (Exception e) { Debug.LogWarning("[NG] race planning: " + e.Message); }
+                LastPlanMs = (Time.realtimeSinceStartup - t0) * 1000f;
+                then(def);
+                return;
+            }
+            planStarted = Time.realtimeSinceStartup;
+            planThen = then;
+            PlansInBackground++;
+            planTask = System.Threading.Tasks.Task.Run(() =>
+            {
+                District.PrivateRouteTables = true;
+                return plan();
+            });
+        }
+
+        void TickPlan()
+        {
+            var t = planTask;
+            if (t == null || !t.IsCompleted) return;
+            planTask = null;
+            LastPlanMs = (Time.realtimeSinceStartup - planStarted) * 1000f;
+            RaceDef def = null;
+            if (t.Status == System.Threading.Tasks.TaskStatus.RanToCompletion) def = t.Result;
+            else if (t.Exception != null) Debug.LogWarning("[NG] race planning: " + t.Exception.GetBaseException().Message);
+            var then = planThen;
+            planThen = null;
+            then?.Invoke(def);
+        }
         public string ChallengeLine => challenger?.Line;
         public RacerProfile Challenging => challenger?.Who;
         /// <summary>The smoke test: the next check offers a challenge.</summary>
@@ -92,6 +140,7 @@ namespace NeonGateway
         partial void InitRacing10()
         {
             RaceUi = new RacePanels(Hud.Root, menus, this);
+            PlanInBackground = !Application.isBatchMode;   // round 11
             raceViews = new RaceViews(world);
             AppUnlocks.Register("RACING", (p, slot) => p.PlaytimeSeconds >= 60 || RaceRecord.Of(p).Races > 0);
             foreach (var pre in new[] { "RACE", "STATE RACE", "SPONSOR", "GRUDGE", "ESCORT" }) NoticeRules.AddPrefix(pre, NoticeKind.Event, "RACING");
@@ -115,12 +164,14 @@ namespace NeonGateway
             challenger = null;
             pending = null;
             pendingSide = null;
+            planTask = null; planThen = null;   // round 11: a plan for the old city is dropped
             raceCars.Clear();
             raceMeetCars.Clear();
             raceMeetAt = -1;
             MeetOpen = false;
             RaceUi?.HideAll();
             raceViews?.Clear();
+            driveFx11?.Clear();   // round 11: the old city's tyre marks (Driving/DriveFx11.cs)
         }
 
         bool RaceBlocked => State != Mode.Playing || Missions.Active || OnWater || Flying || TaxiRiding || Indoors || LifeBusy || HustleBusy;
@@ -351,13 +402,8 @@ namespace NeonGateway
             if (who == null) return false;
             // From behind, in the next lane, rolling at the player's speed.
             var st = me.State;
-            Vec2? at = null;
-            for (int k = 0; k < 6 && at == null; k++)
-            {
-                var p = st.Position - st.Forward * (380 + k * 90) + st.Right * 62;
-                if (City.District.SolidsNear(p, 24).Count == 0) at = p;
-                else { p = st.Position - st.Forward * (380 + k * 90); if (City.District.SolidsNear(p, 24).Count == 0) at = p; }
-            }
+            // Round 11: on road, with nothing parked or queued between the challenger and the player (NeonCore picks it).
+            Vec2? at = RacePlanner.ChallengerSpot(City.District, City.Vehicles, st, City.CurrentVehicleIndex ?? -1);
             if (at == null) return false;
             int idx = City.ParkVehicle(who.Car, at.Value, st.Heading);
             var car = City.Vehicles[idx];
@@ -373,7 +419,7 @@ namespace NeonGateway
             challenger = new Challenger
             {
                 Who = who, Car = idx, Physics = phys, Stake = stake, Wager = stake == RaceStake.Cash ? wager : 0,
-                Driver = new RaceDriver(who, who.Skill, raceSerial) { Mode = DriverMode.Alongside, Target = City.CurrentVehicleIndex ?? -1, Side = -1, Car = idx },
+                Driver = new RaceDriver(who, who.Skill, raceSerial) { Mode = DriverMode.Alongside, Target = City.CurrentVehicleIndex ?? -1, Side = -1, Car = idx, Streets = City.District },
             };
             string stakeLine = challenger.Wager > 0 ? Ui.Credits(challenger.Wager) : null;
             var mem = rec.Rivals.TryGetValue(who.Id, out var m) ? m : null;
@@ -415,7 +461,7 @@ namespace NeonGateway
             if (c.Offered)
             {
                 c.Away = rel.Length > 900 ? c.Away + (float)dt : 0;
-                if (c.Away > 1.5f || c.Clock > 16f) { Declined(); }
+                if (!c.Accepting && (c.Away > 1.5f || c.Clock > 16f)) { Declined(); }
             }
         }
 
@@ -458,24 +504,38 @@ namespace NeonGateway
             }
         }
 
-        /// <summary>RACE on the challenge banner.</summary>
+        /// <summary>RACE on the challenge banner. Round 11: the road is planned in the background (the challenger keeps
+        /// pace alongside meanwhile), starting where the cars will be at GO.</summary>
         public void AcceptChallenge()
         {
             var c = challenger;
-            if (c == null || !c.Offered || c.Leaving || City.CurrentVehicle == null) return;
+            if (c == null || !c.Offered || c.Leaving || c.Accepting || City.CurrentVehicle == null || Planning) return;
             var me = City.CurrentVehicle;
-            var def = RacePlanner.Challenge(City.District, me.State.Position, me.State.Heading, raceSerial * 977UL);
-            if (def == null) { Hud.Toast(Loc.T("No good road from here. Another time."), Ui.Sunset); EndChallenge(false); return; }
-            def.Field.Add(c.Who);
-            def.Stake = c.Stake;
-            def.Wager = c.Wager;
-            def.RivalId = c.Who.Id;
-            def.Region = RaceRegions.At(me.State.Position).Index;
+            c.Accepting = true;
             RaceUi.ShowChallenge(null);
-            int car = c.Car;
-            challenger = null;
-            if (!StartRace(def, car)) { City.RetireVehicle(car); return; }
-            RaceSave.ChallengesTaken++;
+            RaceUi.Flash(Loc.T("ROLLING START"), Ui.Teal, 0.9f);
+            var district = City.District;
+            var pos = me.State.Position;
+            double heading = me.State.Heading;
+            ulong seed = raceSerial * 977UL;
+            // The road starts where GO will be: the countdown's roll plus the planning moment.
+            double lead = Math.Max(0, me.State.ForwardSpeed) * (RaceSession.CountdownSeconds + (PlanInBackground ? 0.25 : 0));
+            int region = RaceRegions.At(pos).Index;
+            Plan(() => RacePlanner.Challenge(district, pos, heading, seed, lead), def =>
+            {
+                if (challenger != c || c.Leaving || City.CurrentVehicle == null || c.Car < 0 || c.Car >= City.Vehicles.Count || City.Vehicles[c.Car].Retired)
+                { if (challenger == c) { c.Accepting = false; EndChallenge(false); } return; }
+                if (def == null) { Hud.Toast(Loc.T("No good road from here. Another time."), Ui.Sunset); c.Accepting = false; EndChallenge(false); return; }
+                def.Field.Add(c.Who);
+                def.Stake = c.Stake;
+                def.Wager = c.Wager;
+                def.RivalId = c.Who.Id;
+                def.Region = region;
+                int car = c.Car;
+                challenger = null;
+                if (!StartRace(def, car)) { City.RetireVehicle(car); return; }
+                RaceSave.ChallengesTaken++;
+            });
         }
 
         // MARK: Night meets (phase 21)
@@ -577,17 +637,27 @@ namespace NeonGateway
         public bool StartMeetRace(RaceKind kind, RaceStake stake, SideOffer side = null)
         {
             var a = MeetAnchor;
-            if (a == null) return false;
-            var def = RacePlanner.AtMeet(City.District, a.Value, kind, (ulong)(RaceDay * 131 + a.Value.Index * 17 + (int)kind));
-            if (def == null) { Hud.Toast(Loc.T("No road for that one tonight. Try another."), Ui.Sunset); return false; }
-            def.Stake = stake;
-            int field = kind == RaceKind.Drag ? 1 : kind == RaceKind.Drift ? 2 : 3;
-            foreach (var r in MeetField(field)) def.Field.Add(r);
-            def.EntryFee = 200;
-            def.Purse = kind == RaceKind.CoastRun || kind == RaceKind.MountainPass ? 8000 : 2500 + 500 * def.Field.Count;
-            if (stake == RaceStake.Cash) def.Wager = Math.Max(250, RaceStakes.OfferWager(0.6, Session.Progress.Credits));
-            if (side != null) ApplySide(def, side);
-            return BeginOrPend(def, side);
+            if (a == null || Planning) return false;
+            var district = City.District;
+            var anchor = a.Value;
+            ulong seed = (ulong)(RaceDay * 131 + anchor.Index * 17 + (int)kind);
+            bool started = false;
+            if (PlanInBackground) RaceUi.Flash(Loc.T("MAPPING THE ROUTE"), Ui.Teal, 0.8f);
+            Plan(() => RacePlanner.AtMeet(district, anchor, kind, seed), def =>
+            {
+                if (def == null) { Hud.Toast(Loc.T("No road for that one tonight. Try another."), Ui.Sunset); return; }
+                if (Racing) return;
+                def.Stake = stake;
+                int field = kind == RaceKind.Drag ? 1 : kind == RaceKind.Drift ? 2 : 3;
+                foreach (var r in MeetField(field)) def.Field.Add(r);
+                def.EntryFee = 200;
+                def.Purse = kind == RaceKind.CoastRun || kind == RaceKind.MountainPass ? 8000 : 2500 + 500 * def.Field.Count;
+                if (stake == RaceStake.Cash) def.Wager = Math.Max(250, RaceStakes.OfferWager(0.6, Session.Progress.Credits));
+                if (side != null) ApplySide(def, side);
+                started = BeginOrPend(def, side);
+            });
+            // Inline planning answers now; in the background the race starts (or the GPS is set) when the plan lands.
+            return PlanInBackground ? Planning : started;
         }
 
         void ApplySide(RaceDef def, SideOffer side)
@@ -735,6 +805,7 @@ namespace NeonGateway
         partial void StreetTickRacing10(float dt)
         {
             if (State != Mode.Playing) return;
+            TickPlan();   // round 11: a route planned in the background has landed
             TickChallenges(dt);
             TickChallengerLeaving();
             TickMeets(dt);
@@ -774,6 +845,7 @@ namespace NeonGateway
 
         partial void LateRacing10(float dt, float realDt)
         {
+            MapView.QuietAreas = Racing;   // round 11 integration
             if (raceViews == null) return;
             // Racers' paint and underglow, gates, the meet, flashes, confetti.
             for (int i = 0; i < raceCars.Count; i++)
@@ -838,6 +910,8 @@ namespace NeonGateway
         }
 
         public int MeetCarsShown => raceMeetCars.Count;
+        /// <summary>Round 11 (People10/StreetLife11.cs): the parked meet cars, for their idle engines.</summary>
+        public List<int> MeetCars => raceMeetCars;
         public void ScriptMeetAt(int index) { ClearRaceMeet(); SpawnMeet(index, StateAnchors.Get(AnchorKind.RaceMeet, index)); }
         public int RaceCarsOut => raceCars.Count;
 

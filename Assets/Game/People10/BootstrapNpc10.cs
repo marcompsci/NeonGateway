@@ -25,12 +25,14 @@ namespace NeonGateway
             Npc10 = new NpcLife10(Bubbles10);
             NpcVoice.Bubbles = Bubbles10;
             NpcVoice.Life = Npc10;
+            InitLife11();   // Round 11 (People10/StreetLife11.cs): People settings, racers' engines, the meet's crowd
         }
 
         partial void ResetNpc10()
         {
             Npc10?.Reset();
             npc10Begun = false;
+            ResetLife11();   // Round 11
         }
 
         partial void CloseNpc10()
@@ -59,6 +61,7 @@ namespace NeonGateway
             Bubbles10.HighContrast = Hud != null && Hud.HighContrast;
             Bubbles10.ReducedMotion = reducedMotion;
             Bubbles10.Tick(realDt, Camera != null ? Camera.Cam : null);
+            LateLife11(dt, realDt);   // Round 11: racers' engines, the meet's crowd
         }
 
         WeatherFeel Npc10Weather()

@@ -53,6 +53,11 @@ namespace NeonGateway
             public MeshRenderer Renderer;
             public int Key;
             public int Tris;
+            // Round 11 (phase 16): this chunk's climb blocks (copied from its mesh data) and how many are registered.
+            public readonly List<Vector3> Climb = new List<Vector3>(256);
+            public readonly List<ClimbKind> Kinds = new List<ClimbKind>(128);
+            public int ClimbAdded;
+            public bool ClimbQueued, ClimbIn;
         }
 
         // The worker: requests in, mesh data out.
@@ -74,7 +79,8 @@ namespace NeonGateway
             slotMats[StateMeshData.Facade] = CityAtlas.Facade;
             slotMats[StateMeshData.Plain] = Mats.PlainCity();
             slotMats[StateMeshData.Water] = CityAtlas.Water;
-            slotMats[StateMeshData.Glow] = Mats.Glow("state.neon", new Color(1f, 1f, 1f), new Color(2.2f, 2.0f, 2.2f), 0.5f);
+            // Round 11: the neon takes its vertex colour (the garages' signs were white in round 10).
+            slotMats[StateMeshData.Glow] = Mats.VertexGlow();
             Far = new StateFar(Root);
             Sea();
             Current = this;
@@ -107,6 +113,21 @@ namespace NeonGateway
                     if (az < pz0) SeaQuad(b, mat, cx0, az, cx1, pz0, y, black);
                     if (bz > pz1) SeaQuad(b, mat, cx0, pz1, cx1, bz, y, black);
                 }
+            // Round 11: an outer frame of 10 km quads out to ~75 km, so the ocean reaches the horizon from high up
+            // (the far terrain's out-of-state ring covers it on the land side).
+            float ox0 = x0 - 64000f, ox1 = x1 + 46000f, oz0 = z0 - 64000f, oz1 = z1 + 46000f;
+            const float big = 10000f;
+            for (float x = ox0; x < ox1; x += big)
+                for (float z = oz0; z < oz1; z += big)
+                {
+                    float ax = x, az = z, bx = Mathf.Min(x + big, ox1), bz = Mathf.Min(z + big, oz1);
+                    if (bx <= x0 || ax >= x1 || bz <= z0 || az >= z1) { SeaQuad(b, mat, ax, az, bx, bz, y - 0.2f, black); continue; }
+                    if (ax < x0) SeaQuad(b, mat, ax, az, x0, bz, y - 0.2f, black);
+                    if (bx > x1) SeaQuad(b, mat, x1, az, bx, bz, y - 0.2f, black);
+                    float cx0 = Mathf.Max(ax, x0), cx1 = Mathf.Min(bx, x1);
+                    if (az < z0) SeaQuad(b, mat, cx0, az, cx1, z0, y - 0.2f, black);
+                    if (bz > z1) SeaQuad(b, mat, cx0, z1, cx1, bz, y - 0.2f, black);
+                }
             var go = b.Bake("Sea", seaRoot, shadows: false, keepReadable: false);
             go.GetComponent<MeshRenderer>().receiveShadows = true;
         }
@@ -137,6 +158,7 @@ namespace NeonGateway
                 Refocus(fx, fy);
             }
             ApplyFinished(BudgetMs);
+            RegisterClimb(ClimbBudgetMs);
             Far.Tick();
         }
 
@@ -266,6 +288,7 @@ namespace NeonGateway
             }
             v.Go.transform.localPosition = data.Origin;
             data.Apply(v.Mesh);
+            TakeClimb(v, data);
             v.Renderer.sharedMaterials = MaterialsFor(data.Mask);
             Triangles += data.Triangles - v.Tris;
             v.Tris = data.Triangles;
@@ -301,6 +324,7 @@ namespace NeonGateway
             loaded.Remove(key);
             Far.SetLoaded(key % SolaraFrame.ChunkCols, key / SolaraFrame.ChunkCols, false);
             Far.Tick();   // close the hole before the chunk goes
+            DropClimb(v);
             v.Go.SetActive(false);
             v.Mesh.Clear();
             Triangles -= v.Tris;
@@ -330,8 +354,93 @@ namespace NeonGateway
                     Apply(data);
                 }
             Far.Tick();
+            FlushClimb();
             Rings = keep;
         }
+
+        // MARK: Round 11 (phase 16) - climbable state towns
+
+        /// <summary>Main-thread milliseconds per frame for putting loaded chunks' buildings into the climb map.</summary>
+        public float ClimbBudgetMs = 0.8f;
+        /// <summary>Climb blocks the loaded chunks have in the climb map now, and the worst frame spent adding them.</summary>
+        public int ClimbBlocks { get; private set; }
+        public float WorstClimbMs { get; private set; }
+        /// <summary>Chunks whose blocks are still waiting to go in.</summary>
+        public int ClimbQueue => climbQueue.Count;
+        readonly List<View> climbQueue = new List<View>(32);
+        ClimbMap climbMap;
+
+        /// <summary>The climb-map owner id of a state chunk (0 is the city, -1 the tile fallback, small numbers the shots).</summary>
+        public static int ClimbOwner(int key) => 1000000 + key;
+
+        void TakeClimb(View v, StateMeshData data)
+        {
+            DropClimb(v);
+            v.Climb.Clear(); v.Climb.AddRange(data.Climb);
+            v.Kinds.Clear(); v.Kinds.AddRange(data.ClimbKinds);
+            v.ClimbAdded = 0;
+            if (v.Kinds.Count > 0 && !v.ClimbQueued) { v.ClimbQueued = true; climbQueue.Add(v); }
+        }
+
+        void DropClimb(View v)
+        {
+            if (v.ClimbIn && climbMap != null) ClimbBlocks -= climbMap.RemoveOwner(ClimbOwner(v.Key));
+            v.ClimbIn = false;
+            v.ClimbAdded = 0;
+            if (v.ClimbQueued) { v.ClimbQueued = false; climbQueue.Remove(v); }
+        }
+
+        /// <summary>Adds queued chunks' blocks a slice at a time (nearest chunk first). A new climb map (a rebuilt city)
+        /// gets every loaded chunk again.</summary>
+        void RegisterClimb(float budgetMs)
+        {
+            var map = ClimbMap.Current;
+            if (map == null) return;
+            if (!ReferenceEquals(map, climbMap))
+            {
+                climbMap = map;
+                ClimbBlocks = 0;
+                foreach (var kv in loaded)
+                {
+                    var v = kv.Value;
+                    v.ClimbIn = false; v.ClimbAdded = 0;
+                    if (v.Kinds.Count > 0 && !v.ClimbQueued) { v.ClimbQueued = true; climbQueue.Add(v); }
+                }
+            }
+            if (climbQueue.Count == 0) return;
+            long start = System.Diagnostics.Stopwatch.GetTimestamp();
+            long limit = (long)(budgetMs * System.Diagnostics.Stopwatch.Frequency / 1000.0);
+            while (climbQueue.Count > 0)
+            {
+                // The chunk nearest the focus first (the one the player stands in).
+                int best = 0, bestD = int.MaxValue;
+                for (int i = 0; i < climbQueue.Count; i++)
+                {
+                    int k = climbQueue[i].Key;
+                    int d = Math.Max(Math.Abs(k % SolaraFrame.ChunkCols - FocusChunkX), Math.Abs(k / SolaraFrame.ChunkCols - FocusChunkY));
+                    if (d < bestD) { bestD = d; best = i; }
+                }
+                var v = climbQueue[best];
+                int owner = ClimbOwner(v.Key);
+                while (v.ClimbAdded < v.Kinds.Count)
+                {
+                    int i = v.ClimbAdded++;
+                    var a = v.Climb[i * 2]; var b = v.Climb[i * 2 + 1];
+                    double x0 = Math.Min(a.x, b.x), x1 = Math.Max(a.x, b.x), z0 = Math.Min(a.z, b.z), z1 = Math.Max(a.z, b.z);
+                    var area = new NeonCore.Rect(x0 * ClimbMap.M, z0 * ClimbMap.M, (x1 - x0) * ClimbMap.M, (z1 - z0) * ClimbMap.M);
+                    if (map.Add(area, Math.Min(a.y, b.y), Math.Max(a.y, b.y), v.Kinds[i], owner) >= 0) ClimbBlocks++;
+                    v.ClimbIn = true;
+                    if ((i & 15) == 15 && System.Diagnostics.Stopwatch.GetTimestamp() - start > limit) break;
+                }
+                if (v.ClimbAdded >= v.Kinds.Count) { v.ClimbQueued = false; climbQueue.RemoveAt(best); }
+                if (System.Diagnostics.Stopwatch.GetTimestamp() - start > limit) break;
+            }
+            float ms = (System.Diagnostics.Stopwatch.GetTimestamp() - start) * 1000f / System.Diagnostics.Stopwatch.Frequency;
+            if (ms > WorstClimbMs) WorstClimbMs = ms;
+        }
+
+        /// <summary>Puts every queued chunk's blocks in now (editor renders, the smoke test).</summary>
+        public void FlushClimb() => RegisterClimb(10000f);
 
         /// <summary>Waits (bounded) for the worker to finish what's queued and applies it all (the smoke test).</summary>
         public bool Drain(float seconds)
@@ -340,7 +449,7 @@ namespace NeonGateway
             while (clock.Elapsed.TotalSeconds < seconds)
             {
                 ApplyFinished(1000f);
-                lock (gate) if (pending.Count == 0 && done.Count == 0) { Far.Tick(); return true; }
+                lock (gate) if (pending.Count == 0 && done.Count == 0) { Far.Tick(); FlushClimb(); return true; }
                 Thread.Sleep(5);
             }
             return false;

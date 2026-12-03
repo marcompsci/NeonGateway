@@ -461,10 +461,12 @@ namespace NeonCore
             }
             // Round 8: the search's tables are kept and cleared (traffic replans all the time; each new set of
             // tables was most of the street's garbage). The simulation's thread only.
-            var cost = routeCost; cost.Clear(); cost[a] = 0;
-            var previous = routePrevious; previous.Clear();
-            var done = routeDone; done.Clear();
-            var heap = routeHeap; heap.Clear();
+            // Round 11: a worker thread planning a race (RacePlanner off the main thread) uses its own tables.
+            bool own = PrivateRouteTables;
+            var cost = own ? new Dictionary<TileCoord, int>() : routeCost; cost.Clear(); cost[a] = 0;
+            var previous = own ? new Dictionary<TileCoord, TileCoord>() : routePrevious; previous.Clear();
+            var done = own ? new HashSet<TileCoord>() : routeDone; done.Clear();
+            var heap = own ? new RouteHeap() : routeHeap; heap.Clear();
             heap.Push(new RouteHeap.Entry(0, a.Col, a.Row));
             while (heap.Pop() is RouteHeap.Entry top)
             {
@@ -499,6 +501,9 @@ namespace NeonCore
             return route;
         }
 
+        /// <summary>Round 11: set on a worker thread that plans routes (DrivingRoute then allocates its own search tables
+        /// instead of the simulation thread's shared ones).</summary>
+        [ThreadStatic] public static bool PrivateRouteTables;
         readonly Dictionary<TileCoord, int> routeCost = new Dictionary<TileCoord, int>();
         readonly Dictionary<TileCoord, TileCoord> routePrevious = new Dictionary<TileCoord, TileCoord>();
         readonly HashSet<TileCoord> routeDone = new HashSet<TileCoord>();

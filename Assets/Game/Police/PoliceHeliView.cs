@@ -32,9 +32,9 @@ namespace NeonGateway
             body = new GameObject("Body").transform;
             body.SetParent(Root.transform, false);
 
-            var navy = Mats.Lit("r8.heliNavy", new Color(0.12f, 0.17f, 0.32f), 0.55f, 0.2f);
+            var navy = Mats.Lit("r8.heliNavy", new Color(0.2f, 0.27f, 0.46f), 0.55f, 0.2f);   // round 11: lighter, it vanished at night
             var white = Mats.Lit("r8.heliWhite", new Color(0.9f, 0.91f, 0.92f), 0.55f);
-            var teal = Mats.Lit("r8.heliTeal", new Color(0.1f, 0.72f, 0.7f), 0.5f);
+            var teal = Mats.Glow("r11.heliTeal", new Color(0.1f, 0.72f, 0.7f), new Color(0.06f, 0.5f, 0.48f), 0.5f);   // round 11: a lit band, the body's outline at night
             var dark = Mats.Lit("r8.heliDark", new Color(0.05f, 0.05f, 0.06f), 0.4f, 0.4f);
             var glass = Mats.Clear("r8.heliGlass", new Color(0.12f, 0.16f, 0.2f, 0.7f), 0.95f);
             var b = new MeshBuilder();

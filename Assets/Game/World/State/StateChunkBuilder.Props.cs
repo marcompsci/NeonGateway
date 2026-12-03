@@ -131,6 +131,7 @@ namespace NeonGateway
         {
             var top = new Vector3(max.x, max.y + height, max.z);
             m.Box(StateMeshData.Facade, style.i, style.w, style.h, tint, min, top, StateMeshData.Ground, roofCell, 6f, C(0.8f, 0.8f, 0.8f));
+            m.AddClimb(min, top, ClimbMap.Classify(max.x - min.x, max.z - min.z, 0, top.y - min.y));   // round 11: climbable (StateWorld.Apply)
             // A parapet.
             if (height > 9 && Detail > 0)
             {
@@ -153,13 +154,29 @@ namespace NeonGateway
             }
             var top = new Vector3(max.x, max.y + height, max.z);
             m.Box(StateMeshData.Facade, style.i, style.w, style.h, tint, min, top);
+            HouseClimb(min, top, Math.Min(wx, wz) * 0.32f);   // round 11: climbable walls, eaves and ridge
             Roof(new Vector3(min.x - 0.5f, top.y, min.z - 0.5f), new Vector3(max.x + 0.5f, top.y, max.z + 0.5f), Math.Min(wx, wz) * 0.32f, roofCell);
             if (big && wx > 18 && wz > 18)
             {
                 var wmin = new Vector3(min.x + wx * 0.55f, min.y, min.z - 0.01f); var wmax = new Vector3(max.x, top.y - 3.2f, min.z + wz * 0.45f);
                 m.Box(StateMeshData.Facade, style.i, style.w, style.h, tint, wmin, wmax);
+                m.AddClimb(wmin, wmax, ClimbKind.Building);
                 Roof(new Vector3(wmin.x - 0.4f, wmax.y, wmin.z - 0.4f), new Vector3(wmax.x + 0.4f, wmax.y, wmax.z + 0.4f), 2.5f, roofCell);
             }
+        }
+
+        /// <summary>Round 11 (phase 16): a gabled house as climb blocks - the walls up to the eaves, then the roof as
+        /// two steps (the lower half of the slope over the whole house, the ridge over its middle third), so a climber
+        /// stands roughly on the tiles rather than inside the roof or floating over the eaves.</summary>
+        void HouseClimb(Vector3 min, Vector3 top, float rise)
+        {
+            bool alongX = top.x - min.x >= top.z - min.z;
+            m.AddClimb(min, new Vector3(top.x, top.y + rise * 0.3f, top.z), ClimbKind.Building);
+            if (rise < 0.8f) return;
+            float third = (alongX ? top.z - min.z : top.x - min.x) / 3f;
+            var rmin = alongX ? new Vector3(min.x, top.y, min.z + third) : new Vector3(min.x + third, top.y, min.z);
+            var rmax = alongX ? new Vector3(top.x, top.y + rise * 0.75f, top.z - third) : new Vector3(top.x - third, top.y + rise * 0.75f, top.z);
+            m.AddClimb(rmin, rmax, ClimbKind.Building);
         }
 
         void Roof(Vector3 min, Vector3 max, float rise, int cell)
@@ -222,7 +239,9 @@ namespace NeonGateway
                     {
                         bool ew = (lc > 0 && ch.Tile(lc - 1, lr) == TileKind.Fence) || (lc < N - 1 && ch.Tile(lc + 1, lr) == TileKind.Fence);
                         var size = ew ? new Vector3(10.2f, 2.4f, 0.12f) : new Vector3(0.12f, 2.4f, 10.2f);
-                        m.Block(p - new Vector3(size.x * 0.5f, 0.3f, size.z * 0.5f), p + new Vector3(size.x * 0.5f, size.y, size.z * 0.5f), wire);
+                        var fmin = p - new Vector3(size.x * 0.5f, 0.3f, size.z * 0.5f); var fmax = p + new Vector3(size.x * 0.5f, size.y, size.z * 0.5f);
+                        m.Block(fmin, fmax, wire);
+                        m.AddClimb(fmin, fmax, ClimbKind.Fence);   // round 11: hop it
                     }
                     else if (Detail > 0)
                     {

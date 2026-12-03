@@ -186,6 +186,7 @@ namespace NeonGateway
             var black = Mats.Lit("r8.rampBlack", new Color(0.06f, 0.06f, 0.07f), 0.35f);
             var steel = Mats.Lit("r8.rampSteel", new Color(0.4f, 0.42f, 0.45f), 0.5f, 0.6f);
             var board = Mats.Glow("r8.rampBoard", new Color(0.95f, 0.75f, 0.08f), new Color(1f, 0.7f, 0.1f) * 0.25f, 0.4f);
+            var sideMat = Mats.Lit("r11.rampSide", new Color(0.86f, 0.7f, 0.16f), 0.3f);   // round 11: the sides read (they were dark steel)
             float L = (float)StuntJumps.RampLength, W = (float)StuntJumps.RampWidth;
             foreach (var r in StuntJumps.All)
             {
@@ -210,10 +211,10 @@ namespace NeonGateway
                 footL.y = G(footL); footR.y = G(footR);
                 var lipLt = lipL; lipLt.y = G(lipL) + h; var lipRt = lipR; lipRt.y = G(lipR) + h;
                 var lipLb = lipL; lipLb.y = G(lipL); var lipRb = lipR; lipRb.y = G(lipR);
-                b.Quad(steel, footL, lipLt, lipLb, lipLb, Vector2.zero, Vector2.up, Vector2.one, Vector2.right);
-                b.Quad(steel, footL, lipLb, lipLt, lipLt, Vector2.zero, Vector2.up, Vector2.one, Vector2.right);
-                b.Quad(steel, footR, lipRb, lipRt, lipRt, Vector2.zero, Vector2.up, Vector2.one, Vector2.right);
-                b.Quad(steel, footR, lipRt, lipRb, lipRb, Vector2.zero, Vector2.up, Vector2.one, Vector2.right);
+                b.Quad(sideMat, footL, lipLt, lipLb, lipLb, Vector2.zero, Vector2.up, Vector2.one, Vector2.right);
+                b.Quad(sideMat, footL, lipLb, lipLt, lipLt, Vector2.zero, Vector2.up, Vector2.one, Vector2.right);
+                b.Quad(sideMat, footR, lipRb, lipRt, lipRt, Vector2.zero, Vector2.up, Vector2.one, Vector2.right);
+                b.Quad(sideMat, footR, lipRt, lipRb, lipRb, Vector2.zero, Vector2.up, Vector2.one, Vector2.right);
                 b.Quad(steel, lipLb, lipLt, lipRt, lipRb, Vector2.zero, Vector2.up, Vector2.one, Vector2.right);
                 b.Quad(steel, lipRb, lipRt, lipLt, lipLb, Vector2.zero, Vector2.up, Vector2.one, Vector2.right);
                 // Marker board on a post beside the foot: "this way up".

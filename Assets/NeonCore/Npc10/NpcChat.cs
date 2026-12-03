@@ -21,15 +21,20 @@ namespace NeonCore
         readonly int[] recent = new int[96];
         int recentHead, recentCount;
         readonly float[] gossipAt = new float[5];
+        /// <summary>Round 11: when the street last made a callback about each thing (so one stare isn't brought up
+        /// by every passer-by for ten minutes).</summary>
+        readonly float[] spentAt = new float[5];
+        /// <summary>Round 11: a callback about the same thing waits this long after the last one (unless it happens again).</summary>
+        public const float CallbackRest = 150f;
         public int Said { get; private set; }
         public int LastLine { get; private set; } = -1;
 
-        public NpcChat() { for (int i = 0; i < gossipAt.Length; i++) gossipAt[i] = -1e9f; }
+        public NpcChat() { for (int i = 0; i < gossipAt.Length; i++) { gossipAt[i] = -1e9f; spentAt[i] = -1e9f; } }
 
         public void Reset()
         {
             gapLeft = 0f; time = 0f; up = 0; recentHead = recentCount = 0; Said = 0; LastLine = -1;
-            for (int i = 0; i < gossipAt.Length; i++) gossipAt[i] = -1e9f;
+            for (int i = 0; i < gossipAt.Length; i++) { gossipAt[i] = -1e9f; spentAt[i] = -1e9f; }
         }
 
         public void Tick(float dt, int bubblesUp) { time += dt; if (gapLeft > 0f) gapLeft -= dt; up = bubblesUp; }
@@ -51,11 +56,20 @@ namespace NeonCore
             {
                 float age = time - gossipAt[g];
                 if (age < 20f || age > 600f || age >= bestAge) continue;
+                if (spentAt[g] > gossipAt[g] && time - spentAt[g] < CallbackRest) continue;   // round 11: already brought up
                 bestAge = age;
                 best = g == 0 ? LineCat.CallbackCrash : g == 1 ? LineCat.CallbackNearMiss : g == 2 ? LineCat.CallbackStare : LineCat.CallbackOutfit;
             }
-            if (best == LineCat.None && time - gossipAt[0] < 1800f && rng.Chance(0.2f)) best = LineCat.CallbackAny;
+            if (best == LineCat.None && time - gossipAt[0] < 1800f && time - spentAt[4] > CallbackRest && rng.Chance(0.2f)) best = LineCat.CallbackAny;
             return best;
+        }
+
+        /// <summary>Round 11: a callback line of `cat` went up (the street rests that topic for a while).</summary>
+        public void Spend(LineCat cat)
+        {
+            int g = cat == LineCat.CallbackCrash ? 0 : cat == LineCat.CallbackNearMiss ? 1 : cat == LineCat.CallbackStare ? 2
+                  : cat == LineCat.CallbackOutfit ? 3 : cat == LineCat.CallbackAny ? 4 : -1;
+            if (g >= 0) spentAt[g] = time;
         }
 
         /// <summary>Picks a line of `cat` for this speaker (tone-weighted, not used lately). -1 when the category is empty.</summary>

@@ -104,6 +104,7 @@ namespace NeonGateway
                     var bayW = Units.ToWorld(bay, StateWorld.GroundSim(bay));
                     world.BuildNow(bayW, 1, 2);
                     sky.FogScale = 2f;
+                    if (night) StateGarageLights.ForShot(root, site);   // round 11 (World/State/StateGarageLights.cs)
                     // A kitted car parked in the bay, nose in.
                     var car = Car(root, kind == AnchorKind.TuneShop ? VehicleID.Brezza : VehicleID.Vesper, kind == AnchorKind.TuneShop
                         ? new CarLook { Paint = PaintType.Metallic, Primary = 7, Wrap = Livery.SideFlash, WrapColour = 1, Spoiler = 2, RimDesign = 3, Underglow = 5 }

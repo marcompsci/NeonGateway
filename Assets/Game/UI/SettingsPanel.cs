@@ -99,6 +99,7 @@ namespace NeonGateway
             Ui.Button(list, "REMAP CONTROLLER BUTTONS", Ui.Teal, () => RemapRequested?.Invoke(), 26, 70);
             CombatSettings.Build(list);   // Round 9: Settings › Aiming (UI/CombatPanels.cs)
             DrivingSettings.Build(list);   // Round 10: Settings › Driving (Driving/DrivingSettings.cs)
+            PeopleSettings11.Build(list);   // Round 11: Settings › People (People10/PeopleSettings11.cs)
 
             // Round 8 (phase 25): the phone's apps arrive as you play; this shows them all at once.
             Ui.Heading(list, "Phone", Ui.Magenta, 32);
@@ -168,6 +169,7 @@ namespace NeonGateway
             batterySaver.Set(PowerMode.BatterySaver); errorLog.text = CrashGuard.AboutText();   // Round 8
             CombatSettings.Refresh();   // Round 9
             DrivingSettings.Refresh();   // Round 10
+            PeopleSettings11.Refresh();   // Round 11
             RefreshGameCenter();   // Round 9
             RefreshStore();   // Round 10
             Fader.Rt.SetAsLastSibling();

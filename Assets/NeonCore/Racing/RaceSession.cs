@@ -186,7 +186,7 @@ namespace NeonCore
             {
                 Car = idx,
                 Physics = new RaceCarPhysics(),
-                Driver = new RaceDriver(r, r.Skill, seed) { Car = idx },
+                Driver = new RaceDriver(r, r.Skill, seed) { Car = idx, Streets = city.District },
             };
             e.Physics.Reset();
             e.Physics.TuneFor(r.Id == "client" ? null : r);

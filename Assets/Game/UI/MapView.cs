@@ -340,6 +340,9 @@ namespace NeonGateway
         /// <summary>The neighbourhood shown last (the smoke test reads it).</summary>
         public string AreaShown => areaNow;
 
+        /// <summary>Round 11 integration: no "you're entering" banner mid-race (it sat on top of the race banners).</summary>
+        public static bool QuietAreas;
+
         void TickArea(Vec2 me, float dt)
         {
             if (areaGroup == null) return;
@@ -364,6 +367,7 @@ namespace NeonGateway
             else areaPending = null;
             areaShown += dt;
             float a = areaShown < 0.4f ? areaShown / 0.4f : areaShown < 3.2f ? 1f : Mathf.Clamp01(1f - (areaShown - 3.2f) / 0.8f);
+            if (QuietAreas) a = 0f;
             if (Mathf.Abs(areaGroup.alpha - a) > 0.004f) areaGroup.alpha = a;
         }
 

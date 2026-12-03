@@ -150,10 +150,7 @@ namespace NeonCore
                 // Left far behind on a big map: reappear somewhere nearer, out of sight.
                 if (District.IsLarge && (v.State.Position - me.Position).Length > TrafficRules.StrayDistance
                     && PatrolBrain.RandomRoadPoint(District, me.Position, TrafficRules.SpawnDistance + 300, ref Rng) is Vec2 spot)
-                {
-                    v.State = new VehicleState(spot, v.State.Heading);
-                    car.Path = new List<Vec2>();
-                }
+                    v = RegionalRespawn(car, v, spot);   // round 11: comes back as one of the region's cars (State/StateLife11.cs)
 
                 if (car.Index >= car.Path.Count - 1) Plan(car, v.State.Position);
                 while (car.Index < car.Path.Count - 1 && (car.Path[car.Index] - v.State.Position).Length < 70)
@@ -237,10 +234,7 @@ namespace NeonCore
 
                 if (!bus && District.IsLarge && (v.State.Position - me.Position).Length > TrafficRules.StrayDistance
                     && PatrolBrain.RandomRoadPoint(District, me.Position, TrafficRules.SpawnDistance + 300, ref Rng) is Vec2 spot)
-                {
-                    v.State = new VehicleState(spot, v.State.Heading);
-                    car.Path = new List<Vec2>();
-                }
+                    v = RegionalRespawn(car, v, spot);   // round 11: comes back as one of the region's cars (State/StateLife11.cs)
 
                 if (bus)
                 {

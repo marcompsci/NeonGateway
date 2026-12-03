@@ -39,6 +39,8 @@ namespace NeonCore
         /// <summary>Camera shake / speed effects 0..1 (reduced motion turns them off regardless).</summary>
         public double CameraShake = 1;
         public PadPedals Pedals = PadPedals.Classic;
+        /// <summary>Round 11: touch counter-steer aid for assist Off (Light and Full always have it on touch).</summary>
+        public bool CounterSteerAid;
         // Records.
         public int CleanExits, BrakeDrifts, Spins;
         public double BestDriftPoints, LongestDrift;
@@ -51,7 +53,7 @@ namespace NeonCore
         {
             ["manual"] = ManualGearbox, ["sens"] = SteerSensitivity, ["steer"] = (long)Steering, ["feather"] = FeatherAid,
             ["shake"] = CameraShake, ["pedals"] = (long)Pedals, ["clean"] = (long)CleanExits, ["brakeDrifts"] = (long)BrakeDrifts,
-            ["spins"] = (long)Spins, ["bestPoints"] = BestDriftPoints, ["longest"] = LongestDrift,
+            ["spins"] = (long)Spins, ["bestPoints"] = BestDriftPoints, ["longest"] = LongestDrift, ["csAid"] = CounterSteerAid,
         };
 
         public override void Decode(Dictionary<string, object> d)
@@ -63,6 +65,7 @@ namespace NeonCore
             FeatherAid = Bool(d, "feather", true);
             CameraShake = Clamp(Dbl(d, "shake", 1), 0, 1);
             Pedals = Long(d, "pedals") == 1 ? PadPedals.Racing : PadPedals.Classic;
+            CounterSteerAid = Bool(d, "csAid", false);
             CleanExits = (int)Long(d, "clean");
             BrakeDrifts = (int)Long(d, "brakeDrifts");
             Spins = (int)Long(d, "spins");

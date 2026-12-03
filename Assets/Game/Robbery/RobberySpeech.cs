@@ -24,11 +24,17 @@ namespace NeonGateway
             public int Key = int.MinValue;
             public HumanView View;
             public Vector3 Anchor;
-            public float Left, Age, Height;
-            public bool Loud;
+            public float Left, Age, Height, Width = RobberySpeech.Width, SightT;
+            public bool Loud, Hidden;
         }
 
         public const int Capacity = 6;
+        /// <summary>Round 11: Settings › People bubble size on top of the text size (1 = follow the text size).</summary>
+        public static float SizeMul = 1f;
+        /// <summary>Round 11: test hook - skip the sight-line check.</summary>
+        public bool IgnoreSight;
+        /// <summary>Round 11: bubbles held back right now because the speaker is behind a building.</summary>
+        public int HiddenNow { get; private set; }
         const float Width = 330f, Pad = 14f;
         readonly Bubble[] pool = new Bubble[Capacity];
         readonly RectTransform root;
@@ -110,12 +116,16 @@ namespace NeonGateway
             b.Age = 0;
             b.Loud = IsLoud(line);
             b.Text.text = Loc.T(line);
-            b.Text.fontSize = Mathf.RoundToInt((b.Loud ? 26 : 24) * Ui.TextScale);
+            // Round 11: the bubble follows the text size (Settings › People can take it a step down or up).
+            float ts = Mathf.Clamp(Ui.TextScale * SizeMul, 0.7f, 1.8f);
+            b.Text.fontSize = Mathf.RoundToInt((b.Loud ? 26 : 24) * ts);
+            b.Width = Width * Mathf.Clamp(ts, 0.85f, 1.5f);
             // Size to the text (only when the line changes): the width first, then the wrapped height in canvas units.
-            b.Rt.sizeDelta = new Vector2(Width, 200f);
+            b.Rt.sizeDelta = new Vector2(b.Width, 200f);
             float h = b.Text.preferredHeight;
-            b.Height = Mathf.Max(48f, h + Pad * 1.8f + 4f);
-            b.Rt.sizeDelta = new Vector2(Width, b.Height);
+            b.Height = Mathf.Max(48f * ts, h + Pad * 1.8f + 4f);
+            b.Rt.sizeDelta = new Vector2(b.Width, b.Height);
+            b.SightT = 0f;
             var fill = b.Loud ? new Color(1f, 0.93f, 0.9f, 0.97f) : new Color(0.98f, 0.96f, 0.9f, 0.96f);
             b.Back.color = fill;
             b.Tail.color = fill;
@@ -184,6 +194,7 @@ namespace NeonGateway
         {
             canvas.enabled = visible;
             Shown = 0;
+            HiddenNow = 0;
             if (cam == null) return;
             float scale = root.rect.height > 1 ? root.rect.height / Mathf.Max(1, cam.pixelHeight) : 1f;
             for (int i = 0; i < Capacity; i++)
@@ -200,6 +211,14 @@ namespace NeonGateway
                 var sp = cam.WorldToScreenPoint(head);
                 float dist = sp.z;
                 bool onScreen = sp.z > 0.3f && sp.x > -200 && sp.x < cam.pixelWidth + 200 && sp.y > -200 && sp.y < cam.pixelHeight + 200 && dist < 60f;
+                // Round 11: a speaker behind a building keeps the bubble out of sight (checked a few times a second).
+                b.SightT -= dt;
+                if (onScreen && (b.SightT <= 0f || dt <= 0f))
+                {
+                    b.SightT = 0.2f;
+                    b.Hidden = !IgnoreSight && !Sight11.Clear(cam.transform.position, head);
+                }
+                if (onScreen && b.Hidden) { HiddenNow++; onScreen = false; }
                 if (!onScreen) { if (b.Rt.gameObject.activeSelf) b.Rt.gameObject.SetActive(false); continue; }
                 if (!b.Rt.gameObject.activeSelf) b.Rt.gameObject.SetActive(true);
                 // Pop in, fade out; far bubbles shrink a little; stacked bubbles nudge up.
@@ -213,7 +232,7 @@ namespace NeonGateway
                     var o = pool[j];
                     if (o.Left <= 0 || !o.Rt.gameObject.activeSelf) continue;
                     var op = o.Rt.anchoredPosition;
-                    if (Mathf.Abs(op.x - pos.x) < Width * 0.8f && Mathf.Abs(op.y - pos.y) < o.Height * 0.9f) pos.y = op.y + o.Height * o.Rt.localScale.y + 8f;
+                    if (Mathf.Abs(op.x - pos.x) < (o.Width + b.Width) * 0.4f && Mathf.Abs(op.y - pos.y) < o.Height * 0.9f) pos.y = op.y + o.Height * o.Rt.localScale.y + 8f;
                 }
                 b.Rt.anchoredPosition = pos;
                 Shown++;

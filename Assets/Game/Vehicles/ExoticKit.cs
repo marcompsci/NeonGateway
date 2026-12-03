@@ -100,12 +100,20 @@ namespace NeonGateway
             if (Deck != null)
             {
                 deckShown = Mathf.MoveTowards(deckShown, Mathf.Clamp01(DeckTilt), dt * 0.6f);
-                Deck.localPosition = deckRest + new Vector3(0f, -0.25f * deckShown, -0.9f * deckShown);
-                Deck.localRotation = Quaternion.Euler(-11f * deckShown, 0f, 0f);
+                PoseDeck();
             }
         }
 
         public float DeckShown => deckShown;
+
+        /// <summary>Round 11: the deck slides back first, then tips until its tail rests on the road (it used to stop a
+        /// metre up in the air), so a car can drive up it.</summary>
+        void PoseDeck()
+        {
+            float slide = Mathf.Clamp01(deckShown * 1.6f), tip = Mathf.Clamp01(deckShown * 1.6f - 0.6f);
+            Deck.localPosition = deckRest + new Vector3(0f, -1.13f * tip, -2.0f * slide);
+            Deck.localRotation = Quaternion.Euler(-14f * tip, 0f, 0f);
+        }
 
         /// <summary>Previews: put the deck / wing straight to a state (no easing).</summary>
         public void Snap(float deck, float wingLift, float airBrake)
@@ -119,8 +127,7 @@ namespace NeonGateway
             }
             if (Deck != null)
             {
-                Deck.localPosition = deckRest + new Vector3(0f, -0.25f * deckShown, -0.9f * deckShown);
-                Deck.localRotation = Quaternion.Euler(-11f * deckShown, 0f, 0f);
+                PoseDeck();
             }
         }
     }

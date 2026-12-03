@@ -650,6 +650,119 @@ def tail_unit(m, z0, z1, y0, rise, w0, mat_tail=TAIL):
     loft(m, tail, lambda i, j: mat_tail if i >= 12 else PAINT)
 
 
+def facet_loft(m, keys, mat_fn, n=40):
+    """Round 11: a crisp sport-bike shell. `keys` are (z, half width, top, bottom) stations (interpolated smoothly);
+    each section is a hexagon-like outline - a rounded spine panel on top, flat upper and lower flanks, a belly - and
+    every panel gets its own vertices, so the shell has hard creases (shoulder, waist, chine) instead of one smooth
+    blob of shared normals. `mat_fn(u, panel)` picks a material (u = 0 at the rear key, 1 at the front)."""
+    K = np.array(keys, float)
+    zs = np.linspace(K[0, 0], K[-1, 0], n)
+    # Linear between the keys, then smoothed along the length (a smoothstep per span left ripples at every key).
+    cols = []
+    for col in (1, 2, 3):
+        y = np.interp(zs, K[:, 0], K[:, col])
+        for _ in range(3):
+            y = np.concatenate([[y[0]], (y[:-2] + 2 * y[1:-1] + y[2:]) / 4, [y[-1]]])
+        cols.append(y)
+    def at(z, col):
+        return float(np.interp(z, zs, cols[col - 1]))
+    # Corner fractions (x of the half width, y from the bottom 0 to the top 1), going round from the top centre to
+    # +x first; the quads are wound for the generator's outward (negative volume) convention.
+    spine = [(0.0, 1.0), (0.42, 0.97), (0.7, 0.86)]
+    flank = [(0.7, 0.86), (1.0, 0.55)]
+    chine = [(1.0, 0.55), (0.78, 0.12)]
+    belly = [(0.78, 0.12), (0.35, 0.0), (0.0, -0.02)]
+    halves = [spine, flank, chine, belly]
+    secs = []
+    for z in zs:
+        hw, top, bot = at(z, 1), at(z, 2), at(z, 3)
+        secs.append((z, hw, top, bot))
+    for side in (1, -1):
+        for pi, panel in enumerate(halves):
+            rings = []
+            for z, hw, top, bot in secs:
+                pts = panel if side > 0 else panel[::-1]
+                rings.append(np.array([(side * fx * hw, bot + fy * (top - bot), z) for fx, fy in pts]))
+            u_of = lambda i: (secs[i][0] - zs[0]) / (zs[-1] - zs[0])
+            idx = []
+            for i, ring in enumerate(rings):
+                idx.append([m.add_vertex(p_) for p_ in ring])
+            for i in range(len(rings) - 1):
+                mat = mat_fn(u_of(i), pi)
+                for j in range(len(rings[0]) - 1):
+                    a, b, c, d = idx[i][j], idx[i + 1][j], idx[i + 1][j + 1], idx[i][j + 1]
+                    m.quad(mat, a, d, c, b)   # mirrored and reversed: the same winding on both sides
+    # End caps (the stations there are small): a fan to the section centre.
+    for (z, hw, top, bot), mat_end, flip in ((secs[0], mat_fn(0.0, -1), False), (secs[-1], mat_fn(1.0, -1), True)):
+        ring = []
+        for side in (1, -1):
+            for panel in (halves if side > 0 else halves[::-1]):
+                pts = panel if side > 0 else panel[::-1]
+                for fx, fy in pts:
+                    ring.append((side * fx * hw, bot + fy * (top - bot), z))
+        c = m.add_vertex((0.0, (top + bot) / 2, z))
+        ids = [m.add_vertex(p_) for p_ in ring]
+        for k in range(len(ids)):
+            a, b = ids[k], ids[(k + 1) % len(ids)]
+            if flip:
+                m.tri(mat_end, c, a, b)
+            else:
+                m.tri(mat_end, c, b, a)
+
+
+def faired_body(m, r, wb, tank_h, fz, wings, lamps):
+    """Round 11: one faceted shell from the tail tip to the nose - tail, seat hump, tank, fairing - with the front kept
+    clear of the wheel, a raked screen, twin slit lamps in the nose and side vents; replaces the round-9 blobs."""
+    th = tank_h
+    nose = fz + 0.3
+    keys = [(-1.0, 0.035, th + 0.21, th + 0.12),
+            (-0.82, 0.08, th + 0.16, th + 0.0),
+            (-0.55, 0.12, th + 0.06, th - 0.15),
+            (-0.28, 0.14, th + 0.04, 0.66),
+            (-0.02, 0.165, th + 0.14, 0.6),
+            (0.22, 0.19, th + 0.17, 0.5),
+            (0.42, 0.205, th + 0.13, 0.52),
+            (0.6, 0.185, th + 0.09, 0.64),
+            (fz + 0.1, 0.13, th + 0.0, 0.67),
+            (fz + 0.22, 0.075, th - 0.08, 0.72),
+            (nose, 0.03, th - 0.13, 0.76)]
+    def mat(u, panel):
+        z = keys[0][0] + u * (nose - keys[0][0])
+        if panel == -1:
+            return TAIL if u < 0.5 else TRIM
+        if z < -0.9 and panel in (1, 2):
+            return TAIL
+        if fz + 0.15 < z < fz + 0.25 and panel == 2:
+            return HEAD                       # the slit lamps along the nose's lower flank
+        if z > fz + 0.25 and panel in (2, 3):
+            return TRIM
+        if z > nose - 0.05 and panel == 3:
+            return TRIM                       # ram-air intake under the nose
+        return PAINT
+    facet_loft(m, keys, mat)
+    # Screen: a raked smoked bubble rising off the nose's spine.
+    obox(m, GLASS, (0, th + 0.06, fz + 0.03), (0.2, 0.01, 0.27), rx=33)
+    obox(m, TRIM, (0, th + 0.0, fz + 0.115), (0.22, 0.016, 0.03), rx=33)
+    # Side vents (three slats each side) and a belly pan under the engine.
+    for sd in (1, -1):
+        for k in range(3):
+            obox(m, TRIM, (sd * 0.2, 0.74 - k * 0.055, 0.44 - k * 0.03), (0.012, 0.018, 0.16), ry=sd * 4)
+        obox(m, PAINT, (sd * 0.15, 0.42, 0.12), (0.014, 0.22, 0.5), rz=sd * 12)
+    obox(m, PAINT, (0, 0.3, 0.1), (0.26, 0.04, 0.46))
+    # Seat pad and the pillion cowl line.
+    obox(m, SEAT, (0, th + 0.075, -0.4), (0.22, 0.04, 0.36), rx=-4)
+    obox(m, STITCH, (0, th + 0.097, -0.4), (0.006, 0.004, 0.32), rx=-4)
+    # Tail tidy: a hugger bracket with the plate and indicators on it.
+    tube(m, TRIM, (0, th - 0.05, -0.8), (0, th - 0.2, -0.98), 0.018, 6)
+    obox(m, PLATE, (0, th - 0.26, -1.0), (0.16, 0.09, 0.008), rx=-25)
+    obox(m, INDICATOR, (0.09, th - 0.18, -0.97), (0.035, 0.02, 0.03))
+    obox(m, IND_R, (-0.09, th - 0.18, -0.97), (0.035, 0.02, 0.03))
+    if wings:
+        for sd in (1, -1):
+            obox(m, CARBON, (sd * 0.215, th - 0.12, fz - 0.02), (0.1, 0.01, 0.1), rz=sd * -8)
+            obox(m, CARBON, (sd * 0.205, th - 0.06, fz - 0.06), (0.09, 0.01, 0.09), rz=sd * -8)
+
+
 def superbike(name, r=0.31, wb=1.42, tank_h=0.98, wings=False, exhaust="under", lamps="twin", naked=False, supercharger=False):
     """A superbike: twin-spar frame, fairing (or none), single-sided swingarm, a rider's seat and handlebars."""
     m = Mesh()
@@ -660,21 +773,22 @@ def superbike(name, r=0.31, wb=1.42, tank_h=0.98, wings=False, exhaust="under", 
         place(m, wm, (0, r, z))
         rig.append((0, (0, r, z), r, w, 1 if front else 0))
     if not naked:
-        fairing(m, 0.12, fz + 0.27, tank_h + 0.06, 0.42, 0.13)
-        box(m, GLASS, (0, tank_h + 0.17, fz - 0.02), (0.22, 0.012, 0.22))
+        faired_body(m, r, wb, tank_h, fz, wings, lamps)
     else:
         # Naked: a round headlamp in a nacelle, radiator shrouds.
         ellipsoid(m, PAINT, (0, 1.0, fz - 0.05), (0.11, 0.1, 0.1), rings=8, segments=12)
         lens(m, (0, 1.0, fz + 0.04), 0, 0.075)
         for s in (1, -1):
             obox(m, PAINT, (s * 0.17, 0.78, 0.38), (0.06, 0.24, 0.3), ry=s * 15)
-    ellipsoid(m, PAINT, (0, tank_h, -0.02), (0.18, 0.12, 0.3))
-    tail_unit(m, -0.25, -0.98, tank_h - 0.06, 0.24, 0.15)
-    obox(m, SEAT, (0, tank_h + 0.02, -0.35), (0.25, 0.05, 0.4))
-    obox(m, STITCH, (0, tank_h + 0.047, -0.35), (0.006, 0.004, 0.36))
-    # Frame spars, engine, swingarm.
+    if naked:
+        ellipsoid(m, PAINT, (0, tank_h, -0.02), (0.18, 0.12, 0.3))
+        tail_unit(m, -0.25, -0.98, tank_h - 0.06, 0.24, 0.15)
+        obox(m, SEAT, (0, tank_h + 0.02, -0.35), (0.25, 0.05, 0.4))
+        obox(m, STITCH, (0, tank_h + 0.047, -0.35), (0.006, 0.004, 0.36))
+    # Frame spars (inside the faired shell; on show on the naked bike), engine, swingarm.
     for s in (1, -1):
-        tube(m, RIM, (s * 0.15, tank_h + 0.04, 0.5), (s * 0.15, 0.68, -0.2), 0.035, 8)
+        if naked:
+            tube(m, RIM, (s * 0.15, tank_h + 0.04, 0.5), (s * 0.15, 0.68, -0.2), 0.035, 8)
         if naked:
             tube(m, CALIPER, (s * 0.16, tank_h, 0.45), (s * 0.16, 0.55, 0.05), 0.016, 6)
             tube(m, CALIPER, (s * 0.16, 0.55, 0.05), (s * 0.16, 0.95, -0.25), 0.016, 6)
@@ -696,19 +810,14 @@ def superbike(name, r=0.31, wb=1.42, tank_h=0.98, wings=False, exhaust="under", 
         tube(m, TRIM, (s * 0.08, tank_h + 0.14, fz - 0.26), (s * 0.3, tank_h + 0.12, fz - 0.32), 0.016, 6)
         obox(m, MIRROR, (s * 0.3, tank_h + 0.24, fz - 0.15), (0.09, 0.05, 0.012))
         tube(m, TRIM, (s * 0.2, tank_h + 0.15, fz - 0.18), (s * 0.29, tank_h + 0.23, fz - 0.15), 0.008, 5)
-        if wings:
-            obox(m, CARBON, (s * 0.2, 0.86, fz + 0.02), (0.14, 0.012, 0.12), rz=s * -10)
-            obox(m, CARBON, (s * 0.2, 0.92, fz - 0.02), (0.13, 0.012, 0.1), rz=s * -10)
     tube(m, RIM, (0.12, 0.55, -0.1), (0.12, r, rz), 0.045, 8)
-    obox(m, PLATE, (0, 0.62, -1.0), (0.16, 0.09, 0.008), rx=-30)
-    obox(m, INDICATOR, (0.12, 0.72, -0.95), (0.04, 0.025, 0.03))
-    obox(m, IND_R, (-0.12, 0.72, -0.95), (0.04, 0.025, 0.03))
-    if lamps == "twin" and not naked:
-        for s in (1, -1):
-            lens(m, (s * 0.07, tank_h - 0.05, fz + 0.2), 0, 0.03)
+    if naked:
+        obox(m, PLATE, (0, 0.62, -1.0), (0.16, 0.09, 0.008), rx=-30)
+        obox(m, INDICATOR, (0.12, 0.72, -0.95), (0.04, 0.025, 0.03))
+        obox(m, IND_R, (-0.12, 0.72, -0.95), (0.04, 0.025, 0.03))
     obox(m, GAUGE, (0, tank_h + 0.1, fz - 0.12), (0.14, 0.008, 0.08), rx=-30)
     rig.append((3, (0, tank_h + 0.13, fz - 0.27), 0.3, 0.0, 0))
-    rig.append((2, (0, tank_h + 0.04, -0.32), 0.0, 0.0, 0))
+    rig.append((2, (0, tank_h + (0.04 if naked else 0.085), -0.32), 0.0, 0.0, 0))   # round 11: on the new seat pad
     return m, rig
 
 

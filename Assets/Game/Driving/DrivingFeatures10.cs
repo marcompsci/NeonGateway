@@ -30,8 +30,23 @@ namespace NeonGateway
         public Vehicles9Ui V9Ui => v9ui;
 
         ThrottleFeather feather10;
+        // Round 11: the touch stick's shaping for the round 10 chassis, and tilt steering in screen axes (NeonCore/Driving).
+        readonly TouchSteer touchSteer11 = new TouchSteer();
+        readonly TiltSteer tilt11 = new TiltSteer();
+        bool wasDriving11;
+        /// <summary>Tilt: the current hold becomes straight ahead (the RECENTRE button, Settings › Driving).</summary>
+        public void RecentreTilt() { tilt11.RequestRecentre(); Haptics.Selection(); }
+        public TiltSteer Tilt11 => tilt11;
+        public TouchSteer TouchSteer11 => touchSteer11;
+        /// <summary>The view of the car the player is driving (null on foot).</summary>
+        public VehicleView CurrentCarView => City != null && City.CurrentVehicleIndex is int ci && ci >= 0 && ci < carViews.Count ? carViews[ci] : null;
         DriveSynth driveSynth10;
         BrakeGlow10 brakeGlow10;
+        DriveFx11 driveFx11;
+        public DriveFx11 DriveFx => driveFx11;
+        public BrakeGlow10 BrakeGlow => brakeGlow10;
+        /// <summary>Smoke / renders: the brake heat (0..1) the glow shows.</summary>
+        public float BrakeHeat10 { get => brakeHeat10; set => brakeHeat10 = Mathf.Clamp01(value); }
         float camLean10, camKick10, camPitch10, brakeHeat10;
         double drift10Best;
         bool accelOn10;
@@ -43,6 +58,7 @@ namespace NeonGateway
             DriveHud = new DriveHud10(Controls.SafeRoot ?? Controls.Root);
             DriveHud.ShiftUp += () => { Arcade.ShiftUp(); Haptics.Impact(0.1f, HapticCategory.Ui); };
             DriveHud.ShiftDown += () => { Arcade.ShiftDown(); Haptics.Impact(0.1f, HapticCategory.Ui); };
+            DriveHud.Recentre += RecentreTilt;
             DriveLayout = new DriveLayout10();
             driveSynth10 = new DriveSynth(Mathf.Max(8000, AudioSettings.outputSampleRate));
             var go = new GameObject("DriveSynth10");
@@ -55,6 +71,7 @@ namespace NeonGateway
             go.AddComponent<SynthSource>().Render = (d, c) => { Array.Clear(d, 0, d.Length); synth.Render(d, c, driveGain10); };
             if (Application.isPlaying) src.Play();
             brakeGlow10 = new BrakeGlow10(world);
+            driveFx11 = new DriveFx11(world);
         }
 
         volatile float driveGain10 = 0.6f;
@@ -69,6 +86,7 @@ namespace NeonGateway
             if (tilt != accelOn10)
             {
                 accelOn10 = tilt;
+                if (tilt) tilt11.RequestRecentre();   // round 11: calibrate on switching tilt on
                 var acc = Accelerometer.current;
                 if (acc != null) { if (tilt) InputSystem.EnableDevice(acc); else InputSystem.DisableDevice(acc); }
             }
@@ -102,9 +120,13 @@ namespace NeonGateway
                 var acc = Accelerometer.current;
                 if (acc != null)
                 {
+                    // Round 11: roll in screen axes from a calibrated centre, with a dead zone (NeonCore.TiltSteer: the
+                    // sign is unit-tested for both landscapes, with and without the Input System's orientation compensation).
                     var g = acc.acceleration.ReadValue();
-                    float tilt = Screen.orientation == ScreenOrientation.LandscapeRight ? g.y : -g.y;
-                    vin.Steer = Mathf.Clamp(tilt / 0.42f, -1f, 1f);
+                    var o = Screen.orientation == ScreenOrientation.LandscapeRight ? TiltOrientation.LandscapeRight
+                          : Screen.orientation == ScreenOrientation.LandscapeLeft ? TiltOrientation.LandscapeLeft : TiltOrientation.Portrait;
+                    bool screenAxes = InputSystem.settings != null && InputSystem.settings.compensateForScreenOrientation;
+                    vin.Steer = tilt11.Steer(g.x, g.y, o, screenAxes);
                 }
                 // The stick (screen up / down) is a real pedal: up = gas, down = brake.
                 var st = Controls.Stick;
@@ -113,7 +135,17 @@ namespace NeonGateway
                 analog = true;
             }
             bool sliding = Arcade.Drifting || Math.Abs(Arcade.Core.Beta) > 0.12;
-            if (!analog) vin.Throttle = feather10.Shape(vin.Throttle, sliding, b.FeatherAid, VehicleDynamics.FixedStep);
+            if (!analog)
+            {
+                // Round 11: the "point where you want to go" stick, shaped (curve, speed-sensitive rate, yaw damping, the
+                // auto brake-dab as a lift, corner throttle with the feather aid, counter-steer aid: always on Light / Full,
+                // a Settings switch on Off). A 90° thumb swing used to spin an Off car.
+                var a = Arcade;
+                bool aid = a.Assist != DriveAssist.Off || b.CounterSteerAid;
+                vin = touchSteer11.Shape(vin, Braking, car.State, car.Spec, a, a.Assist, aid, VehicleDynamics.FixedStep, b.FeatherAid);
+                vin.Throttle = feather10.Shape(vin.Throttle, sliding, b.FeatherAid, VehicleDynamics.FixedStep);
+            }
+            else touchSteer11.Reset();
             return vin;
         }
 
@@ -165,8 +197,12 @@ namespace NeonGateway
             // Layout and HUD.
             bool hook = v9ui != null && v9ui.HookRt.gameObject.activeSelf;
             DriveLayout.Apply(this, v9ui, Controls.DrivingMode, a.ManualGearbox && driving, hook);
+            bool tiltOn = Driving10.Steering == SteerMode.Tilt;
+            if (driving && !wasDriving11 && tiltOn) tilt11.RequestRecentre();   // round 11: calibrate as driving starts
+            if (!driving) touchSteer11.Reset();
+            wasDriving11 = driving;
             DriveHud.Tick(realDt, driving, car != null ? core.Gear : 0, a.ManualGearbox, (float)core.RpmFraction, core.Limiter,
-                          a.Drifting ? (int)a.DriftPoints : 0, (float)a.ThrottleUsed, (float)a.BrakeUsed);
+                          a.Drifting ? (int)a.DriftPoints : 0, (float)a.ThrottleUsed, (float)a.BrakeUsed, tiltOn);
             if (v9ui != null)
             {
                 // The assist label belongs to the dash: only while driving a car (it used to stay up on foot).
@@ -220,7 +256,10 @@ namespace NeonGateway
             else brakeHeat10 = Mathf.MoveTowards(brakeHeat10, 0f, realDt * 0.3f);
             bool night = hour >= 19.5f || hour < 6f;
             VehicleView view = car != null && City.CurrentVehicleIndex is int ci && ci < carViews.Count ? carViews[ci] : null;
-            brakeGlow10.Tick(driving && night && view != null && !view.IsBike ? view : null, brakeHeat10);
+            brakeGlow10.Tick(driving && night && view != null && !view.IsBike ? view : null, brakeHeat10, Camera.Cam);
+            // Round 11: tyre marks and drift smoke from the chassis' own slips (StreetFx's round 5 ones step aside).
+            StreetFx.ExternalTyreFx = true;
+            driveFx11.Tick(driving ? view : null, driving ? car : null, a, night, dt, Camera.Cam);
         }
     }
 }

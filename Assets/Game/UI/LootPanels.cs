@@ -102,13 +102,13 @@ namespace NeonGateway
         {
             bool on = label != null && !IsOpen && !game.Phone.IsOpen && !game.Pause.IsOpen;
             if (promptRt.gameObject.activeSelf != on) promptRt.gameObject.SetActive(on);
-            if (on && !ReferenceEquals(label, PromptShown)) { promptButton.SetLabel(label); root.SetAsLastSibling(); }
+            if (on && !ReferenceEquals(label, PromptShown)) { promptButton.SetLabel(label); root.SetAsLastSibling(); }   // SetLabel: Loc.T
             PromptShown = on ? label : null;
         }
 
         public void Banner(string text, Color colour, float seconds = 3.5f)
         {
-            banner.text = text ?? "";
+            banner.text = Loc.Toast(text ?? "");   // round 11: translated (exact or templated entry)
             banner.color = colour;
             bannerLeft = seconds;
             root.SetAsLastSibling();
@@ -118,31 +118,31 @@ namespace NeonGateway
         {
             if (ReferenceEquals(text, lineShown)) return;
             lineShown = text;
-            line.text = text ?? "";
+            line.text = Loc.Toast(text ?? "");   // round 11: once per change, not per frame
         }
 
         int alarmSecs = -1; string alarmText;
         public string AlarmLine(int secs)
         {
-            if (secs != alarmSecs) { alarmSecs = secs; alarmText = $"ALARM! Police in {secs} s - get out with what you've got"; }
+            if (secs != alarmSecs) { alarmSecs = secs; alarmText = Loc.F("ALARM! Police in {0} s - get out with what you've got", secs); }
             return alarmText;
         }
 
         string sideLeg; int sideSecs = -2; string sideText;
         public string SideLine(string leg, int secs)
         {
-            if (!ReferenceEquals(leg, sideLeg) || secs != sideSecs) { sideLeg = leg; sideSecs = secs; sideText = secs >= 0 ? $"SIDE JOB: {leg}  ·  {secs / 60}:{secs % 60:00}" : "SIDE JOB: " + leg; }
+            if (!ReferenceEquals(leg, sideLeg) || secs != sideSecs) { sideLeg = leg; sideSecs = secs; sideText = secs >= 0 ? Loc.F("SIDE JOB: {0}  ·  {1}:{2:00}", Loc.Toast(leg), secs / 60, secs % 60) : Loc.F("SIDE JOB: {0}", Loc.Toast(leg)); }
             return sideText;
         }
 
         int carryValue = -1, carryCount = -1; string carryText;
         public string CarryLine(int value, int count)
         {
-            if (value != carryValue || count != carryCount) { carryValue = value; carryCount = count; carryText = $"CARRYING {Ui.Credits(value)} ({count}) - only yours once it's stored at home"; }
+            if (value != carryValue || count != carryCount) { carryValue = value; carryCount = count; carryText = Loc.F("CARRYING {0} ({1}) - only yours once it's stored at home", Ui.Credits(value), count); }
             return carryText;
         }
 
-        public string TowLine() => "TOWING A WRECK: take it to one of your homes";
+        public string TowLine() => Loc.T("TOWING A WRECK: take it to one of your homes");
 
         public void Tick(float dt)
         {
@@ -158,7 +158,7 @@ namespace NeonGateway
 
         public void EnterRoom(string name)
         {
-            roomName.text = name.ToUpperInvariant() + "\n<size=20>Walk around. Clues, a safe, and cash that glows when you're close and looking.</size>";
+            roomName.text = name.ToUpperInvariant() + "\n<size=20>" + Loc.T("Walk around. Clues, a safe, and cash that glows when you're close and looking.") + "</size>";
             ShowPrompt(null);
         }
 
@@ -182,7 +182,7 @@ namespace NeonGateway
             Open = kind;
             sheet.gameObject.SetActive(true);
             sheet.GetComponent<Image>().color = new Color(0.03f, 0.025f, 0.07f, 0.95f);
-            title.text = heading;
+            title.text = Loc.Toast(heading);
             title.color = rim;
             Ui.Clear(content);
             content.anchoredPosition = Vector2.zero;
@@ -190,7 +190,7 @@ namespace NeonGateway
             root.SetAsLastSibling();
         }
 
-        public void Say(string s) => message.text = s ?? "";
+        public void Say(string s) => message.text = Loc.Toast(s ?? "");
 
         public void CloseSheet()
         {
@@ -224,7 +224,7 @@ namespace NeonGateway
             }
             else
                 foreach (var l in s.ClueLines) Ui.Body(words, l, l.Replace(" ", "") == s.Code ? 40 : 26, l.Replace(" ", "") == s.Code ? Ui.Gold : Ui.Cream);
-            Ui.Body(words, s.IsWord ? "The safe here has a letter dial." : $"The safe here takes {s.Length} digits.", 22);
+            Ui.Body(words, s.IsWord ? "The safe here has a letter dial." : Loc.F("The safe here takes {0} digits.", s.Length), 22);
         }
 
         // MARK: The safe
@@ -242,7 +242,7 @@ namespace NeonGateway
         void BuildSafe()
         {
             var s = safe;
-            Begin(Sheet.Safe, safeIsVault ? "THE VAULT" : s.IsWord ? "LETTER-DIAL SAFE" : $"{s.Length}-DIGIT SAFE", Ui.Teal);
+            Begin(Sheet.Safe, safeIsVault ? "THE VAULT" : s.IsWord ? "LETTER-DIAL SAFE" : Loc.F("{0}-DIGIT SAFE", s.Length), Ui.Teal);
             var top = Card(Ui.Teal);
             codeText = Ui.Label(top, "", 64, Ui.Gold, TextAnchor.MiddleCenter);
             Ui.Size(codeText, 84);
@@ -288,7 +288,7 @@ namespace NeonGateway
                 codeText.text = sb.ToString();
             }
             int tries = Safes.Tries(game.Loot9, safe);
-            triesText.text = game.AlarmRunning ? "The alarm is ringing: police are on the way." : tries == 0 ? "Three wrong tries trip the alarm." : $"Wrong tries: {tries} of {Safes.TriesBeforeAlarm - 1} before the alarm.";
+            triesText.text = game.AlarmRunning ? Loc.T("The alarm is ringing: police are on the way.") : tries == 0 ? Loc.T("Three wrong tries trip the alarm.") : Loc.F("Wrong tries: {0} of {1} before the alarm.", tries, Safes.TriesBeforeAlarm - 1);
         }
 
         /// <summary>A keypad press (digits, CLEAR or ◄).</summary>
@@ -337,7 +337,7 @@ namespace NeonGateway
                 case SafeTry.Opened: CloseSheet(); break;
                 case SafeTry.Wrong: message.text = "Wrong. The dial resets."; entry.Clear(); break;
                 case SafeTry.Alarm: message.text = "WRONG AGAIN: the alarm is ringing. Police in " + Safes.AlarmDelay + " s."; entry.Clear(); break;
-                case SafeTry.Invalid: message.text = safe.IsWord ? "Set every wheel." : $"It takes {safe.Length} digits."; break;
+                case SafeTry.Invalid: message.text = safe.IsWord ? Loc.T("Set every wheel.") : Loc.F("It takes {0} digits.", safe.Length); break;
                 default: message.text = "It's already open."; break;
             }
             if (Open == Sheet.Safe) RefreshSafe();
@@ -352,7 +352,7 @@ namespace NeonGateway
             var s = game.Loot9;
             if (!(s.CarriedCar is StolenCar car)) { CloseSheet(); return; }
             var q = CarDeals.QuoteFor(s.Seed, car.Model, car.Source);
-            Begin(Sheet.KeepSell, $"STOLEN: {car.Model.Spec().DisplayName.ToUpperInvariant()}", Ui.Gold);
+            Begin(Sheet.KeepSell, Loc.F("STOLEN: {0}", car.Model.Spec().DisplayName.ToUpperInvariant()), Ui.Gold);
             var top = Card(Ui.Gold);
             Ui.Fact(top, "What it's worth", Ui.Credits(q.Value), Ui.Cream, 26);
             Ui.Fact(top, "Your cash", Ui.Credits(p.Credits), Ui.Gold, 26);
@@ -363,25 +363,25 @@ namespace NeonGateway
             Ui.Size(sell, 250, -1, 1);
             Ui.Heading(sell.rectTransform, "SELL IT (chop shop)", Ui.Sunset, 26);
             Ui.Heading(sell.rectTransform, "+" + Ui.Credits(q.Sell), Ui.Sunset, 44);
-            Ui.Body(sell.rectTransform, $"{q.SellPct}% of its value, cash now.", 20);
+            Ui.Body(sell.rectTransform, Loc.F("{0}% of its value, cash now.", q.SellPct), 20);
             Ui.Button(sell.rectTransform, "SELL", Ui.Sunset, () => { Say(game.SellStolenCar()); if (game.Loot9.CarriedCar == null) CloseSheet(); }, 26, 62);
             var keep = Ui.Panel(row.transform, "Keep", Ui.Card, Ui.Teal);
             Ui.Column(keep.rectTransform, 8, 14);
             Ui.Size(keep, 250, -1, 1);
             Ui.Heading(keep.rectTransform, "KEEP IT (papers & plates)", Ui.Teal, 26);
             Ui.Heading(keep.rectTransform, "−" + Ui.Credits(q.Keep), Ui.Teal, 44);
-            Ui.Body(keep.rectTransform, $"{q.KeepPct}% of its value. Keeping costs {Ui.Credits(q.Gap)} more than selling pays.", 20);
+            Ui.Body(keep.rectTransform, Loc.F("{0}% of its value. Keeping costs {1} more than selling pays.", q.KeepPct, Ui.Credits(q.Gap)), 20);
             Ui.Button(keep.rectTransform, "KEEP", Ui.Teal, () => { var r = game.KeepStolenCar(); if (game.Loot9.CarriedCar == null) { CloseSheet(); Banner(r, Ui.Teal); } else { OpenKeepSell(); Say(r); } }, 26, 62);
             int shortBy = CarDeals.Shortfall(p, s);
             if (shortBy > 0 || p.Garage.Count >= GarageRules.SlotsFor(p))
             {
                 var more = Card(Ui.Dim);
-                Ui.Heading(more, shortBy > 0 ? $"Short by {Ui.Credits(shortBy)}: sell one of yours?" : "Garage full: sell one of yours?", Ui.Cream, 24);
+                Ui.Heading(more, shortBy > 0 ? Loc.F("Short by {0}: sell one of yours?", Ui.Credits(shortBy)) : "Garage full: sell one of yours?", Ui.Cream, 24);
                 for (int i = 1; i < p.Garage.Count; i++)
                 {
                     int slot = i;
                     var m = p.Garage[i].Model;
-                    Ui.Button(more, $"SELL YOUR {m.Spec().DisplayName.ToUpperInvariant()}  +{Ui.Credits(GarageRules.ResaleValue(m))}", Ui.Dim, () => { var r = game.SellOwnCar(slot); OpenKeepSell(); Say(r); }, 22, 56);
+                    Ui.Button(more, Loc.F("SELL YOUR {0}  +{1}", m.Spec().DisplayName.ToUpperInvariant(), Ui.Credits(GarageRules.ResaleValue(m))), Ui.Dim, () => { var r = game.SellOwnCar(slot); OpenKeepSell(); Say(r); }, 22, 56);
                 }
                 if (p.Garage.Count <= 1) Ui.Body(more, "Only your starter car in the garage (it can't be sold).", 20);
             }
@@ -404,13 +404,13 @@ namespace NeonGateway
                 var wreck = w;
                 bool bought = Junkyards.Bought(s, w.Id);
                 var c = Card(bought ? Ui.Dim : Ui.Sunset);
-                Ui.Heading(c, $"{w.Model.Spec().DisplayName} wreck", Ui.Cream, 26);
+                Ui.Heading(c, Loc.F("{0} wreck", w.Model.Spec().DisplayName), Ui.Cream, 26);
                 int parts = 0;
                 for (int st = 0; st < 4; st++) parts += Junkyards.PartsCost(w.Model, (RebuildStage)st);
-                Ui.Body(c, $"Wreck {Ui.Credits(w.Price)} + parts {Ui.Credits(parts)} → rebuilt worth {Ui.Credits(w.RebuiltValue)} (profit {Ui.Credits(w.RebuiltValue - w.Price - parts)}).", 20);
+                Ui.Body(c, Loc.F("Wreck {0} + parts {1} → rebuilt worth {2} (profit {3}).", Ui.Credits(w.Price), Ui.Credits(parts), Ui.Credits(w.RebuiltValue), Ui.Credits(w.RebuiltValue - w.Price - parts)), 20);
                 RebuildProject proj = null;
                 foreach (var r in s.Rebuilds) if (r.Id == w.Id) proj = r;
-                if (proj == null) Ui.Button(c, $"BUY THE WRECK  {Ui.Credits(w.Price)}", Ui.Sunset, () => { Say(game.BuyWreck(wreck)); OpenJunkyard(yardOpen); }, 22, 58);
+                if (proj == null) Ui.Button(c, Loc.F("BUY THE WRECK  {0}", Ui.Credits(w.Price)), Ui.Sunset, () => { Say(game.BuyWreck(wreck)); OpenJunkyard(yardOpen); }, 22, 58);
                 else if (!proj.AtHome) Ui.Button(c, "TOW IT HOME", Ui.Teal, () => { var r = game.StartTow(wreck.Id, yardOpen); if (r != null) Say(r); }, 22, 58);
                 else Ui.Body(c, "In your garage.", 20, Ui.Teal);
             }
@@ -432,20 +432,20 @@ namespace NeonGateway
                 if (!r.AtHome) continue;
                 var proj = r;
                 var c = Card(Ui.Teal);
-                Ui.Heading(c, $"Rebuild: {r.Model.Spec().DisplayName}  ·  {Junkyards.StageName(r.Stage)}", Ui.Teal, 24);
-                Ui.Body(c, $"Spent {Ui.Credits(r.Spent)} · sells for {Ui.Credits(Junkyards.RebuiltValue(r.Model))} · profit {Ui.Credits(Junkyards.Profit(r))}", 20);
+                Ui.Heading(c, Loc.F("Rebuild: {0}  ·  {1}", r.Model.Spec().DisplayName, Loc.T(Junkyards.StageName(r.Stage))), Ui.Teal, 24);
+                Ui.Body(c, Loc.F("Spent {0} · sells for {1} · profit {2}", Ui.Credits(r.Spent), Ui.Credits(Junkyards.RebuiltValue(r.Model)), Ui.Credits(Junkyards.Profit(r))), 20);
                 if (r.Stage == RebuildStage.Done)
                 {
                     var row = Ui.Row(c, 60, 10);
                     Ui.Size(Ui.Button(row.transform, "SELL IT", Ui.Gold, () => { Say(game.FinishRebuild(proj, false)); Reopen(); }, 22, 56).Rt, -1, -1, 1);
                     Ui.Size(Ui.Button(row.transform, "KEEP IT", Ui.Teal, () => { Say(game.FinishRebuild(proj, true)); Reopen(); }, 22, 56).Rt, -1, -1, 1);
                 }
-                else if (r.Working) Ui.Body(c, $"Crew working: {Mathf.CeilToInt((float)Junkyards.Left(r, now) / 60f)} min left.", 20, Ui.Cream);
+                else if (r.Working) Ui.Body(c, Loc.F("Crew working: {0} min left.", Mathf.CeilToInt((float)Junkyards.Left(r, now) / 60f)), 20, Ui.Cream);
                 else
                 {
                     bool delivered = phone || Open != Sheet.Junkyard;
                     int cost = Junkyards.PartsCost(r.Model, r.Stage, delivered);
-                    Ui.Button(c, $"{Junkyards.PartsName(r.Stage).ToUpperInvariant()}  {Ui.Credits(cost)}{(delivered ? " (delivered)" : "")}", Ui.Teal,
+                    Ui.Button(c, Loc.T(Junkyards.PartsName(r.Stage).ToUpperInvariant()) + "  " + Ui.Credits(cost) + (delivered ? Loc.T(" (delivered)") : ""), Ui.Teal,
                               () => { Say(game.StartRebuildStage(proj, delivered)); Reopen(); }, 21, 56);
                 }
             }
@@ -471,7 +471,7 @@ namespace NeonGateway
             {
                 int k = i;
                 var c = s.Impounded[i];
-                Ui.Button(top, $"RELEASE YOUR {c.Model.Spec().DisplayName.ToUpperInvariant()}  {Ui.Credits(c.Fee)}", Ui.Teal, () => { Say(game.ReleaseImpounded(k)); OpenImpound(); }, 22, 58);
+                Ui.Button(top, Loc.F("RELEASE YOUR {0}  {1}", c.Model.Spec().DisplayName.ToUpperInvariant(), Ui.Credits(c.Fee)), Ui.Teal, () => { Say(game.ReleaseImpounded(k)); OpenImpound(); }, 22, 58);
             }
             if (s.Impounded.Count == 0) Ui.Body(top, "None of your cars are here.", 20);
             if (game.City.IsOnFoot) Ui.Button(top, "CUT THE FENCE", Ui.Danger, () => game.Hud.Toast(game.CutImpoundFence(), Ui.Danger), 24, 62);
@@ -485,7 +485,7 @@ namespace NeonGateway
             var s = game.Loot9;
             Begin(Sheet.Fence, StateAnchors.Get(AnchorKind.Fence).Name.ToUpperInvariant(), Ui.Violet);
             var top = Card(Ui.Violet);
-            Ui.Body(top, $"Watches at {Watches.FenceShare:P0} of their value, jewellery {Fence.ShareFor(LootKind.Jewellery):P0}, art {Fence.ShareFor(LootKind.Art):P0}, packages {Fence.ShareFor(LootKind.Package):P0}. Cash on the spot.", 21, Ui.Cream);
+            Ui.Body(top, Loc.F("Watches at {0:P0} of their value, jewellery {1:P0}, art {2:P0}, packages {3:P0}. Cash on the spot.", Watches.FenceShare, Fence.ShareFor(LootKind.Jewellery), Fence.ShareFor(LootKind.Art), Fence.ShareFor(LootKind.Package)), 21, Ui.Cream);
             void Items(List<LootItem> list, bool carried, string heading)
             {
                 bool any = false;
@@ -496,8 +496,8 @@ namespace NeonGateway
                     int k = i;
                     var it = list[i];
                     var c = Card(it.Kind == LootKind.Watch ? Ui.Gold : Ui.Violet);
-                    Ui.Body(c, $"{it.Name} - worth {Ui.Credits(it.Value)}", 21, Ui.Cream);
-                    Ui.Button(c, $"SELL  +{Ui.Credits(Fence.Offer(it))}", Ui.Violet, () => { Say(game.SellToFence(k, carried)); var m = message.text; OpenFence(); message.text = m; }, 22, 56);
+                    Ui.Body(c, Loc.F("{0} - worth {1}", it.Name, Ui.Credits(it.Value)), 21, Ui.Cream);
+                    Ui.Button(c, Loc.F("SELL  +{0}", Ui.Credits(Fence.Offer(it))), Ui.Violet, () => { Say(game.SellToFence(k, carried)); var m = message.text; OpenFence(); message.text = m; }, 22, 56);
                 }
             }
             Items(s.Carried, true, "Carried");
@@ -517,10 +517,10 @@ namespace NeonGateway
             {
                 var c = Card(Ui.Good);
                 Ui.Heading(c, "Stored and saved", Ui.Good, 26);
-                Ui.Body(c, $"{r.Watches} watch(es) in the case, {r.Items + r.Packages} item(s) in the stash, {Ui.Credits(r.Cash)} into the cash safe. It's yours now.", 21, Ui.Cream);
+                Ui.Body(c, Loc.F("{0} watch(es) in the case, {1} item(s) in the stash, {2} into the cash safe. It's yours now.", r.Watches, r.Items + r.Packages, Ui.Credits(r.Cash)), 21, Ui.Cream);
             }
             var w = Card(Ui.Gold);
-            Ui.Heading(w, $"Watch case  ·  {s.StoredCount(LootKind.Watch)}/{Watches.All.Count}", Ui.Gold, 26);
+            Ui.Heading(w, Loc.F("Watch case  ·  {0}/{1}", s.StoredCount(LootKind.Watch), Watches.All.Count), Ui.Gold, 26);
             foreach (var it in s.Stored) if (it.Kind == LootKind.Watch) Ui.Body(w, $"{it.Name}  ·  {Ui.Credits(it.Value)}", 20, Ui.Cream);
             if (s.StoredCount(LootKind.Watch) == 0) Ui.Body(w, "Empty. Rare watches turn up in rumours, riddles and trails (LOOT app).", 20);
             var j = Card(Ui.Violet);
@@ -532,12 +532,12 @@ namespace NeonGateway
             Ui.Fact(cash, "Cash", Ui.Credits(p.Credits), Ui.Gold, 22);
             Ui.Fact(cash, "Banked from loot", Ui.Credits(s.CashBanked), Ui.Cream, 22);
             var g = Card(Ui.Sunset);
-            Ui.Heading(g, $"Garage  ·  {p.Garage.Count}/{GarageRules.SlotsFor(p)}", Ui.Sunset, 24);
+            Ui.Heading(g, Loc.F("Garage  ·  {0}/{1}", p.Garage.Count, GarageRules.SlotsFor(p)), Ui.Sunset, 24);
             foreach (var car in p.Garage) Ui.Body(g, car.Model.Spec().DisplayName, 20, Ui.Cream);
             ProjectsCard(false);
             var wd = Card(Ui.Dim);
             Ui.Heading(wd, "Wardrobe", Ui.Cream, 24);
-            Ui.Body(wd, $"{p.Life.Owned.Count} pieces of clothing. Walk inside the house to change.", 20);
+            Ui.Body(wd, Loc.F("{0} pieces of clothing. Walk inside the house to change.", p.Life.Owned.Count), 20);
         }
 
         /// <summary>For the smoke test: tap a keypad key sequence.</summary>

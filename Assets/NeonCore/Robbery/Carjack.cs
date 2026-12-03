@@ -27,6 +27,8 @@ namespace NeonCore
     {
         public const double ReactSeconds = 0.6, DemandGap = 0.5, DragSeconds = 1.6, LeaveMetres = 8, DriveOffSpeed = 40,
                             RevengeMin = 25, RevengeMax = 40;
+        /// <summary>Round 11: how long a locked-doors stand-off lasts before the light changes and they pull away.</summary>
+        public const double LockMin = 8, LockMax = 12;
 
         public JackResist Resist { get; private set; }
         public RobArea Area { get; private set; }
@@ -38,6 +40,10 @@ namespace NeonCore
         /// <summary>Seconds until the driver comes back with a friend (BringsFriend; 0 = not coming).</summary>
         public double RevengeIn { get; private set; }
         public bool Chasing { get; private set; }
+        /// <summary>Round 11: the stand-off ran out - the light changed and they drove off (FloorIt with no hit).</summary>
+        public bool TimedOut { get; private set; }
+        /// <summary>Round 11: seconds left before the light changes in a locked stand-off (0 when not locked).</summary>
+        public double LockLeft => Phase == JackPhase.Locked ? Math.Max(0, lockLimit - lockClock) : 0;
         public string LastLine { get; private set; }
         public bool Active => Phase != JackPhase.None && Phase != JackPhase.Over;
         /// <summary>The player is hanging on the door.</summary>
@@ -48,7 +54,7 @@ namespace NeonCore
         public RobEvent Event(int i) => events[i];
 
         LineDeck deck;
-        double timer, sinceDemand, sinceLine;
+        double timer, sinceDemand, sinceLine, lockClock, lockLimit;
         bool afterSaid, complained;
 
         public void Begin(JackResist resist, RobArea area, bool dazed, bool armed, ulong seed)
@@ -57,7 +63,7 @@ namespace NeonCore
             deck = new LineDeck(seed);
             Phase = JackPhase.Reacting;
             Outcome = JackOutcome.None;
-            Threat = 0; Smashed = false; RevengeIn = 0; Chasing = false;
+            Threat = 0; Smashed = false; RevengeIn = 0; Chasing = false; TimedOut = false; lockClock = 0; lockLimit = LockMax;
             timer = ReactSeconds; sinceDemand = 9; sinceLine = 0; afterSaid = complained = false;
             EventCount = 0;
             LastLine = null;
@@ -123,6 +129,17 @@ namespace NeonCore
 
                 case JackPhase.Locked:
                     if (i.CarSpeed > DriveOffSpeed) { Outcome = JackOutcome.Escaped; Phase = JackPhase.Over; break; }
+                    lockClock += dt;
+                    if (lockClock >= lockLimit && !Smashed)
+                    {
+                        // Round 11: the light changes; they pull away (no lurch at the player, just gone).
+                        Say(RobLine.CarLockGone);
+                        Emit(RobEventKind.FloorIt);
+                        TimedOut = true;
+                        Outcome = JackOutcome.Escaped;
+                        Phase = JackPhase.Over;
+                        break;
+                    }
                     if (i.Metres > LeaveMetres) { Outcome = JackOutcome.BackedOff; Phase = JackPhase.Over; break; }
                     if (push > 0)
                     {
@@ -187,10 +204,10 @@ namespace NeonCore
                     break;
                 case JackResist.LocksDoors:
                     Say(RobLine.CarLock1);
-                    Phase = JackPhase.Locked;
+                    Lock();
                     break;
                 case JackResist.FloorsIt:
-                    if (i.CarSpeed < 1 && deck.Roll() < 0.25) { Say(RobLine.CarLock1); Phase = JackPhase.Locked; break; }   // boxed in: locks up instead
+                    if (i.CarSpeed < 1 && deck.Roll() < 0.25) { Say(RobLine.CarLock1); Lock(); break; }   // boxed in: locks up instead
                     Floor();
                     break;
                 case JackResist.DragsYou:
@@ -213,6 +230,14 @@ namespace NeonCore
                     Chasing = true;
                     break;
             }
+        }
+
+        /// <summary>Doors locked: the stand-off lasts until the light changes (8-12 s).</summary>
+        void Lock()
+        {
+            Phase = JackPhase.Locked;
+            lockClock = 0;
+            lockLimit = LockMin + deck.Roll() * (LockMax - LockMin);
         }
 
         /// <summary>A line for the driver while they chase or come back (the game asks when it wants one).</summary>

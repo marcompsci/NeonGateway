@@ -63,6 +63,27 @@ namespace NeonGateway
             return plainCity;
         }
 
+        static Material vertexGlow;
+
+        /// <summary>Round 11: neon whose colour comes from the vertex colour (the city shader with `_VertexGlow`), so one
+        /// material lights every sign and strip of a merged mesh in its own colour. Falls back to a white glow.</summary>
+        public static Material VertexGlow()
+        {
+            if (vertexGlow != null) return vertexGlow;
+            var m = City("c.vertexglow");
+            if (!m.HasProperty("_VertexGlow")) { vertexGlow = Glow("c.vertexglow.fallback", Color.white, new Color(2.2f, 2.0f, 2.2f), 0.5f); return vertexGlow; }
+            m.SetTexture("_BaseMap", Texture2D.whiteTexture);
+            m.SetTexture("_DetailMap", Texture2D.blackTexture);
+            m.SetFloat("_TintAll", 1f);
+            m.SetFloat("_Interior", 0f);
+            m.SetFloat("_WetAffects", 0f);
+            m.SetFloat("_Smooth", 0.6f);
+            m.SetFloat("_Cells", 4f);
+            m.SetFloat("_VertexGlow", 1.15f);   // bright enough to bloom, low enough that the shop colour survives the tone curve
+            vertexGlow = m;
+            return m;
+        }
+
         public static Material Glow(string key, Color color, Color emission, float smooth = 0.6f)
         {
             if (cache.TryGetValue(key, out var m)) return m;

@@ -85,16 +85,18 @@ namespace NeonGateway
             return l;
         }
 
+        int labelCacheLoc = -1;
         string PlaceLabel(AnchorKind kind, int index)
         {
+            if (labelCacheLoc != Loc.Version) { labelCache.Clear(); labelCacheLoc = Loc.Version; }   // round 11: follows the language
             if (labelCache.TryGetValue((kind, index), out var s)) return s;
             var a = StateAnchors.Get(kind, index);
             switch (kind)
             {
-                case AnchorKind.Warehouse: case AnchorKind.MountainCabin: s = "GO INSIDE: " + a.Name.ToUpperInvariant(); break;
-                case AnchorKind.Fence: s = "SELL TO " + a.Name.ToUpperInvariant(); break;
+                case AnchorKind.Warehouse: case AnchorKind.MountainCabin: s = Loc.F("GO INSIDE: {0}", a.Name.ToUpperInvariant()); break;
+                case AnchorKind.Fence: s = Loc.F("SELL TO {0}", a.Name.ToUpperInvariant()); break;
                 case AnchorKind.Junkyard: s = a.Name.ToUpperInvariant(); break;
-                default: s = "BREAK IN: " + a.Name.ToUpperInvariant(); break;
+                default: s = Loc.F("BREAK IN: {0}", a.Name.ToUpperInvariant()); break;
             }
             labelCache[(kind, index)] = s;
             return s;
@@ -180,6 +182,7 @@ namespace NeonGateway
                 return LootUi.SideLine(sideJob.Current.Line, secs);
             }
             if (alarmLeft >= 0f) return LootUi.AlarmLine(Mathf.CeilToInt(alarmLeft));
+            if (Racing) return null;   // round 11 integration: mid-race the carry note sat on top of the race banners
             var s = Loot9;
             if (s.Carried.Count > 0 || s.CarriedCar != null) return LootUi.CarryLine(s.CarriedValue + (s.CarriedCar is StolenCar c ? c.Value : 0), s.Carried.Count + (s.CarriedCar != null ? 1 : 0));
             if (towWreck >= 0) return LootUi.TowLine();
@@ -538,7 +541,7 @@ namespace NeonGateway
                     int cash = Stashes.Take(s, d, Session.Now);
                     if (cash > 0)
                     {
-                        LootUi.Banner($"+{Ui.Credits(cash)} {Stashes.Name(d.Spot)}: carry it home", Ui.Gold);
+                        LootUi.Banner(Loc.F("+{0} {1}: carry it home", Ui.Credits(cash), Stashes.Name(d.Spot)), Ui.Gold);
                         Audio.MenuCue(Cue.Pickup);
                         Haptics.Success();
                         Hud.Caption("[Rustle - cash found]");
@@ -709,13 +712,13 @@ namespace NeonGateway
                     ClearWaypoint();
                     Audio.MenuCue(Cue.Cash);
                     Haptics.Success();
-                    LootUi.Banner($"SIDE JOB DONE  +{Ui.Credits(paid)}", Ui.Gold);
+                    LootUi.Banner(Loc.F("SIDE JOB DONE  +{0}", Ui.Credits(paid)), Ui.Gold);
                     Session.Save();
                     Say9("Side job paid " + paid);
                     break;
                 }
                 case SideStep.Failed:
-                    LootUi.Banner("SIDE JOB FAILED: " + j.FailReason, Ui.Danger);
+                    LootUi.Banner(Loc.F("SIDE JOB FAILED: {0}", Loc.Toast(j.FailReason)), Ui.Danger);
                     Audio.MenuCue(Cue.Failure);
                     sideJob = null;
                     ClearWaypoint();

@@ -106,6 +106,7 @@ namespace NeonGateway
             for (int i = 0; i < actors.Length; i++) ReleaseActor(i);
             Speech.Clear();
             robAnchorClock = 0f;
+            ResetGlass11();   // round 11
         }
 
         // ------------------------------------------------------------ the tick (GameFeatures.FeaturesTick)
@@ -813,6 +814,7 @@ namespace NeonGateway
                         Audio.Sfx(Cue.Crash, 0.55f);
                         Haptics.Impact(0.5f, HapticCategory.Crashes);
                         NotePunch();
+                        SmashWindow11(jackVehicle);   // round 11: glass, and the window stays broken
                         break;
                     case RobEventKind.DriverOut:
                         if (car == null) break;
@@ -827,6 +829,13 @@ namespace NeonGateway
                     case RobEventKind.FloorIt:
                         if (car == null) break;
                         jackPinned = false;
+                        if (Jack.TimedOut)
+                        {
+                            // Round 11: the light changed - they pull away (briskly, not at the player).
+                            car.State.Velocity = Vec2.Unit(car.State.Heading) * 190;
+                            Hud.Toast(Loc.T("The light changed. They drove off."), Ui.Sunset);
+                            break;
+                        }
                         car.State.Velocity = Vec2.Unit(car.State.Heading) * 300;
                         if (Jack.Resist == JackResist.DragsYou) { dragLeft = (float)Carjack.DragSeconds; RobSave.Dragged++; }
                         else
@@ -1066,6 +1075,7 @@ namespace NeonGateway
             if (HoldUp10 == null) return;
             long a0 = MeasureRobberyAlloc ? System.GC.GetAllocatedBytesForCurrentThread() : 0;
             PoseActors(dt);
+            GlassLate11(realDt);   // round 11: glass shards and broken windows
             Speech.Tick(Camera.Cam, realDt, State == Mode.Playing && !Frozen);
             if (MeasureRobberyAlloc) RobberyAllocBytes += System.GC.GetAllocatedBytesForCurrentThread() - a0;
         }

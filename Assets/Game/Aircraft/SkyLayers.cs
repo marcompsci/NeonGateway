@@ -212,16 +212,19 @@ namespace NeonGateway
                 CloudsDrawn = 0;
                 if (savedFar > 0f) { cam.farClipPlane = savedFar; savedFar = -1f; }
                 if (savedView > 0f && sky != null) { sky.ViewDistance = savedView; sky.FogScale = savedFog; savedView = -1f; }
+                if (sky != null) sky.Altitude = 0f;
                 return;
             }
             if (savedFar < 0f) savedFar = cam.farClipPlane;
-            cam.farClipPlane = Mathf.Max(savedFar, 9000f);
+            // Round 11: see further the higher you fly (the whole state is low-poly far terrain; the haze hides the edge).
+            cam.farClipPlane = Mathf.Max(savedFar, Mathf.Min(9000f + Altitude * 10f, 25000f));
             // Round 9 integration: let the fog open up with height so the state below is visible.
             if (sky != null)
             {
                 if (savedView < 0f) { savedView = sky.ViewDistance; savedFog = sky.FogScale; }
                 sky.ViewDistance = cam.farClipPlane;
                 sky.FogScale = savedFog * Mathf.Lerp(1f, 4f, Mathf.Clamp01((Altitude - 25f) / 600f));
+                sky.Altitude = Altitude;
             }
             float night = sky != null ? sky.Night : 0f;
             float golden = Mathf.Clamp01(1f - Mathf.Abs(hour - 18.6f) / 1.6f) + Mathf.Clamp01(1f - Mathf.Abs(hour - 6.6f) / 1.4f);
@@ -263,9 +266,14 @@ namespace NeonGateway
             clouds.End();
             CloudsDrawn = drawn;
             // Haze: thinner with height; white-out inside a cloud.
-            float alt01 = Mathf.Clamp01(Altitude / 600f);
-            RenderSettings.fogStartDistance = Mathf.Lerp(RenderSettings.fogStartDistance, 400f + 900f * alt01, alt01);
-            RenderSettings.fogEndDistance = Mathf.Lerp(RenderSettings.fogEndDistance, 3500f + 6000f * alt01, alt01);
+            // Round 11 integration: the sky (Atmosphere) now sets the altitude haze itself (clear below, tens of km to the
+            // horizon); this older round-9 haze is only a floor when there's no sky, so it no longer caps the view at 9.5 km.
+            if (sky == null || sky.Altitude <= 40f)
+            {
+                float alt01 = Mathf.Clamp01(Altitude / 600f);
+                RenderSettings.fogStartDistance = Mathf.Lerp(RenderSettings.fogStartDistance, 400f + 900f * alt01, alt01);
+                RenderSettings.fogEndDistance = Mathf.Lerp(RenderSettings.fogEndDistance, 3500f + 6000f * alt01, alt01);
+            }
             if (InCloud > 0f)
             {
                 RenderSettings.fogColor = Color.Lerp(RenderSettings.fogColor, lit * 0.95f, InCloud);

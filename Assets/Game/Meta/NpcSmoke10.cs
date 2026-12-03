@@ -19,8 +19,35 @@ namespace NeonGateway
 
         static void Ticks(Bootstrap g, int n, float dt) { for (int i = 0; i < n; i++) g.Tick(dt); }
 
+        /// <summary>What the crowd around the player looks like (for a failure message).</summary>
+        public static string CrowdReport(Bootstrap game)
+        {
+            var crowd = game.City.Crowd.People;
+            int outN = 0, walk = 0, errand = 0, near = 0;
+            var me = game.City.PlayerPosition;
+            for (int i = 0; i < crowd.Count; i++)
+            {
+                var q = crowd[i];
+                if (!q.IsOut) continue;
+                outN++;
+                if (q.Mode == PedestrianMode.Walk) walk++;
+                if (q.Errand != PedestrianErrand.None) errand++;
+                if ((q.Position - me).Length < 40 * Units.PointsPerMetre) near++;
+            }
+            return $"hour {game.Hour:0.0}, {crowd.Count} in the crowd, {outN} out, {walk} walking, {errand} on errands, {near} within 40 m, "
+                + $"{game.Npc10?.Tracked ?? 0} tracked, on foot {game.City.IsOnFoot}, frozen {game.Frozen}, at {me.X / Units.PointsPerMetre:0},{me.Y / Units.PointsPerMetre:0} m";
+        }
+
         public static void Run(Bootstrap game, float dt, string shots = "Logs/shots")
         {
+            float keepHour = game.Hour;
+            try { RunAt(game, dt, shots); }
+            finally { game.SetHour(keepHour); }
+        }
+
+        static void RunAt(Bootstrap game, float dt, string shots)
+        {
+            game.SetHour(13f);   // the daytime crowd, whatever hour the area before left
             game.RestartAtSafehouse();
             Ticks(game, 10, dt);
             if (game.City.CurrentVehicle != null) { game.ScriptEnterExit(); Ticks(game, 60, dt); }
@@ -43,7 +70,7 @@ namespace NeonGateway
             int known = game.Npc10KnownGaits();
             // Styles are given to the people drawn close by (the far crowd is a cheaper version), so how many show
             // depends on who walks past; the persona mix itself is unit-tested (Npc10Tests).
-            Need(gaits >= 2, $"walking styles too uniform ({gaits} on screen, {known} among the people around)");
+            Need(gaits >= 2, $"walking styles too uniform ({gaits} on screen, {known} among the people around; {CrowdReport(game)})");
             if (gaits < 3) Debug.Log($"[NG Smoke] npc10 note: only {gaits} walking styles in view this run");
             Need(life.ActsStarted - acts0 >= 3, $"people barely did anything ({life.ActsStarted - acts0} acts in 40 s)");
             Debug.Log($"[NG Smoke] npc10 acts ok: {life.ActsStarted - acts0} acts in 40 s ({life.Surprises} surprises, {life.Holds} stops, {life.Dances} dances, {life.LinesSaid} lines; last {life.LastAct})");

@@ -19,6 +19,7 @@ Shader "NeonGetaway/City"
         _Interior ("Interior Mapping", Range(0, 1)) = 1
         _WetAffects ("Gets Wet", Range(0, 1)) = 1
         _Cells ("Atlas Cells Per Side", Float) = 4
+        _VertexGlow ("Vertex Colour Glow (round 11 neon)", Range(0, 4)) = 0
     }
 
     SubShader
@@ -35,6 +36,7 @@ Shader "NeonGetaway/City"
             half _Interior;
             half _WetAffects;
             float _Cells;
+            half _VertexGlow;
         CBUFFER_END
         ENDHLSL
 
@@ -274,6 +276,8 @@ Shader "NeonGetaway/City"
                     emission += alb.rgb * det.b * _NGNight * 2.0h;
                 }
 
+                // Round 11: neon painted by the vertex colour (the state's signs and strips in one material): dimmer by day.
+                emission += i.color.rgb * _VertexGlow * lerp(0.45h, 1.0h, _NGNight);
                 col += emission;
                 col = MixFog(col, i.fogFactor);
                 return half4(col, 1);

@@ -253,6 +253,7 @@ namespace NeonGateway
             float realDt = Application.isPlaying && Time.timeScale > 0.001f ? realDtIn / Time.timeScale : realDtIn;
             realDt = Mathf.Min(realDt, 0.1f);
             CombatControls.Tick(realDt);
+            GunShop.Tick(realDt);   // round 11 integration: the sheet never faded away after DONE (nothing ticked its fader)
             bool playing = State == Mode.Playing && !Frozen && Recovering <= 0f && !GunShop.IsOpen;
             combatAnchorClock -= realDt;
             if (combatAnchorClock <= 0f && Fight.Alive() == 0) { combatAnchorClock = 30f; RefreshAnchors(); }
@@ -1026,6 +1027,7 @@ namespace NeonGateway
             PoseHostiles(dt);
             ArmOfficers();
             if (playing && drawnW > 0.001f && Camera != null && !Photo.IsOpen && !JobCam.Active) AimCamera(realDt);
+            else CombatFx.NightFill(Vector3.zero, 0f);   // round 11: the night fill only while the weapon is out
 
             // Heartline look: the volume, the muffling, the rim on people in range (refreshed a few times a second).
             PulseFx.Apply(Pulse.Amount, CombatAudio.BeatEnvelope, reducedMotion);
@@ -1077,11 +1079,23 @@ namespace NeonGateway
             var right = rot * Vector3.right;
             float side = Mathf.Lerp(0.62f, 0.42f, ads) * shoulderW;
             float dist = Mathf.Lerp(2.5f, 1.25f, ads);
-            var head = pivot + right * side;
-            var want = head - rot * Vector3.forward * dist;
-            var d = want - head;
-            if (Physics.Raycast(head, d.normalized, out var hit, d.magnitude, ~0, QueryTriggerInteraction.Ignore)) want = hit.point - d.normalized * 0.2f;
+            // Round 11: collision with a sphere the size of the near plane's corners (a thin ray let the near plane cut
+            // into walls indoors), first out to the shoulder, then back from it; when a wall pushes the camera in, it
+            // rises a little and keeps more of the shoulder offset so the player doesn't fill the screen.
+            const float R = 0.3f;
+            var toShoulder = right * side;
+            float sideLen = toShoulder.magnitude;
+            if (sideLen > 0.01f && Physics.SphereCast(pivot, R * 0.8f, toShoulder / sideLen, out var hs, sideLen, ~0, QueryTriggerInteraction.Ignore))
+                toShoulder *= Mathf.Clamp01((hs.distance - 0.02f) / sideLen);
+            var head = pivot + toShoulder;
+            var back = -(rot * Vector3.forward);
+            float got = dist;
+            if (Physics.SphereCast(head, R, back, out var hit, dist, ~0, QueryTriggerInteraction.Ignore)) got = Mathf.Max(0.3f, hit.distance - 0.04f);
+            float pushed = 1f - Mathf.Clamp01(got / dist);
+            var want = head + back * got + Vector3.up * (0.28f * pushed);
             float k = drawnW * drawnW * (3f - 2f * drawnW);
+            // A soft fill over the shoulder at night so the targets ahead read (CombatFx.NightFill; off by day).
+            CombatFx.NightFill(pivot + rot * new Vector3(0f, 1.6f, 4.5f), k);
             var pos = Vector3.Lerp(cam.transform.position, want, k);
             var r = Quaternion.Slerp(cam.transform.rotation, rot, k);
             cam.transform.SetPositionAndRotation(pos, r);
@@ -1136,6 +1150,7 @@ namespace NeonGateway
                 g.Reload = h.Reload > 0f ? 1f - Mathf.Clamp01(h.Reload / 2f) : -1f;
                 g.Swing = -1f;
                 view.Animator.Gun = g;
+                if (RobberySlotPose11(i, view, slotProps[i], ref motion, ref target)) armedUp = true;   // Round 11 (Robbery/RobberyPolish11.cs): held up - hands up, cower, bolt
                 view.SetAttention(armedUp ? target : (Vector3?)null);
                 view.Pose(Units.ToWorld(h.Position, CityBuilder.Kerb * KerbAt(h.Position)), Units.Yaw(h.Heading), speed, motion, dt);
             }

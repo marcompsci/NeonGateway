@@ -81,18 +81,31 @@ namespace NeonGateway
         /// <summary>The twelve exotics in two rows along the avenue, noses right; at night with their lamps on.</summary>
         static (Vector3, Vector3, float) Lineup(Transform root, bool night)
         {
+            // Round 11: an echelon (two rows, every car turned 35° toward the camera, evenly spaced) seen from high
+            // enough to clear the corner's signal arms; at night two showroom floods light the rows.
             var ids = Round9Fleet.Cars;
-            float x = 6f, x2 = 6f;
+            const float pitch = 4.0f, x0 = 14f;
             for (int i = 0; i < ids.Length; i++)
             {
                 bool back = i >= 6;
+                int k = back ? i - 6 : i;
                 var v = Car(root, ids[i]);
-                float at = back ? x2 : x;
-                v.Pose(new Vector3(at + v.Length / 2, 0, back ? 124.5f : 118.5f), 90f, 0, 0.3f, false, night, 0);
+                v.Pose(new Vector3(x0 + k * pitch + (back ? pitch * 0.5f : 0f), 0, back ? 125.2f : 118.6f), 125f, 0, 0.3f, false, night, 0);
                 v.Exotic?.Snap(0f, i % 2 == 0 ? 1f : 0f, 0f);
-                if (back) x2 += v.Length + 2.0f; else x += v.Length + 2.0f;
             }
-            return (new Vector3(30f, 7.5f, 100f), new Vector3(32f, 0.6f, 121.5f), 56f);
+            float mid = x0 + pitch * 2.75f;
+            if (night)
+            {
+                foreach (var (dx, dz) in new[] { (-6f, 112f), (6f, 112f), (0f, 131f) })
+                {
+                    var lg = new GameObject("ShowroomFlood");
+                    lg.transform.SetParent(root, false);
+                    lg.transform.position = new Vector3(mid + dx, 6f, dz);
+                    var l = lg.AddComponent<Light>();
+                    l.type = LightType.Point; l.range = 24f; l.intensity = 170f; l.color = new Color(1f, 0.94f, 0.86f); l.shadows = LightShadows.None;
+                }
+            }
+            return (new Vector3(mid, 13.5f, 107.5f), new Vector3(mid, 0.2f, 122.2f), 50f);
         }
 
         static (int, Func<int, (Vector3, Vector3, float)>) Voltara(Transform root)
@@ -124,9 +137,10 @@ namespace NeonGateway
                 var v = Car(root, ids[i]);
                 v.HasRider = false;
                 if (ids[i] == VehicleID.Kiba) { v.HasRider = true; v.Wheelie = 32f; }
-                v.Pose(new Vector3(18f + i * 2.6f, 0f, 120.5f), 120f, 0, 0f, false, false, 0);
+                v.Pose(new Vector3(18f + i * 1.75f, 0f, 120.5f), 128f, 0, 0f, false, false, 0);
             }
-            return (new Vector3(24.5f, 2.2f, 112f), new Vector3(24.5f, 0.7f, 120.5f), 48f);
+            // Round 11: closer and lower, a 3/4 front view down the row (the bikes were small in round 9).
+            return (new Vector3(22.6f, 1.55f, 114.6f), new Vector3(22.4f, 0.62f, 120.5f), 46f);
         }
 
         /// <summary>A Tempesta sideways on nitro: flames out of the tail, tyre smoke, the wing up.</summary>
@@ -233,15 +247,16 @@ namespace NeonGateway
             var flatAt = new Vector3(24f, 0f, 120.5f);
             flat.Pose(flatAt, 90f, 0, 0, false, false, 0);
             flat.Exotic?.Snap(1f, 0f, 0f);
+            // Round 11: halfway up the lowered deck (its tail on the road 5.6 m behind the truck, 14° up).
             var onRamp = new VehicleView("kestrel", new Color(0.55f, 0.04f, 0.08f), root);
-            onRamp.Pose(flatAt + new Vector3(-6.8f, 0.45f, 0f), 90f, 0, 0, false, false, 0);
-            onRamp.Root.transform.rotation = Quaternion.Euler(-9f, 90f, 0f);
+            onRamp.Pose(flatAt + new Vector3(-3.5f, 0.72f, 0f), 90f, 0, 0, false, false, 0);
+            onRamp.Root.transform.rotation = Quaternion.Euler(-14f, 90f, 0f);
 
             var flat2 = new VehicleView("deckhand", PaintOf(VehicleID.FlatbedTow), root);
             var flat2At = new Vector3(48f, 0f, 120.5f);
             flat2.Pose(flat2At, 90f, 0, 0, false, false, 0);
             var carried = Car(root, VehicleID.Brezza);
-            carried.Pose(flat2At + new Vector3(-0.5f, 1.05f, 0f), 90f, 0, 0, false, false, 0);
+            carried.Pose(flat2At + new Vector3(-1.5f, 1.25f, 0f), 90f, 0, 0, false, false, 0);   // round 11: on the deck top, behind the headboard
 
             var lift = new VehicleView("hookline", new Color(0.1f, 0.12f, 0.16f), root);
             var liftAt = new Vector3(72f, 0f, 120.5f);
@@ -251,9 +266,9 @@ namespace NeonGateway
             lifted.Root.transform.rotation = Quaternion.Euler(6f, -90f, 0f);
             var frames = new (Vector3, Vector3, float)[]
             {
-                (flatAt + new Vector3(-12f, 3.2f, -8f), flatAt + new Vector3(-3.5f, 0.8f, 0f), 46f),
-                (flat2At + new Vector3(-6f, 3.5f, -9f), flat2At + new Vector3(0f, 1.4f, 0f), 46f),
-                (liftAt + new Vector3(-12f, 2.8f, -7.5f), liftAt + new Vector3(-4f, 1f, 0f), 46f),
+                (flatAt + new Vector3(-10f, 2.4f, -6.5f), flatAt + new Vector3(-3.2f, 0.9f, 0f), 42f),
+                (flat2At + new Vector3(-5f, 3.0f, -7.2f), flat2At + new Vector3(-1f, 1.5f, 0f), 42f),
+                (liftAt + new Vector3(-10.5f, 2.4f, -5.8f), liftAt + new Vector3(-4.5f, 0.9f, 0f), 42f),
             };
             return (frames.Length, i => frames[i]);
         }

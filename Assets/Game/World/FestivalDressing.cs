@@ -313,7 +313,7 @@ namespace NeonGateway
                 signMat.SetColor("_EmissionColor", new Color(1f, 0.3f, 0.6f) * Mathf.Lerp(0.2f, 1.6f, night));
                 for (int i = 0; i < lanternMats.Length; i++) lanternMats[i].SetColor("_EmissionColor", LanternGlow[i] * Mathf.Lerp(0.25f, 1.5f, night));
                 foreach (var l in festivalLights) { l.intensity = night * 5f; l.enabled = night > 0.2f; }
-                foreach (var l in marketLights) { l.intensity = night * 7f; l.enabled = night > 0.2f; }
+                foreach (var l in marketLights) { l.intensity = night * 45f; l.range = 26f; l.enabled = night > 0.2f; }   // round 11: 7 left the stalls' customers in the dark
             }
             halos.Begin(cam);
             if (night > 0.2f)

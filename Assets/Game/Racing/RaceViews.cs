@@ -46,6 +46,8 @@ namespace NeonGateway
         readonly List<(Vector3 at, float yaw, float phase)> crowdSpots = new List<(Vector3, float, float)>();
         HumanPool crowdPool;
         public int CrowdShown => crowd.Count;
+        /// <summary>Round 11 (People10/StreetLife11.cs plays their reactions on top of the pose here).</summary>
+        public List<HumanView> CrowdViews => crowd;
         public bool MeetShown => meet.activeSelf;
 
         // Celebration.

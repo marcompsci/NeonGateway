@@ -315,6 +315,18 @@ the original FootDynamics. Tests: `Round9MovementTests` (21).
 
 Traffic, patrols, ghosts and the Swift-parity tests keep `VehicleDynamics.Step`. Tests: `Driving10Tests` (26).
 
+## Round 11 driving + racing polish (NeonCore `Driving/`, `Racing/`; Unity `Game/Driving`, `Game/Racing`)
+
+| Area | NeonCore | Unity |
+|---|---|---|
+| AI launch | `RacePlanner.Challenge(..., leadIn)` starts the road where the cars will be at GO and only accepts roads that leave the way they face (`StartsAhead`; a through-a-point-ahead fallback); `RacePlanner.ChallengerSpot` (on road, nothing parked between); `RaceDriver`: keeps its grid lane off the start (`RacingLineDriver.Offset`), overtakes / passes stopped cars when the side is open (`Streets`), the player counts as traffic once racing, three-point turns toward the road, quicker stuck recovery; `RacingLineDriver` no longer brakes (= reverses harder) while rolling backwards | `SpawnChallenger` uses `ChallengerSpot`; `AcceptChallenge` passes the lead-in |
+| Planning hitch | `District.PrivateRouteTables` ([ThreadStatic]): a worker thread's `DrivingRoute` uses its own tables | `RacingFeatures.Plan`: challenge / meet routes planned on a worker (`PlanInBackground`, off in batch mode), finished in `TickPlan` |
+| Touch | `TouchSteer` (stick curve, speed-sensitive rate, yaw damping, auto brake-dab → lift on Off/Light, corner throttle with the feather aid, counter-steer aid) | `DriveInput10` (stick path only); Settings › Driving: counter-steer aid (Off; Light/Full always), `DrivingBlock10.CounterSteerAid` ("csAid") |
+| Tilt | `TiltSteer` (gravity → screen axes for both landscapes, with or without the Input System's orientation compensation; roll from a calibrated centre, dead zone, full at 24°) | calibrates on switching on / getting in; RECENTRE on the dash (tilt only) and in Settings |
+| Feel | — | `DriveFx11` (tyre marks from the chassis' slips, pooled ring, 20-35 s fade; day-readable drift smoke; `StreetFx.ExternalTyreFx` turns the round 5 ones off), `BrakeGlow10` discs outside the rim + halo |
+
+Tests: `Racing11Tests` (7, incl. the in-game challenge reproduction), `Driving11Tests` (10). Smoke: `Meta/DriveSmoke11.cs`.
+
 ## Round 10 NPC life (NeonCore `Npc10/`, Unity `Game/People10/`)
 
 | Area | NeonCore | Unity |
@@ -325,3 +337,39 @@ Traffic, patrols, ghosts and the Swift-parity tests keep `VehicleDynamics.Step`.
 | Outfits, stares | `OutfitTalk` (items, colours, matching/clashing, pairings, weather mismatches; clothes only), `StareWatch` (glance ~1 s, ask at 3-5 s by personality, react +2.6 s, cooldown 25 s; `Looking` cone) | camera / body-facing stare detection in `NpcLife10`, not while driving over 3 m/s or in combat |
 
 Tests: `Npc10Tests` (17). Smoke: `Meta/NpcSmoke10.cs`. Renders: `people_npc_crowd`, `people_npc_walkers`, `people_npc_bubble`, `people_npc_outfit`, `anim_npc_acts`, `anim_npc_acts2`, `anim_npc_stare`.
+
+## Round 11 state life (phases 16-18; NeonCore `State/StateLife11.cs`, Unity `Game/World/State/StateLife11.cs`)
+
+| Area | NeonCore | Unity |
+|---|---|---|
+| Climbable state towns | `ClimbMap`: emptied grid cells go back to a pool (`Cells`), so streamed chunks add and remove blocks without allocating once warm | `StateChunkBuilder` records each building as a climb block in `StateMeshData.Climb` / `ClimbKinds` on the worker (towers by shape with `ClimbMap.Classify` on their relative height; houses as walls-to-eaves + a ridge step over the middle third; wings; state fence tiles as `Fence`). Heights are absolute (terrain), so the kind is stored, not guessed from the bottom. `StateWorld` copies them per view on apply and adds them to `ClimbMap.Current` a slice a frame (`ClimbBudgetMs` 0.8 ms, nearest chunk first) with owner `StateWorld.ClimbOwner(key)` = 1 000 000 + chunk key; `Unload` removes them; a new climb map (rebuilt city) gets every loaded chunk again; `FlushClimb` for renders and the smoke |
+| Regional traffic | `RegionalTraffic.ModelFor(spot / mix, current, salt)` (Port Aurora and cars already of the local mix keep their model); `City.RegionalRespawn` replaces the two far-traffic respawn bodies in `Traffic.cs` (one line each) and swaps the vehicle record at the same index when the model changes (`RegionalSwaps`) | `Bootstrap.Model11Changed / Model11Built`: a car view built for another model is released and rebuilt (two lines in the vehicle loop) |
+| Parked cars | `StateParking` (≤ 12 real, stealable street cars; kerbside road tiles next to a sidewalk, a hashed share by the region's parked fraction, scanned 240 tiles a step, never generating a chunk (`Peek` only), farthest moved up; cars driven off or shoved > 48 points are released); `City.EnableStateParking`, `City.StepStateParking` | `StateLife11Tick` (from `StateTick`) enables it on District.Solara and steps it while playing |
+| Arrivals | — | `StatePrefetch` (a background thread generates `SolaraTiles` chunks round a point, nearest ring first; `Ready`, `Request`); `Bootstrap.ArriveAt(sim, heading, place, arrived)`: instant inside Port Aurora; otherwise fade, "Arriving in {0}" card, teleport once rings ≤ 2 are made (cap 8 s), wait for the detail chunks and climb blocks (cap 5 s), fade back; `Arrival11Frozen` in `Frozen`. SimTour's state stops use it. `StateFar`: the first build of the far blocks is spread over frames (`BuildBudgetMs` 4 ms, the outer ring in a frame of its own; `BuildNow` still builds all at once) |
+
+Measured in the cloud (desktop core, `District.Solara`): the first sim steps after a cross-state teleport generated
+5-19 chunks on the main thread (30-680 ms; the ~2.2 s iPhone frame); with the arrival they are made on the prefetch
+thread first. Tests: `StateLife11Tests` (6). Smoke: `Meta/StateSmoke11.cs` (`state arrival`, `state climb`,
+`state traffic`, `state climb unload`, `state loc`). Renders: `state_climb_house`, `state_valley_traffic`.
+
+## Round 11 localization (phase 19, release agent)
+
+Loot labels (`LootFeatures.PlaceLabel`, cached per `Loc.Version`), the loot sheets' banner / line / title / message
+helpers (`Loc.Toast`) and their interpolated headings, and the round-10 garage's glued fragments are `Loc.F`
+templates now. es.txt re-scanned for every literal passed to Loc.T / Loc.F / Ui labels / toasts across the project;
+prefixes of glued strings in older screens ("CAM: ", "Why: ", "Saved ") are left English (the whole line differs).
+
+## Round 11 street life (phases 11-15; NeonCore `Npc10/`, `Robbery/`, Unity `Game/People10/`, `Game/Robbery/`)
+
+| Area | NeonCore | Unity |
+|---|---|---|
+| Settings › People | `PeoplePrefs11` (chatter On / Fewer / Off, outfit comments, bubble size Same as text / Smaller / Larger; key `neon.unity.people.v1`, never the game save; `Allows(cat)`: Off keeps only answers to a stare; Fewer: ×0.35 small talk, gap ×2.5, 2 bubbles) | `People10/PeopleSettings11.cs` (section, save, `Apply`: `NpcLife10.Prefs`, `SpeechBubbles10.SizeMul`, `RobberySpeech.SizeMul`); bubbles scale with `Ui.TextScale × SizeMul` |
+| Sight lines | `SightLine.Clear(a, ha, b, hb, district, map)` (1.25 m steps; climb blocks by height, fences / poles see-through; a Building tile with no block blocks; ends skipped 0.6 m; no allocation); `ClimbMap.BlockAt(p, height, out any)` | `Sight11.Clear(world a, world b)`; `NpcLife10`: stare candidates, outfit comments and greetings need a clear eye line; `Speak` skips speakers hidden from the camera; `SpeechBubbles10` / `RobberySpeech` hide bubbles behind buildings (re-checked ~5×/s) |
+| Robbery polish | `Carjack`: locked doors end after `LockMin`-`LockMax` (8-12 s; `TimedOut`, `LockLeft`, `RobLine.CarLockGone`) | `Robbery/RobberyPolish11.cs`: `RobberySlotPose11` (one line in `CombatFeatures.PoseHostiles`: a held-up crew member surrenders / cowers / bolts, gun lowered), glass shards + road glints (two `FxParticles`), a pooled broken-window panel on the car view's driver side |
+| Racers and meets | `RacerVoices11` (3 budgeted voices, 110 m, pan, `Doppler.Factor`, the model's `EngineVoices` shape; Begin / Add / End on the main thread, `Render` on the audio thread), `MeetCrowd11.React` (idle / rev / countdown / GO / finish by persona) | `People10/StreetLife11.cs` (own `SynthSource`; race entrants, the challenger, the meet's parked cars with throttle blips; `SpatialAudio.SkipEngine` keeps the street engines off racer cars; crowd acts on `RaceViews.CrowdViews`, `MeetCheer` / `MeetRev` lines) |
+| Variety | `ChatterSim11` (30 simulated minutes through the real picker and robbery machines); `NpcLines11.cs` (+129 lines in thin categories, + `MeetCheer` 20 / `MeetRev` 16), `RobberyLines11.cs` (+43, + `CarLockGone` 8); `NpcChat.Spend` (a callback topic rests 150 s); `LineDeck.Street` (`RobLineMemory`, 48 lines shared across encounters; null in tests) | Bootstrap sets `LineDeck.Street` |
+
+Variety, 10 × 30 simulated minutes: before, the worst street line came round 7 times (2.9 lines said 3+ times per
+session; CallbackStare 4.1 picks per line), robbery worst 3-5; after, worst 2 and 2 (none 3+). Tests: `Life11Tests` (9).
+Smoke: `Meta/LifeSmoke11.cs`. Renders: `people11_settings`, `robbery11_crew_hands_up`, `robbery11_window_glass`,
+`robbery11_window_broken`, `people11_meet_cheer`. SimTour: `People11` (two stops).

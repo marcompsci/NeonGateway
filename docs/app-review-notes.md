@@ -13,6 +13,37 @@ Neon Getaway is an original third-person open-world crime game for adults, set i
   flying, climbing, and Game Center leaderboards and achievements (optional).
 - From 0.23.0: garages (repair, tuning, body and paint), street racing across the state, and optional cash top-ups
   (in-app purchases, only in builds that have them switched on).
+- From 0.24.0: livelier state towns (traffic and parked cars that fit the region, climbable houses), smoother fast
+  travel, people who talk less through walls, and fairer racing AI.
+
+## What to Test (0.24.0)
+
+DRAFT by the release agent (round 11), written from the round-11 code and smoke tests in the cloud tree: the
+coordinator checks items 2-5 against the other round-11 agents' final reports before upload.
+
+This build is polish across the whole state: towns that feel lived in, smoother travel, better street life and fairer
+races. Your saves come across.
+
+Please try:
+1. **State towns:** drive into a valley farm town, the mountain villages and the rich hills. The traffic should fit
+   the place (work vans and trucks in the valley, off-roaders and dirt bikes in the mountains, exotics in the hills)
+   and cars should be parked along the town streets. On foot, run at a house from its yard, jump and climb onto the
+   roof. Tell us any house you can't climb or any car parked somewhere odd.
+2. **Fast travel:** going a long way across the state should fade to "Arriving in …" for a moment instead of the
+   game freezing. Tell us if any trip still stutters, and how long the card stays up on your phone.
+3. **Street life:** Settings › People (chatter On / Fewer / Off, outfit comments, speech bubble size). People should no
+   longer react to stares through walls or talk over rooftops. Held-up crew members raise their hands; a smashed car
+   window leaves glass on the road.
+4. **Driving and racing:** Settings › Driving now has tilt steering (tap RECENTRE on the dash to set straight ahead)
+   and a counter-steer aid for touch. Slides leave tyre marks and smoke; brake discs glow at night. Street challenges
+   start rolling, with a countdown beside the dash. The AI racers should launch and finish cleanly (no stalling in the
+   kerb or reversing at the start).
+5. **Night and flying:** state garages lit at night in their shop's colour, gun flashes lighting the street, and the
+   view from a plane high over the state (hazy toward the horizon, never an edge of the world).
+6. **Spanish:** loot screens (break-ins, safes, the fence, junkyard rebuilds) and garage price lines are now fully in
+   Spanish; tell us anything still in English or cut off.
+
+Send feedback from TestFlight (take a screenshot in the game) or email hello@phoronomicstudios.com.
 
 ## What to Test (0.23.0)
 

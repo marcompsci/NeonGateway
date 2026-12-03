@@ -24,7 +24,7 @@ namespace NeonGateway.EditorTools
         public const string Bundle = "com.phoronomicstudios.neongetaway";
         public const string Team = "X6LZQ3FS36";
         public const string Profile = "76558bca-ef0f-41f4-a012-af491bf71026";
-        public const string Version = "0.23.0";
+        public const string Version = "0.24.0";
         const string MainScene = "Assets/Scenes/Main.unity";
 
         [MenuItem("Neon Getaway/Setup Project")]

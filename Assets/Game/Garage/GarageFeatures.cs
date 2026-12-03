@@ -97,7 +97,7 @@ namespace NeonGateway
                     Dealers.At(kind, a.Index, list);
                     s.Dealers.AddRange(list);
                     string what = kind == AnchorKind.RepairShop ? "REPAIR" : kind == AnchorKind.TuneShop ? "TUNE" : kind == AnchorKind.BodyShop ? "BODY & PAINT" : "AIRCRAFT SALES";
-                    s.Label = Loc.T(what) + ": " + a.Name.ToUpperInvariant();
+                    s.Label = Loc.F("{0}: {1}", Loc.T(what), a.Name.ToUpperInvariant());
                     GarageSpots.Add(s);
                 }
         }

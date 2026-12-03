@@ -357,6 +357,13 @@ namespace NeonGateway
                 p.View.Park(p.At, p.Yaw, dt);
             }
             if (Flight == null || FlightView == null) return false;
+            if (FlightView.Root == null)
+            {
+                // Round 11 integration: the aircraft's view went with its scene (a restart or rebuild) while a flight
+                // was still set: drop the flight instead of posing a destroyed object every frame.
+                Flight = null; FlightView = null;
+                return false;
+            }
             var f = Flight;
             flightClock += dt;
             float power = f.Spec.IsHelicopter ? Mathf.Max(0.35f, (float)f.Throttle) : (float)f.Throttle;

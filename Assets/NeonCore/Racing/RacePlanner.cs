@@ -90,8 +90,18 @@ namespace NeonCore
         /// A challenge from a racer who pulled alongside: from where the player is, a sprint (or a highway run on a
         /// highway) to somewhere 2-6 km on along the way they're heading. Null if no road fits.
         /// </summary>
-        public static RaceDef Challenge(District d, Vec2 from, double heading, ulong seed)
+        /// <param name="leadIn">Round 11: how far the cars will roll during the countdown (points). The race starts with a
+        /// straight run up the street that far (as far as the road goes), so the first corner isn't already behind them at
+        /// GO - a corner planned at the spot where RACE was pressed was ~50 m back by the time the lights went green.</param>
+        public static RaceDef Challenge(District d, Vec2 from, double heading, ulong seed, double leadIn = 0)
         {
+            var origin = from;
+            double run = 0;
+            var fw = Vec2.Unit(heading);
+            for (double x = 64; x <= leadIn; x += 64) { if (!Drivable(d.Tile(origin + fw * x))) break; run = x; }
+            from = origin + fw * run;
+            // Off the road (a lot, a forecourt) any way out is fine; on a street the race must leave the way we face.
+            bool onRoad = Drivable(d.Tile(origin));
             var rng = new SplitMix64(seed + 0xC4A1UL);
             bool onHighway = d.Tile(from) == TileKind.Highway || d.Tile(from) == TileKind.Bridge;
             int region = RaceRegions.At(from).Index;
@@ -103,12 +113,12 @@ namespace NeonCore
                 var to = from + Vec2.Unit(heading + turn) * (km * PointsPerKm);
                 var snapped = GpsRoute.Snap(d, to);
                 if (snapped == null) continue;
-                var pts = RaceRoutes.Between(d, from, snapped.Value);
+                var pts = LeadIn(RaceRoutes.Between(d, from, snapped.Value), origin, run);
                 if (pts == null) continue;
                 double len = StateGps.Length(pts);
                 if (len < 0.9 * PointsPerKm || len > 9 * PointsPerKm) continue;
                 var def = Make(onHighway ? RaceKind.Highway : RaceKind.Sprint, region, pts, false, d.NeighborhoodName(snapped.Value), "challenge");
-                if (def == null) continue;
+                if (def == null || (onRoad && !StartsAhead(def.Route, heading))) continue;
                 def.Name = (onHighway ? "Highway run to " : "Sprint to ") + (d.NeighborhoodName(snapped.Value) ?? "the next town");
                 def.StandingStart = false;
                 def.Heat = onHighway;
@@ -123,12 +133,40 @@ namespace NeonCore
                 var to = from + Vec2.Unit(ang) * (km * PointsPerKm);
                 var snapped = GpsRoute.Snap(d, to);
                 if (snapped == null) continue;
-                var pts = RaceRoutes.Between(d, from, snapped.Value);
+                var pts = LeadIn(RaceRoutes.Between(d, from, snapped.Value), origin, run);
                 if (pts == null) continue;
                 double len = StateGps.Length(pts);
                 if (len < 0.5 * PointsPerKm || len > 9 * PointsPerKm) continue;
                 var def = Make(RaceKind.Sprint, region, pts, false, d.NeighborhoodName(snapped.Value), "challenge");
-                if (def == null) continue;
+                if (def == null || (onRoad && !StartsAhead(def.Route, heading))) continue;
+                def.Name = "Sprint to " + (d.NeighborhoodName(snapped.Value) ?? "the next block");
+                def.StandingStart = false;
+                def.Heat = false;
+                return def;
+            }
+            // Round 11: still nothing that leaves the way we're facing - go through a point up the street ahead first (the
+            // tile router likes to turn round at once when the finish is behind a block).
+            Vec2? ahead = null;
+            for (int k = 6; k >= 2 && ahead == null; k--)
+            {
+                var q = from + Vec2.Unit(heading) * (k * d.TileSize);
+                bool road = true;
+                for (int j = 1; j <= k && road; j++) road = Drivable(d.Tile(from + Vec2.Unit(heading) * (j * d.TileSize)));
+                if (road) ahead = d.Center(d.Coord(q));
+            }
+            if (ahead == null || !onRoad) return null;
+            for (int attempt = 0; attempt < 16; attempt++)
+            {
+                double km = 0.7 + RaceMath.Next01(ref rng) * 1.0;
+                double ang = heading + (attempt % 2 == 0 ? 1 : -1) * (attempt / 2) * (Math.PI / 8);
+                var snapped = GpsRoute.Snap(d, from + Vec2.Unit(ang) * (km * PointsPerKm));
+                if (snapped == null) continue;
+                var pts = LeadIn(RaceRoutes.Through(d, new[] { from, ahead.Value, snapped.Value }), origin, run);
+                if (pts == null) continue;
+                double len = StateGps.Length(pts);
+                if (len < 0.5 * PointsPerKm || len > 9 * PointsPerKm) continue;
+                var def = Make(RaceKind.Sprint, region, pts, false, d.NeighborhoodName(snapped.Value), "challenge");
+                if (def == null || (onRoad && !StartsAhead(def.Route, heading))) continue;
                 def.Name = "Sprint to " + (d.NeighborhoodName(snapped.Value) ?? "the next block");
                 def.StandingStart = false;
                 def.Heat = false;
@@ -136,6 +174,65 @@ namespace NeonCore
             }
             return null;
         }
+
+        /// <summary>
+        /// Round 11: a rolling start only works if the road leaves the way both cars are already going. A route that began
+        /// with a U-turn (the any-direction fallback often picked one) left the AI racer three-point-turning against the
+        /// kerb at GO (~60 m in 14 s in game). True when the first ~25 m run within ~55° of `heading` and never against it.
+        /// </summary>
+        public static bool StartsAhead(RaceRoute route, double heading)
+        {
+            if (route == null || route.Length < 200) return false;
+            var f = Vec2.Unit(heading);
+            var p0 = route.PointAt(0);
+            var lead = route.PointAt(Math.Min(route.Length, 320)) - p0;
+            if (lead.Length < 1 || lead.Dot(f) / lead.Length < 0.57) return false;
+            for (double a = 64; a <= 320 && a < route.Length; a += 64) if (route.DirAt(a).Dot(f) < 0) return false;
+            return true;
+        }
+
+        /// <summary>
+        /// Round 11: where a challenger appears - behind the player (30-65 m back), in the next lane or the player's own,
+        /// on road (not grass or a pavement it would have to bump off), with nothing parked or queued between there and
+        /// the player's car. Null when nowhere fits (the game tries again later).
+        /// </summary>
+        public static Vec2? ChallengerSpot(District d, IReadOnlyList<CityVehicle> vehicles, VehicleState me, int mine)
+        {
+            var f = me.Forward;
+            var r = me.Right;
+            for (int k = 0; k < 6; k++)
+                foreach (double lane in LaneOffsets)
+                {
+                    var p = me.Position - f * (380 + k * 90) + r * lane;
+                    if (!Drivable(d.Tile(p)) || d.SolidsNear(p, 24).Count > 0) continue;
+                    bool clear = true;
+                    // The run up to the player: road all the way, no car within a lane's width of the line.
+                    for (double t = 0; t <= 1 && clear; t += 0.125)
+                    {
+                        var q = p + (me.Position + r * lane - p) * t;
+                        if (!Drivable(d.Tile(q))) clear = false;
+                    }
+                    for (int i = 0; i < vehicles.Count && clear; i++)
+                    {
+                        if (i == mine || vehicles[i].Retired) continue;
+                        var rel = vehicles[i].State.Position - p;
+                        double along = rel.Dot(f), across = rel.Dot(r);
+                        if (along > -90 && along < (me.Position - p).Dot(f) + 60 && Math.Abs(across) < 44) clear = false;
+                    }
+                    if (clear) return p;
+                }
+            return null;
+        }
+
+        static List<Vec2> LeadIn(List<Vec2> pts, Vec2 origin, double run)
+        {
+            if (pts == null || pts.Count == 0 || run < 64) return pts;
+            pts.Insert(0, origin);
+            return pts;
+        }
+
+        static readonly double[] LaneOffsets = { 62, 0, -62 };
+        static bool Drivable(TileKind k) => k == TileKind.Road || k == TileKind.Highway || k == TileKind.Bridge;
 
         /// <summary>A race at a meet anchor (night meets list three or four of these).</summary>
         public static RaceDef AtMeet(District d, StateAnchor meet, RaceKind kind, ulong seed)

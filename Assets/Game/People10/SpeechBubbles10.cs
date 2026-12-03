@@ -22,8 +22,8 @@ namespace NeonGateway
             public Text Text;
             public Outline Outline;
             public HumanView View;
-            public float Left, Total, Age, Scale;
-            public bool Talking;
+            public float Left, Total, Age, Scale, SightT;
+            public bool Talking, Hidden;
         }
 
         readonly Bubble[] pool;
@@ -37,7 +37,14 @@ namespace NeonGateway
         /// <summary>Hud for subtitles (optional), the settings it follows.</summary>
         public Hud Hud;
         public bool HighContrast, ReducedMotion;
+        /// <summary>Round 11: Settings › People bubble size on top of the text size (1 = follow the text size).</summary>
+        public static float SizeMul = 1f;
+        /// <summary>Round 11: bubbles hidden right now because their speaker is behind a building.</summary>
+        public int HiddenNow { get; private set; }
+        /// <summary>Round 11: test hook - skip the sight-line check.</summary>
+        public bool IgnoreSight;
         Vector3 lastCam;
+        int sightTurn;
 
         public SpeechBubbles10(Transform parent, int count = 5)
         {
@@ -139,10 +146,11 @@ namespace NeonGateway
             use.Total = use.Left = seconds > 0f ? seconds : NpcChat.ReadTime(text);
             use.Age = 0f;
             // Size: a comfortable line length, wrapped to as many lines as it needs.
-            int size = Mathf.RoundToInt(30 * Mathf.Clamp(Ui.TextScale, 0.8f, 1.6f));
+            float ts = Mathf.Clamp(Ui.TextScale * SizeMul, 0.7f, 1.8f);   // round 11: Settings › People bubble size
+            int size = Mathf.RoundToInt(30 * ts);
             use.Text.fontSize = size;
             use.Text.fontStyle = FontStyle.Bold;
-            float width = Mathf.Clamp(text.Length * size * 0.52f + 50f, 170f, 470f * Mathf.Clamp(Ui.TextScale, 1f, 1.4f));
+            float width = Mathf.Clamp(text.Length * size * 0.52f + 50f, 170f, 470f * Mathf.Clamp(ts, 1f, 1.5f));
             use.BackRt.sizeDelta = new Vector2(width, 100f);
             use.Text.text = text;
             float h = Mathf.Max(size * 1.3f, use.Text.preferredHeight) + 28f;
@@ -155,14 +163,24 @@ namespace NeonGateway
             use.Rim.color = new Color(rim.r, rim.g, rim.b, 0.95f);
             use.Text.color = HighContrast ? Color.white : Ui.Cream;
             use.Outline.enabled = HighContrast;
-            use.Go.SetActive(true);
+            // Round 11: someone behind a building keeps their bubble out of sight until they come into view.
+            use.Hidden = !IgnoreSight && lastCam != Vector3.zero && !Sight11.Clear(lastCam, view.HeadPosition + Vector3.up * 0.3f);
+            use.SightT = 0.2f;
+            use.Go.SetActive(!use.Hidden);
             use.Talking = true;
             view.Talk(true);
             Shown++;
             LastText = text; LastTone = tone; LastSpeaker = view;
             // Subtitles: lines from people close to the camera also go in the caption bar.
-            if (Hud != null && Hud.Subtitles && (view.HeadPosition - lastCam).sqrMagnitude < 14f * 14f) Hud.Caption("\u201C" + text + "\u201D");
+            if (Hud != null && Hud.Subtitles && !use.Hidden && (view.HeadPosition - lastCam).sqrMagnitude < 14f * 14f) Hud.Caption("\u201C" + text + "\u201D");
             return true;
+        }
+
+        /// <summary>Round 11: the font size of the bubble over `v` (0 when none) - the smoke test checks the size setting.</summary>
+        public int FontOver(HumanView v)
+        {
+            foreach (var b in pool) if (b.Left > 0f && b.View == v) return b.Text.fontSize;
+            return 0;
         }
 
         public void Hush(HumanView v)
@@ -191,6 +209,8 @@ namespace NeonGateway
         public void TickAt(float dt, Vector3 camPos, Vector3 camFwd)
         {
             lastCam = camPos;
+            HiddenNow = 0;
+            sightTurn++;
             foreach (var b in pool)
             {
                 if (b.Left <= 0f) continue;
@@ -212,7 +232,15 @@ namespace NeonGateway
                 float pop = ReducedMotion ? 1f : Mathf.Min(1f, 0.6f + b.Age * 4f) * (1f + 0.08f * Mathf.Sin(Mathf.Min(1f, b.Age * 5f) * Mathf.PI));
                 if (!ReducedMotion) head.y += 0.025f * Mathf.Sin(b.Age * 2.1f);
                 float dist = Vector3.Distance(camPos, head);
-                bool show = dist < MaxDistance;
+                // Round 11: re-check the sight line a few times a second (staggered across bubbles).
+                b.SightT -= dt;
+                if (b.SightT <= 0f)
+                {
+                    b.SightT = 0.18f + 0.02f * (sightTurn % 3);
+                    b.Hidden = !IgnoreSight && dist < MaxDistance && !Sight11.Clear(camPos, head);
+                }
+                if (b.Hidden) HiddenNow++;
+                bool show = dist < MaxDistance && !b.Hidden;
                 if (b.Go.activeSelf != show) b.Go.SetActive(show);
                 if (!show) continue;
                 b.Go.transform.position = head;

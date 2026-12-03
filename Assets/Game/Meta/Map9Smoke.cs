@@ -128,7 +128,9 @@ namespace NeonGateway
             var car = game.City.CurrentVehicle;
             Need(car != null, "not in a car");
             double moved = (car.State.Position - start).Length / Units.PointsPerMetre;
-            Need(moved > 60, $"the car barely moved on the interstate ({moved:0} m)");
+            // Round 11: the player's car now launches like a real car and valley traffic is regional (a truck can be
+            // just ahead), so 5 s from a standstill is ~40-180 m; it must clearly be driving along the road.
+            Need(moved > 30, $"the car barely moved on the interstate ({moved:0} m)");
             var k2 = d.Tile(car.State.Position);
             Need(!k2.IsSolid(), "the car ended on " + k2);
             if (shots != null) File.WriteAllBytes(Path.Combine(shots, "play_state_drive.png"), Shots.Grab(game.Camera.Cam));

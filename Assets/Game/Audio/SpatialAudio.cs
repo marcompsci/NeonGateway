@@ -291,7 +291,7 @@ namespace NeonGateway
                 if (v.Retired || v.IsWrecked) continue;
                 float speed = Mathf.Abs(Units.Speed(v.State.ForwardSpeed));
                 if (radio) { if (v.Id % 3 != 0 || speed > 9f) continue; }
-                else if (speed < 0.8f) continue;
+                else if (speed < 0.8f || SkipEngine != null && SkipEngine(vi)) continue;
                 float d = Vector3.Distance(W(v.State.Position, 0.6f), lp);
                 if (d > range) continue;
                 for (int i = first; i < first + count; i++)
@@ -306,6 +306,8 @@ namespace NeonGateway
         }
 
         Vector3 listenerRight = Vector3.right;
+        /// <summary>Round 11 (People10/StreetLife11.cs): cars whose engine another system plays (the racers' own voices).</summary>
+        public static System.Predicate<int> SkipEngine;
 
         void Place(Slot s, Vector3 at, Vector3 vel, Vector3 lp)
         {

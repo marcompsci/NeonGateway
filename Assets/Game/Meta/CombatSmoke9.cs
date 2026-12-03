@@ -118,13 +118,22 @@ namespace NeonGateway
             UnityEngine.Object.DestroyImmediate(back.GetComponent<Collider>());
             back.transform.SetParent(root.transform, false);
             back.transform.position = origin + new Vector3(0f, 0f, 1.2f);
-            back.transform.localScale = new Vector3(8f, 5f, 1f);
+            back.transform.localScale = new Vector3(16f, 8f, 1f);   // round 11: wide enough to fill the frame
             back.GetComponent<Renderer>().sharedMaterial = Mats.Lit("smoke.backdrop", new Color(0.07f, 0.07f, 0.09f), 0.2f);
             var lightGo = new GameObject("LineupLight");
             lightGo.transform.SetParent(root.transform, false);
             var light = lightGo.AddComponent<Light>();
-            light.type = LightType.Point; light.range = 12f; light.intensity = 6f; light.color = new Color(1f, 0.96f, 0.9f);
+            light.type = LightType.Point; light.range = 12f; light.intensity = 22f; light.color = new Color(1f, 0.96f, 0.9f);
             lightGo.transform.position = origin + new Vector3(-1.5f, 1.5f, -2.5f);
+            // Round 11: a fill from the right and a cool rim from above behind, so the metal reads (it was small and dark).
+            foreach (var (lp, li, lc) in new[] { (new Vector3(2.2f, 0.4f, -2.2f), 12f, new Color(0.9f, 0.94f, 1f)), (new Vector3(0f, 2.6f, 0.6f), 10f, new Color(0.75f, 0.85f, 1f)) })
+            {
+                var fg = new GameObject("LineupFill");
+                fg.transform.SetParent(root.transform, false);
+                fg.transform.position = origin + lp;
+                var fl = fg.AddComponent<Light>();
+                fl.type = LightType.Point; fl.range = 10f; fl.intensity = li; fl.color = lc; fl.shadows = LightShadows.None;
+            }
             var rows = new[]
             {
                 new[] { WeaponID.CompactPistol, WeaponID.Pistol, WeaponID.HeavyPistol, WeaponID.Revolver, WeaponID.MachinePistol, WeaponID.TireIron },
@@ -149,8 +158,8 @@ namespace NeonGateway
                 }
             var cam = game.Camera.Cam;
             var keep = (cam.transform.position, cam.transform.rotation, cam.fieldOfView);
-            cam.transform.SetPositionAndRotation(origin + new Vector3(0f, 0.32f, -3.6f), Quaternion.identity);
-            cam.fieldOfView = 46f;
+            cam.transform.SetPositionAndRotation(origin + new Vector3(0f, 0.32f, -3.45f), Quaternion.identity);
+            cam.fieldOfView = 40f;   // round 11: tighter on the guns
             Shot(game, shots, "weapon_lineup");
             cam.transform.SetPositionAndRotation(keep.position, keep.rotation);
             cam.fieldOfView = keep.fieldOfView;
@@ -178,8 +187,11 @@ namespace NeonGateway
             Need(s.Owns(WeaponID.Carbine) && p.Credits == 20000 - GunShopRules.PermitPrice - WeaponID.Carbine.Spec().Price, "carbine not bought");
             game.GunShop.ScriptAttach(WeaponID.Carbine, Attachment.Scope);
             Need((s.AttachmentsOf(WeaponID.Carbine) & Attachment.Scope) != 0, "scope not fitted");
+            // Earlier checks can already have found the Frostline in a cabin; the shop must not sell it (no charge, no change).
+            bool hadRare = s.Owns(WeaponID.Frostline);
+            long beforeRare = p.Credits;
             game.GunShop.ScriptBuy(WeaponID.Frostline);
-            Need(!s.Owns(WeaponID.Frostline), "a rare was sold");
+            Need(s.Owns(WeaponID.Frostline) == hadRare && p.Credits == beforeRare, "a rare was sold");
             game.GunShop.Close();
             Ticks(game, 3, dt);
             Need(game.City.Inventory.Owns(WeaponID.Carbine), "the street doesn't have the carbine");

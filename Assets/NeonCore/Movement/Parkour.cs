@@ -443,7 +443,7 @@ namespace NeonCore
                 {
                     StartMantle(ref s, hit, speed, false); stamina = Math.Max(0, stamina - 0.06); return true;
                 }
-                else if ((hit.Kind == ClimbKind.Building || hit.Kind == ClimbKind.Container) && hit.Top <= ClimbMap.MaxClimb + 0.01)
+                else if ((hit.Kind == ClimbKind.Building || hit.Kind == ClimbKind.Container) && hit.Top - Height <= ClimbMap.MaxClimb + 0.01)   // from the feet: state towns stand on terrain (absolute heights)
                 {
                     if (heavy) return false;
                     if (speed > 4) { StartWallRun(ref s, hit); stamina = Math.Max(0, stamina - 0.1); return true; }
@@ -975,7 +975,7 @@ namespace NeonCore
             else if (hit.Car || rise <= 1.35 && (hit.Depth <= 1.6 * M || hit.Kind == ClimbKind.Fence || hit.Kind == ClimbKind.LowWall)) Hint = MoveHint.Vault;
             else if (hit.Kind == ClimbKind.Fence && rise <= 2.7) Hint = MoveHint.Vault;
             else if (rise <= 2.4 && hit.Kind != ClimbKind.Fence) Hint = MoveHint.Mantle;
-            else if ((hit.Kind == ClimbKind.Building || hit.Kind == ClimbKind.Container) && hit.Top <= ClimbMap.MaxClimb + 0.01)
+            else if ((hit.Kind == ClimbKind.Building || hit.Kind == ClimbKind.Container) && hit.Top - Height <= ClimbMap.MaxClimb + 0.01)   // from the feet: state towns stand on terrain (absolute heights)
                 Hint = CarryKg > HeavyKg ? MoveHint.TooHeavy : MoveHint.Climb;
             else Hint = MoveHint.TooHigh;
         }

@@ -194,7 +194,7 @@ namespace NeonGateway
         {
             var p = game.Session.Progress;
             var car = game.GarageWorkCar(out _, out _);
-            cash.text = Loc.T("Cash") + " " + Ui.Credits(p.Credits) + (car != null ? "   ·   " + car.Model.Spec().DisplayName : "") + "   ·   " + Loc.T("Garage") + $" {p.Garage.Count}/{GarageRules.SlotsFor(p)}";
+            cash.text = Loc.F("Cash {0}", Ui.Credits(p.Credits)) + (car != null ? "   ·   " + car.Model.Spec().DisplayName : "") + "   ·   " + Loc.F("Garage {0}/{1}", p.Garage.Count, GarageRules.SlotsFor(p));
         }
 
         RectTransform Card(Color rim)
@@ -225,7 +225,7 @@ namespace NeonGateway
             var c = Card(Ui.Sunset);
             Ui.Heading(c, Loc.T("Condition"), Ui.Sunset, 28);
             int maxHull = Math.Max(1, spec.MaxIntegrity);
-            Ui.Fact(c, Loc.T("Body"), d == null || d.Hull == 0 ? Loc.T("Solid") : $"{d.Hull}/{maxHull} " + Loc.T("hits"), d != null && d.Hull > 0 ? Ui.Danger : Ui.Good, 22);
+            Ui.Fact(c, Loc.T("Body"), d == null || d.Hull == 0 ? Loc.T("Solid") : Loc.F("{0}/{1} hits", d.Hull, maxHull), d != null && d.Hull > 0 ? Ui.Danger : Ui.Good, 22);
             int lamps = 0; if (d != null) for (int b = (int)d.Broken; b != 0; b &= b - 1) lamps++;
             Ui.Fact(c, Loc.T("Dents"), d == null ? "0" : d.Dents.Count.ToString(), Ui.Cream, 22);
             Ui.Fact(c, Loc.T("Broken lamps"), lamps.ToString(), lamps > 0 ? Ui.Danger : Ui.Cream, 22);
@@ -346,7 +346,7 @@ namespace NeonGateway
                 var stock = Tuning.StockDrive(car.Model);
                 var now = b.Swap ?? stock;
                 var dc = Card(Ui.Violet);
-                Ui.Heading(dc, Loc.T("Drivetrain") + ": " + Loc.T(DriveName(now)) + (b.Swap == null ? " (" + Loc.T("factory") + ")" : ""), Ui.Violet, 24);
+                Ui.Heading(dc, (b.Swap == null ? Loc.F("Drivetrain: {0} (factory)", Loc.T(DriveName(now))) : Loc.F("Drivetrain: {0}", Loc.T(DriveName(now)))), Ui.Violet, 24);
                 var dr = Ui.Row(dc, 60, 8);
                 foreach (var dt in new[] { Drivetrain.Rear, Drivetrain.All, Drivetrain.Front })
                 {
@@ -399,7 +399,7 @@ namespace NeonGateway
             if (r != null) { Say(Loc.T(r == Tuning.Refusal.DoesNotFit ? "That doesn't fit this car." : "Already fitted.")); return false; }
             preview[(int)s] = level;
             game.Garage10.PartsFitted++;
-            Done(Loc.T("Fitted") + ": " + Loc.T(PerfParts.Levels(s)[level].Name));
+            Done(Loc.F("Fitted: {0}", Loc.T(PerfParts.Levels(s)[level].Name)));
             return true;
         }
 
@@ -421,7 +421,7 @@ namespace NeonGateway
             if (r != null) return false;
             previewTyres = t;
             game.Garage10.PartsFitted++;
-            Done(Loc.T("Fitted") + ": " + Loc.T(PerfParts.TyreName(t)));
+            Done(Loc.F("Fitted: {0}", Loc.T(PerfParts.TyreName(t))));
             return true;
         }
 
@@ -438,7 +438,7 @@ namespace NeonGateway
                 return false;
             }
             if (r != null) return false;
-            Done(Loc.T("Swapped to") + " " + Loc.T(DriveName(d).ToLowerInvariant()));
+            Done(Loc.F("Swapped to {0}", Loc.T(DriveName(d).ToLowerInvariant())));
             return true;
         }
 
@@ -466,7 +466,7 @@ namespace NeonGateway
 
         void Slider(RectTransform parent, string label, float v, float min, float max, Action<float> changed, bool unlocked)
         {
-            var s = Ui.Slider(parent, Loc.T(label) + (unlocked ? "" : "  · " + Loc.T("needs the part")), v, unlocked ? changed : (Action<float>)(_ => { }), min, max);
+            var s = Ui.Slider(parent, (unlocked ? Loc.T(label) : Loc.F("{0}  · needs the part", Loc.T(label))), v, unlocked ? changed : (Action<float>)(_ => { }), min, max);
             s.Slider.interactable = unlocked;
         }
 
@@ -557,9 +557,9 @@ namespace NeonGateway
             Stepper(extra, "Underglow", new[] { "Off", "On" }, draft.Underglow >= 0 ? 1 : 0, i => { draft.Underglow = i == 0 ? -1 : Math.Max(5, draft.Underglow); Preview(); });
             Ui.Swatches(extra, Loc.T("Underglow colour"), pal, Math.Max(0, draft.Underglow), i => { draft.Underglow = i; Preview(); });
             var pr = Ui.Row(extra, 60, 10);
-            var plateLabel = Ui.Label(pr.transform, Loc.T("Plate") + ": " + (string.IsNullOrEmpty(draft.Plate) ? Loc.T("factory") : draft.Plate), 22, Ui.Cream);
+            var plateLabel = Ui.Label(pr.transform, Loc.F("Plate: {0}", string.IsNullOrEmpty(draft.Plate) ? Loc.T("factory") : draft.Plate), 22, Ui.Cream);
             Ui.Size(plateLabel, -1, -1, 1);
-            Ui.Size(Ui.Button(pr.transform, Loc.T("NEW TEXT"), Ui.Sunset, () => { plateIndex = (plateIndex + 1) % (Plates.Length + 1); draft.Plate = plateIndex == Plates.Length ? "" : Plates[plateIndex]; plateLabel.text = Loc.T("Plate") + ": " + (string.IsNullOrEmpty(draft.Plate) ? Loc.T("factory") : draft.Plate); Preview(); }, 21, 56).Rt, 56, 220, 0);
+            Ui.Size(Ui.Button(pr.transform, Loc.T("NEW TEXT"), Ui.Sunset, () => { plateIndex = (plateIndex + 1) % (Plates.Length + 1); draft.Plate = plateIndex == Plates.Length ? "" : Plates[plateIndex]; plateLabel.text = Loc.F("Plate: {0}", string.IsNullOrEmpty(draft.Plate) ? Loc.T("factory") : draft.Plate); Preview(); }, 21, 56).Rt, 56, 220, 0);
             Preview();
         }
 
@@ -605,7 +605,7 @@ namespace NeonGateway
             if (view != null) CarKit.Apply(view, car, b);
             var p = game.Session.Progress;
             int price = BodyShop.Price(car.Model, game.Garage10.For(car).Look, draft);
-            if (priceText != null) priceText.text = price == 0 ? Loc.T("No changes yet.") : Loc.T("This work") + ": " + Ui.Credits(price) + "   ·   " + Loc.T("you have") + " " + Ui.Credits(p.Credits);
+            if (priceText != null) priceText.text = price == 0 ? Loc.T("No changes yet.") : Loc.F("This work: {0}   ·   you have {1}", Ui.Credits(price), Ui.Credits(p.Credits));
         }
 
         /// <summary>Pays for the draft look (the smoke test calls this).</summary>
@@ -675,7 +675,7 @@ namespace NeonGateway
                 var c = Card(o.Model.IsAircraft() ? Ui.Teal : Ui.Gold);
                 var spec = o.Model.Spec();
                 Ui.Heading(c, spec.DisplayName, Ui.Cream, 26);
-                if (o.Used) Ui.Body(c, $"{o.Km:N0} km  ·  {Loc.T("wear")} {o.Wear * 100:0}%  ·  {o.Dents} {Loc.T("dents")}", 20);
+                if (o.Used) Ui.Body(c, Loc.F("{0:N0} km  ·  wear {1:0}%  ·  {2} dents", o.Km, o.Wear * 100, o.Dents), 20);
                 else if (CarLineup.Entry(o.Model) is CarEntry e) Ui.Body(c, Loc.T(e.Blurb), 20);
                 if (!o.Model.IsAircraft())
                 {
@@ -715,7 +715,7 @@ namespace NeonGateway
             if (trade > 0) game.GarageSlotRemoved(trade);
             tradeSlot = -1;
             string said;
-            if (o.Model.IsAircraft()) { game.GarageAircraftBought(); said = Loc.T("It's yours: parked at") + " " + Spot.Name + "."; }
+            if (o.Model.IsAircraft()) { game.GarageAircraftBought(); said = Loc.F("It's yours: parked at {0}.", Spot.Name); }
             else { game.DeliverBoughtCar(slot); said = Loc.T("Keys in hand. It's parked out front."); }
             Done(said);
             return true;
@@ -749,7 +749,7 @@ namespace NeonGateway
                 var car = p.Garage[i];
                 var c = Card(i == working ? Ui.Teal : Ui.Dim);
                 var st = Tuning.Stats(car.Model, g.Find(car));
-                Ui.Heading(c, car.Model.Spec().DisplayName + (i == working ? "  (" + Loc.T("in the bay") + ")" : ""), Ui.Cream, 24);
+                Ui.Heading(c, (i == working ? Loc.F("{0}  (in the bay)", car.Model.Spec().DisplayName) : car.Model.Spec().DisplayName), Ui.Cream, 24);
                 Ui.Body(c, $"{Loc.T("Class")} {st.Class} {st.Rating}", 20, Ui.Teal);
                 if (i == 0) { Ui.Body(c, Loc.T("Your first car stays with you."), 19); continue; }
                 if (i == working) { Ui.Body(c, Loc.T("Step out to sell the car you're in."), 19); continue; }
@@ -771,7 +771,7 @@ namespace NeonGateway
             var v = Dealers.Sell(p, slot, game.Session.Now);
             if (v == null) return false;
             game.GarageSlotRemoved(slot);
-            Done(Loc.T("Sold the") + " " + model.Spec().DisplayName + " " + Loc.T("for") + " " + Ui.Credits(v.Value) + ".");
+            Done(Loc.F("Sold the {0} for {1}.", model.Spec().DisplayName, Ui.Credits(v.Value)));
             return true;
         }
 

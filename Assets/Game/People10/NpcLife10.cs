@@ -89,6 +89,16 @@ namespace NeonGateway
         public int StareOverride = -1;
         /// <summary>No chatter (allocation measurements; the line text is the only thing that allocates).</summary>
         public bool Quiet;
+        /// <summary>Round 11: Settings › People (chatter on / fewer / off, outfit comments). Set by PeopleSettings11.</summary>
+        public PeoplePrefs11 Prefs = new PeoplePrefs11();
+        /// <summary>Round 11: lines and comments skipped because the speaker was out of sight behind a building.</summary>
+        public int HiddenSkips { get; private set; }
+        /// <summary>Round 11: stares not counted because a wall was in the way.</summary>
+        public int StaresBlocked { get; private set; }
+        /// <summary>Round 11: test hook - skip the sight-line checks (-1 = check).</summary>
+        public bool IgnoreSight;
+        public const float BaseGap = 2.4f;
+        public const int BaseMaxUp = 3;
         /// <summary>The stare the camera found this frame (-1 none).</summary>
         public int StaredAt => stareId;
 
@@ -129,6 +139,8 @@ namespace NeonGateway
             candId = -1; candScore = 0f;
             if (outfitCool > 0f) outfitCool -= dt;
             if (carLineCool > 0f) carLineCool -= dt;
+            Chat.Gap = Prefs.Gap(BaseGap);          // round 11: Settings › People
+            Chat.MaxUp = Prefs.MaxUp(BaseMaxUp);
             Chat.Tick(dt, Bubbles != null ? Bubbles.Up : 0);
             int h = f.HasOutfit ? OutfitTalk.Hash(f.Outfit) : 0;
             if (h != lastOutfitHash) { if (lastOutfitHash != 0 && h != 0) { outfitCool = Mathf.Min(outfitCool, 6f); } lastOutfitHash = h; }
@@ -272,7 +284,7 @@ namespace NeonGateway
                 if (n.ReplyT <= 0f)
                 {
                     var l = NpcLines.Get(n.ReplyLine);
-                    if (Bubbles != null && !Quiet && Bubbles.Show(view, Loc.T(l.Text), l.Tone)) { Chat.Mark(n.ReplyLine); LinesSaid++; }
+                    if (Bubbles != null && !Quiet && Prefs.Allows(LineCat.ArgueB) && Bubbles.Show(view, Loc.T(l.Text), l.Tone)) { Chat.Mark(n.ReplyLine); LinesSaid++; }
                     anim.PlayAct10(n.Rng.Chance(0.5f) ? LifeAct.WhatPalms : LifeAct.Argue, 3f);
                     n.Hold = Mathf.Max(n.Hold, 3.4f);
                     n.ReplyLine = -1;
@@ -296,7 +308,13 @@ namespace NeonGateway
                         float bdot = Vector3.Dot(f.PlayerFwd, -toPlayer / pd);
                         if (StareWatch.Looking(bdot, pd, 6f)) sc = bdot - 0.001f;
                     }
-                    if (sc > candScore) { candScore = sc; candId = id; }
+                    // Round 11: nobody feels a stare through a wall (eye to eye: the player's head, or the car's cabin).
+                    if (sc > candScore)
+                    {
+                        var eye = f.OnFoot ? f.PlayerHead : f.CarPos + Vector3.up * 1.1f;
+                        if (IgnoreSight || StareOverride == id || Sight11.Clear(eye, head)) { candScore = sc; candId = id; }
+                        else StaresBlocked++;
+                    }
                 }
             }
             // They have to be able to see the player to feel stared at (not someone walking straight away).
@@ -310,17 +328,18 @@ namespace NeonGateway
             bool seen = Vector3.Dot(f.CamFwd, (head - f.CamPos).normalized) > 0.3f;
             if (f.Playing && f.OnFoot && !f.Combat && !ctx.Busy && anim.Act10 == LifeAct.None)
             {
-                if (f.HasOutfit && outfitCool <= 0f && pd > 1.4f && pd < 6.5f && facing && seen)
+                if (f.HasOutfit && Prefs.OutfitComments && outfitCool <= 0f && pd > 1.4f && pd < 6.5f && facing && seen)
                 {
                     var p = n.Brain.Persona;
                     float chance = (0.03f + p.Nosiness * 0.05f + p.Vanity * 0.04f) * (lastOutfitHash != commentedHash ? 4f : 1f);
-                    if (n.Rng.Chance(chance * dt)) CommentOnOutfit(n, view);
+                    if (n.Rng.Chance(chance * dt) && SeesPlayer(head)) CommentOnOutfit(n, view);
                 }
                 bool near = pd < 3.6f && facing;
-                if (near && !n.PlayerNear && n.ChatCool <= 0f && n.Rng.Chance(0.12f))
+                if (near && !n.PlayerNear && n.ChatCool <= 0f && n.Rng.Chance(0.12f * Prefs.ChatScale) && SeesPlayer(head))
                 {
                     var cb = Chat.Callback(ref n.Rng);
-                    Speak(n, view, cb != LineCat.None && n.Rng.Chance(0.6f) ? cb : LineCat.Greeting, false);
+                    var cat = cb != LineCat.None && n.Rng.Chance(0.6f) ? cb : LineCat.Greeting;
+                    if (Speak(n, view, cat, false)) Chat.Spend(cat);
                     n.LookPlayer = Mathf.Max(n.LookPlayer, 2f);
                 }
                 n.PlayerNear = near;
@@ -336,7 +355,7 @@ namespace NeonGateway
                     LineCat cat = LineCat.None;
                     if (f.CarSpeed > 14f) cat = f.CarKind != LineCat.None && n.Rng.Chance(0.5f) ? f.CarKind : LineCat.CarFast;
                     else if (f.CarSpeed < 6f && cd < 8f) cat = f.CarKind != LineCat.None ? f.CarKind : f.CarBeat ? LineCat.CarBeatUp : f.CarFancy ? LineCat.CarAdmire : LineCat.None;
-                    if (cat != LineCat.None && n.Rng.Chance(0.3f))
+                    if (cat != LineCat.None && n.Rng.Chance(0.3f * Prefs.ChatScale))
                     {
                         if (Speak(n, view, cat, true)) carLineCool = 6f + n.Rng.F() * 6f;
                         n.LookPlayer = Mathf.Max(n.LookPlayer, 2f);
@@ -353,7 +372,7 @@ namespace NeonGateway
                 if (camD < 16f * 16f)
                 {
                     var p = n.Brain.Persona;
-                    float chance = 0.012f * (0.5f + p.Humour + p.Warmth * 0.5f) * (anim.Act10 == LifeAct.PhoneCall ? 6f : 1f);
+                    float chance = 0.012f * (0.5f + p.Humour + p.Warmth * 0.5f) * (anim.Act10 == LifeAct.PhoneCall ? 6f : 1f) * Prefs.ChatScale;
                     if (n.Rng.Chance(chance * dt))
                         Speak(n, view, NpcChat.Ambient(ctx, ref n.Rng, anim.Act10 == LifeAct.PhoneCall), false);
                 }
@@ -361,6 +380,16 @@ namespace NeonGateway
 
             // ---- where they look (the look style on top of CrowdDirector's glances)
             Attention(n, view, pd, dt);
+        }
+
+        /// <summary>Round 11: a clear line between this head and the player's (or their car's cabin).</summary>
+        bool SeesPlayer(Vector3 head)
+        {
+            if (IgnoreSight) return true;
+            var eye = f.OnFoot ? f.PlayerHead : f.CarPos + Vector3.up * 1.1f;
+            if (Sight11.Clear(eye, head)) return true;
+            HiddenSkips++;
+            return false;
         }
 
         void Adopt(Npc n, int id, HumanView view)
@@ -432,8 +461,11 @@ namespace NeonGateway
         bool Speak(Npc n, HumanView view, LineCat cat, bool urgent)
         {
             if (Quiet || Bubbles == null || cat == LineCat.None) return false;
+            if (!Prefs.Allows(cat)) return false;   // round 11: Settings › People
             if (!Chat.Open(urgent)) return false;
             if (!urgent && n.ChatCool > 0f) return false;
+            // Round 11: a line from someone hidden behind a building would float over the roof: they keep it to themselves.
+            if (!IgnoreSight && !Sight11.Clear(f.CamPos, view.HeadPosition)) { HiddenSkips++; return false; }
             int idx = Chat.Pick(cat, n.Brain.Persona, n.Brain.Mood, ref n.Rng);
             if (idx < 0) return false;
             var l = NpcLines.Get(idx);
@@ -446,7 +478,8 @@ namespace NeonGateway
 
         void StartArgument(Npc n, HumanView view)
         {
-            if (Quiet || Bubbles == null || !Chat.Open(false) || n.CompanyId < 0 || !npcs.TryGetValue(n.CompanyId, out var mate) || mate.View == null) return;
+            if (Quiet || Bubbles == null || !Prefs.Allows(LineCat.ArgueA) || !Chat.Open(false) || n.CompanyId < 0 || !npcs.TryGetValue(n.CompanyId, out var mate) || mate.View == null) return;
+            if (!IgnoreSight && !Sight11.Clear(f.CamPos, view.HeadPosition)) { HiddenSkips++; return; }
             int idx = Chat.Pick(LineCat.ArgueA, n.Brain.Persona, n.Brain.Mood, ref n.Rng);
             if (idx < 0) return;
             var l = NpcLines.Get(idx);
@@ -464,7 +497,7 @@ namespace NeonGateway
 
         void CommentOnOutfit(Npc n, HumanView view)
         {
-            if (Quiet || Bubbles == null || !Chat.Open(true)) return;
+            if (Quiet || Bubbles == null || !Prefs.OutfitComments || !Chat.Open(true)) return;
             var line = OutfitTalk.Comment(f.Outfit, n.Brain.Persona, ref n.Rng, f.Weather, f.Hour, out var kind, out bool roast);
             line = Loc.T(line);
             var tone = roast ? (n.Brain.Persona.Temper > n.Brain.Persona.Humour ? NpcTone.Grumpy : NpcTone.Silly) : (n.Brain.Persona.Vanity > 0.7f ? NpcTone.Smug : NpcTone.Warm);

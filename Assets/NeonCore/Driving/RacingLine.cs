@@ -38,6 +38,9 @@ namespace NeonCore
         /// <summary>Index of the line point the car is nearest to (progress), and laps completed on a loop.</summary>
         public int Index { get; private set; }
         public int Laps { get; private set; }
+        /// <summary>Round 11: drive this far to the left (+) or right (-) of the line, in points - a racer holding its grid
+        /// lane off the start, or moving over to pass a slower car. The speed plan still uses the line's own curvature.</summary>
+        public double Offset;
         public bool Finished => !Loop && Index >= line.Count - 2;
 
         public RacingLineDriver(IReadOnlyList<Vec2> line, bool loop)
@@ -76,7 +79,8 @@ namespace NeonCore
                 if ((At(next) - car.Position).Length <= (At(Index) - car.Position).Length + 1e-9) { Index = next; if (Loop && Index >= n) { Index -= n; Laps++; } }
                 else break;
             }
-            double speed = car.Speed;                        // points/s
+            // Round 11: forward speed (rolling backwards is not "too fast": braking there only reversed harder).
+            double speed = Math.Max(0, car.ForwardSpeed);    // points/s
             double v = speed / DriveCore.P;                   // m/s
             // Look-ahead target for steering.
             double look = (6 + 0.45 * v) * DriveCore.P;
@@ -84,6 +88,12 @@ namespace NeonCore
             double acc = 0;
             for (int k = 0; k < n && acc < look; k++) { acc += (At(ti + 1) - At(ti)).Length; ti++; }
             var target = At(ti);
+            if (Offset != 0)
+            {
+                var seg = At(ti + 1) - At(ti - 1);
+                double sl = seg.Length;
+                if (sl > 1e-6) target = target + new Vec2(-seg.Y / sl, seg.X / sl) * Offset;
+            }
             var to = target - car.Position;
             double want = Math.Atan2(to.Y, to.X);
             double err = VehicleDynamics.Normalized(want - car.Heading);

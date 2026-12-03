@@ -320,6 +320,9 @@ namespace NeonGateway
             }
             // Rear: spoiler / wings on the deck.
             float deck = s.deck, rearZ = b.min.z + L * 0.07f;
+            // Round 11: the wings stand on the boot lid where their uprights actually are (the deck height above was the
+            // highest painted point of the last tenth of the car, so on fastbacks and ducktails the wings floated).
+            if (k.Spoiler >= 2) deck = SurfaceAt(m, rearZ - (k.Spoiler == 4 ? 0.05f : 0f), w * (k.Spoiler == 4 ? 0.98f : k.Spoiler == 3 ? 0.86f : 0.82f) * 0.55f, deck);
             switch (k.Spoiler)
             {
                 case 1:   // ducktail: a painted lip
@@ -364,8 +367,28 @@ namespace NeonGateway
             return mb.Bake("garage10 kit " + m.Name);
         }
 
+        /// <summary>Round 11: the top of the painted body at (±x, z) - the highest paint vertex within 14 cm of that spot on
+        /// either side - or `fallback` when the mesh has none there.</summary>
+        static float SurfaceAt(VehicleLibrary.Model m, float z, float x, float fallback)
+        {
+            var v = m.Mesh.vertices;
+            float best = float.MinValue;
+            for (int sub = 0; sub < m.Slots.Length; sub++)
+            {
+                if (m.Slots[sub] != VehicleLibrary.Slot.Paint) continue;
+                foreach (var i in m.Mesh.GetTriangles(sub))
+                {
+                    var p = v[i];
+                    if (Mathf.Abs(p.z - z) < 0.14f && Mathf.Abs(Mathf.Abs(p.x) - x) < 0.14f) best = Mathf.Max(best, p.y);
+                }
+            }
+            return best > float.MinValue ? best : fallback;
+        }
+
         static void WingOn(MB mb, float deck, float z, float halfW, float height, float chord, bool swan, int sub)
         {
+            deck -= 0.03f;   // round 11: uprights sink a little into the lid (no hairline gap)
+            height += 0.03f;
             float top = deck + height;
             mb.Box(sub, new Vector3(0, top, z), new Vector3(halfW, 0.012f, chord * 0.5f), -7f);
             for (int sd = -1; sd <= 1; sd += 2)

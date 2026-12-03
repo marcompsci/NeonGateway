@@ -32,12 +32,61 @@ namespace NeonGateway
             dust = new FxParticles(root, "ImpactDust", 120, Mats.Fx("fx.smoke", new Color(0.82f, 0.82f, 0.85f, 1f), Textures.SoftDot(), 5), -0.3f, 1.8f, false);
             casings = new FxParticles(root, "Casings", 48, Mats.Fx("fx.casing", new Color(1f, 0.85f, 0.45f, 1f), Textures.SoftDot(), 5), 9.8f, 0.3f, false);
             flashes = new GlowSprites(root, "MuzzleFlashes", 24, Mats.Fx("fx.glow", Color.white, Textures.SoftDot(), 7));
+            // Round 11: a budget of two real lights for the flashes (the newest shots near the camera light the shooter and
+            // the street for a frame or three) and one soft fill that makes a night fight readable while aiming.
+            for (int i = 0; i < flashLights.Length; i++)
+            {
+                var lg = new GameObject("MuzzleLight");
+                lg.transform.SetParent(root, false);
+                var l = lg.AddComponent<Light>();
+                l.type = LightType.Point; l.range = 7f; l.color = new Color(1f, 0.78f, 0.45f); l.shadows = LightShadows.None; l.enabled = false;
+                flashLights[i] = l;
+            }
+            var fg = new GameObject("NightFill");
+            fg.transform.SetParent(root, false);
+            fill = fg.AddComponent<Light>();
+            fill.type = LightType.Point; fill.range = 20f; fill.color = new Color(0.78f, 0.84f, 1f); fill.shadows = LightShadows.None; fill.enabled = false;
+        }
+
+        readonly Light[] flashLights = new Light[2];
+        readonly float[] flashLeft = new float[2];
+        readonly Light fill;
+        int nextLight;
+        Vector3 camAt;
+        static readonly int NightId = Shader.PropertyToID("_NGNight");
+        /// <summary>Round 11: real flash lights lit so far (smoke test).</summary>
+        public int FlashLightsLit { get; private set; }
+        public bool FillOn => fill != null && fill.enabled;
+
+        /// <summary>Round 11: a soft cool fill above and ahead of the shooter while aiming at night (`amount` 0..1, scaled
+        /// by the night), so people read against the dark street; off by day.</summary>
+        public void NightFill(Vector3 at, float amount)
+        {
+            float night = Shader.GetGlobalFloat(NightId);
+            float a = amount * Mathf.Clamp01((night - 0.3f) / 0.5f);
+            fill.enabled = a > 0.01f;
+            if (!fill.enabled) return;
+            fill.transform.position = at;
+            fill.intensity = 34f * a;
+        }
+
+        void FlashLight(Vector3 at, bool suppressed)
+        {
+            if (suppressed || (at - camAt).sqrMagnitude > 45f * 45f) return;   // only flashes near the camera light things
+            var l = flashLights[nextLight];
+            flashLeft[nextLight] = 0.07f;
+            l.transform.position = at;
+            l.intensity = 14f;
+            l.enabled = true;
+            nextLight = (nextLight + 1) % flashLights.Length;
+            FlashLightsLit++;
         }
 
         /// <summary>A shot from `muzzle` toward `end`; `hit` what it struck (0 nothing, 1 wall, 2 body, 3 metal/car).</summary>
         public void Shot(Vector3 muzzle, Vector3 end, int hit, bool suppressed, bool reduced)
         {
             Shots++;
+            FlashLight(muzzle, suppressed);
             if (liveCount < live.Length && !suppressed) live[liveCount++] = new Flash { P = muzzle, T = 0.05f, Size = 0.45f };
             else if (liveCount < live.Length) live[liveCount++] = new Flash { P = muzzle, T = 0.03f, Size = 0.15f };
             var d = end - muzzle;
@@ -78,6 +127,14 @@ namespace NeonGateway
             sparks.Tick(dt, cam);
             dust.Tick(dt, cam);
             casings.Tick(dt, cam);
+            if (cam != null) camAt = cam.transform.position;
+            for (int i = 0; i < flashLights.Length; i++)
+            {
+                if (!flashLights[i].enabled) continue;
+                flashLeft[i] -= dt;
+                if (flashLeft[i] <= 0f) flashLights[i].enabled = false;
+                else flashLights[i].intensity = 14f * Mathf.Clamp01(flashLeft[i] / 0.07f);
+            }
             flashes.Begin(cam);
             for (int i = 0; i < liveCount;)
             {
@@ -92,6 +149,8 @@ namespace NeonGateway
         public void Clear()
         {
             tracers.Clear(); sparks.Clear(); dust.Clear(); casings.Clear(); liveCount = 0;
+            foreach (var l in flashLights) l.enabled = false;
+            fill.enabled = false;
         }
     }
 

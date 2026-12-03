@@ -72,6 +72,8 @@ namespace NeonCore
         readonly List<ClimbBox> boxes = new List<ClimbBox>(4096);
         readonly Dictionary<long, List<int>> grid = new Dictionary<long, List<int>>(4096);
         readonly Stack<int> free = new Stack<int>();
+        /// <summary>Round 11: emptied grid cells' lists, reused (streamed chunks come and go without allocating).</summary>
+        readonly Stack<List<int>> cellPool = new Stack<List<int>>();
         /// <summary>Visited marks for one query (a box can sit in several cells).</summary>
         int[] stamp = new int[4096];
         int stampNow;
@@ -108,7 +110,7 @@ namespace NeonCore
                 for (int cy = y0; cy <= y1; cy++)
                 {
                     long k = Key(cx, cy);
-                    if (!grid.TryGetValue(k, out var list)) grid[k] = list = new List<int>(4);
+                    if (!grid.TryGetValue(k, out var list)) grid[k] = list = cellPool.Count > 0 ? cellPool.Pop() : new List<int>(4);
                     list.Add(i);
                 }
             Count++;
@@ -156,12 +158,20 @@ namespace NeonCore
             int y0 = (int)Math.Floor(b.Area.MinY / Cell), y1 = (int)Math.Floor(b.Area.MaxY / Cell);
             for (int cx = x0; cx <= x1; cx++)
                 for (int cy = y0; cy <= y1; cy++)
-                    if (grid.TryGetValue(Key(cx, cy), out var list)) list.Remove(i);
+                {
+                    long k = Key(cx, cy);
+                    if (!grid.TryGetValue(k, out var list)) continue;
+                    list.Remove(i);
+                    if (list.Count == 0) { grid.Remove(k); cellPool.Push(list); }   // round 11: back to the pool
+                }
             b.Live = false;
             boxes[i] = b;
             free.Push(i);
             Count--;
         }
+
+        /// <summary>Grid cells in use (round 11: emptied cells go back to a pool).</summary>
+        public int Cells => grid.Count;
 
         public void Clear()
         {
@@ -258,6 +268,24 @@ namespace NeonCore
                 if (b.Top > best && b.Area.Contains(p)) best = b.Top;
             }
             return best;
+        }
+
+        /// <summary>Round 11 (sight lines): a solid block at point `p` that spans `height` (metres; fences and poles are
+        /// see-through), or -1. `any`: some block (of any height) stands on `p`. No allocation.</summary>
+        public int BlockAt(Vec2 p, double height, out bool any)
+        {
+            any = false;
+            int cx = (int)Math.Floor(p.X / Cell), cy = (int)Math.Floor(p.Y / Cell);
+            if (!grid.TryGetValue(Key(cx, cy), out var list)) return -1;
+            for (int k = 0; k < list.Count; k++)
+            {
+                var b = boxes[list[k]];
+                if (!b.Live || !b.Area.Contains(p)) continue;
+                any = true;
+                if (b.Kind == ClimbKind.Fence || b.Kind == ClimbKind.Pole) continue;
+                if (height >= b.Bottom && height < b.Top) return list[k];
+            }
+            return -1;
         }
 
         /// <summary>Pushes a body (circle `radius`, feet at `feet`, `tall` metres high) out of every block that is a

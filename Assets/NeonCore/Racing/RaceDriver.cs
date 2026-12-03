@@ -61,8 +61,10 @@ namespace NeonCore
 
         SplitMix64 rng;
         double mistakeClock, lateBrake, wobble, lift, wide, wobblePhase;
-        double stuck, reverse, reverseSteer, longStuck;
-        double driftHold, driftKick;
+        double stuck, reverse, reverseSteer, longStuck, reverseClock, reverseStall, launchGrace;
+        double laneHold, passOffset, passHold;
+        bool laneSet;
+        double driftHold;
         double lastAlong;
 
         public RaceDriver(RacerProfile profile, double skill, ulong seed)
@@ -116,23 +118,71 @@ namespace NeonCore
             if (Mode == DriverMode.Hold) { LastInput = input; return input; }
             TickMistakes(dt);
 
-            // Stuck against something: back out, then carry on (the same thing a player would do).
+            bool onRoute = route != null && route.Count > 2 && (Mode == DriverMode.Race || Mode == DriverMode.Drift || Mode == DriverMode.Drag || Mode == DriverMode.Cruise);
+            // Round 11: which way the road goes from here (the point ~20 m on), for three-point turns and backing out.
+            double roadErr = 0;
+            if (onRoute)
+            {
+                double at = route.Project(st.Position, ref Hint, out Lateral);
+                var to = route.PointAt(at + 260) - st.Position;
+                roadErr = RaceMath.Wrap(Math.Atan2(to.Y, to.X) - st.Heading);
+            }
+
+            // Stuck against something: back out, then carry on (the same thing a player would do). Round 11: backing out
+            // steers the nose round toward the road and stops once it points the right way (or the car behind is solid).
             if (reverse > 0)
             {
                 reverse -= dt;
+                reverseClock += dt;
+                input.Brake = 1;
+                input.Steer = reverseSteer;
+                if (speed > -15 && reverseClock > 0.45) reverseStall += dt; else reverseStall = 0;
+                if ((onRoute && reverseClock > 0.5 && Math.Abs(roadErr) < 0.45) || reverseStall > 0.35) reverse = 0;
+                if (reverse <= 0) { reverseClock = reverseStall = 0; launchGrace = 1.2; }
+                LastInput = input;
+                return input;
+            }
+            launchGrace = Math.Max(0, launchGrace - dt);
+            // Facing well away from the road at walking pace (a spin, a shove, a rolling start beside a wall): a three-point
+            // turn - reverse with the wheels turned so the nose swings toward the road - instead of full lock into the kerb.
+            if (onRoute && Math.Abs(speed) < 70 && Math.Abs(roadErr) > 1.25 && launchGrace <= 0)
+            {
+                reverse = 1.8;
+                reverseClock = reverseStall = 0;
+                reverseSteer = roadErr > 0 ? 1 : -1;
+                Recoveries++;
                 input.Brake = 1;
                 input.Steer = reverseSteer;
                 LastInput = input;
                 return input;
             }
 
-            double blockSpeed, blockGap;
-            double avoid = TrafficAhead(me, vehicles, out blockSpeed, out blockGap);
-            bool onLine = route != null && route.Count > 2 && (Mode == DriverMode.Race || Mode == DriverMode.Drift || Mode == DriverMode.Drag || Mode == DriverMode.Cruise);
+            double blockSpeed, blockGap, blockAcross, blockRadius;
+            TrafficAhead(me, vehicles, out blockSpeed, out blockGap, out blockAcross, out blockRadius);
+            // Round 11: a car stopped or crawling in our lane (a kerbside parked car, a queue at the lights) is passed, not
+            // queued behind: aim for a lateral shift that clears it if that side of the street is open.
+            double passShift = 0;
+            bool passing = false;
+            bool stationary = blockGap < 1e8 && blockSpeed < Math.Max(60, speed * 0.6);
+            // Racing: a slower car on the line (another racer, traffic) is overtaken the same way - side by side if there's room.
+            bool slower = blockGap < 1e8 && onRoute && blockSpeed < speed - 15;
+            if (stationary || slower)
+            {
+                double clear = (spec.Radius + blockRadius) * 0.5 + 16;
+                double side = blockAcross >= 0 ? -1 : 1;                 // pass on the side away from it
+                passShift = blockAcross + side * clear;
+                passing = PassOpen(st, blockGap, passShift, spec.Radius);
+                if (!passing)
+                {
+                    passShift = blockAcross - side * clear;              // the other side, then
+                    passing = PassOpen(st, blockGap, passShift, spec.Radius);
+                }
+                if (!passing) passShift = 0;
+            }
+            bool onLine = onRoute;
             if (onLine)
             {
                 if (line == null || !ReferenceEquals(lineFor, route)) { line = new RacingLineDriver(LineOf(route), route.Loop); lineFor = route; }
-                route.Project(st.Position, ref Hint, out Lateral);
                 // Skill: how much of the grip it dares to use and how late it brakes; mistakes and a light rubber band on top.
                 double pace = 0.78 + 0.17 * Skill;
                 if (lateBrake > 0) pace += 0.12;
@@ -145,6 +195,15 @@ namespace NeonCore
                 line.Pace = Math.Min(1.02, pace);
                 line.Skill = Skill;
                 line.UseNitro = Mode == DriverMode.Race && Skill > 0.3 && SpeedCap >= 1;
+                // Round 11: off the grid / a rolling start each car keeps its own lane for the first ~60 m and merges onto
+                // the line gradually (it used to swing to the centre line at full lock from a standstill, into its
+                // neighbour); passing moves the line over by the shift that clears the car ahead.
+                double half = Math.Max(40, route.HalfWidth + 30);
+                if (!laneSet) { laneSet = true; laneHold = RaceMath.Clamp(Lateral, -half, half); }
+                laneHold *= Math.Exp(-Math.Max(0, speed) * dt / (60 * DriveCore.P));
+                if (passing) { passOffset = RaceMath.Clamp(Lateral - passShift, -half, half); passHold = 1.2; }
+                passHold = Math.Max(0, passHold - dt);
+                line.Offset = passHold > 0 ? passOffset : laneHold;
                 var cmd = line.Drive(st, model, spec, dt);
                 input = cmd.ToInput();
                 curveAhead = route.TurnAhead(route.Norm(lastAlong = ProjectedAlong(route, st)) + 60, 420);
@@ -182,7 +241,6 @@ namespace NeonCore
                         target = max * 0.7;
                         break;
                 }
-                if (avoid != 0) aim = aim + st.Right * (-avoid * 80);
                 TargetSpeed = target;
                 var to = aim - st.Position;
                 double err = RaceMath.Wrap(Math.Atan2(to.Y, to.X) - st.Heading);
@@ -192,12 +250,28 @@ namespace NeonCore
                 else input.Throttle = 0.4;
             }
 
-            // Traffic in the way: ease toward the side with room, and don't drive into the back of it.
+            // Traffic in the way: steer round it when there's room (pure pursuit on the shifted point; steer + = right),
+            // otherwise don't drive into the back of it.
             if (blockGap < 1e8)
             {
-                double safe = blockSpeed + Math.Max(0, blockGap - 90) * (Mode == DriverMode.Cruise ? 0.9 : 1.6);
-                if (speed > safe + 10) { input.Throttle = 0; input.Brake = Math.Max(input.Brake, RaceMath.Clamp((speed - safe) / 200, 0.2, 1)); input.Boost = false; }
-                if (onLine) input.Steer = RaceMath.Clamp(input.Steer + avoid * 0.25, -1, 1);
+                if (passing)
+                {
+                    if (!onLine)
+                    {
+                        double ang = Math.Atan2(passShift, Math.Max(60, blockGap));
+                        input.Steer = RaceMath.Clamp(input.Steer + ang * 2.4, -1, 1);
+                    }
+                    // Past a stopped car at a sensible speed (a swerve at full speed would just spin); a moving one is
+                    // simply overtaken, braking only if we're about to touch while still overlapping.
+                    double through = stationary ? 260 + blockSpeed : 1e9;
+                    if (!stationary && blockGap < 80 && Math.Abs(blockAcross) < (spec.Radius + blockRadius) * 0.5 + 4) through = blockSpeed + 20;
+                    if (speed > through + 20) { input.Throttle = 0; input.Brake = Math.Max(input.Brake, RaceMath.Clamp((speed - through) / 260, 0.15, 0.8)); input.Boost = false; }
+                }
+                else
+                {
+                    double safe = blockSpeed + Math.Max(0, blockGap - 90) * (Mode == DriverMode.Cruise ? 0.9 : 1.6);
+                    if (speed > safe + 10) { input.Throttle = 0; input.Brake = Math.Max(input.Brake, RaceMath.Clamp((speed - safe) / 200, 0.2, 1)); input.Boost = false; }
+                }
             }
             if (Mode == DriverMode.Cruise && speed > max * 0.68) { input.Throttle = 0; input.Boost = false; }
             if (speed > max * SpeedCap) { input.Throttle = 0; input.Boost = false; }
@@ -218,13 +292,16 @@ namespace NeonCore
                 }
             }
 
-            // Stuck detection.
+            // Stuck detection (round 11: quicker, ~0.9 s on the gas without moving).
             if (input.Throttle > 0.5 && Math.Abs(speed) < 30) stuck += dt; else stuck = Math.Max(0, stuck - dt * 2);
-            if (stuck > 1.6)
+            if (stuck > 0.9)
             {
                 stuck = 0;
-                reverse = 1.1;
-                reverseSteer = input.Steer > 0 ? -1 : 1;
+                reverse = 1.3;
+                reverseClock = reverseStall = 0;
+                // Back away with the wheels turned the other way from where it wants to go (so the nose swings round).
+                double want = onLine ? roadErr : -input.Steer;
+                reverseSteer = Math.Abs(want) > 0.15 ? (want > 0 ? 1 : -1) : (input.Steer > 0 ? -1 : 1);
                 Recoveries++;
             }
             LastInput = input;
@@ -240,33 +317,53 @@ namespace NeonCore
         {
             if (gained > 8 * dt) longStuck = 0; else longStuck += dt;
         }
-        public void ClearStuck() { longStuck = 0; stuck = 0; reverse = 0; }
+        public void ClearStuck() { longStuck = 0; stuck = 0; reverse = 0; reverseClock = reverseStall = 0; launchGrace = 0.8; }
 
-        double TrafficAhead(CityVehicle me, IReadOnlyList<CityVehicle> vehicles, out double blockSpeed, out double blockGap)
+        /// <summary>The street (walls) for passing checks; the session sets it. Null = assume the side is open.</summary>
+        public District Streets;
+
+        bool PassOpen(VehicleState st, double gap, double shift, double radius)
+        {
+            if (Streets == null) return true;
+            var fwd = st.Forward;
+            var right = st.Right;
+            // The swerve's line (halfway and beside the blocker) on drivable ground, the car's half-width either side.
+            for (int k = 0; k < 3; k++)
+            {
+                double along = gap * (0.5 + 0.5 * k);
+                double lat = shift * (k == 0 ? 0.6 : 1);
+                var p = st.Position + fwd * along + right * lat;
+                if (Streets.Tile(p).IsSolid() || Streets.Tile(p + right * (Math.Sign(shift) * radius * 0.5)).IsSolid()) return false;
+            }
+            return true;
+        }
+
+        void TrafficAhead(CityVehicle me, IReadOnlyList<CityVehicle> vehicles, out double blockSpeed, out double blockGap, out double blockAcross, out double blockRadius)
         {
             blockSpeed = 0;
             blockGap = 1e9;
+            blockAcross = 0;
+            blockRadius = 0;
             var st = me.State;
             var fwd = st.Forward;
             var right = st.Right;
             double reach = 200 + Math.Max(0, st.ForwardSpeed) * 1.1;
-            double side = 0;
             for (int i = 0; i < vehicles.Count; i++)
             {
                 var v = vehicles[i];
-                if (ReferenceEquals(v, me) || v.Retired || i == Target) continue;
+                // Round 11: the Alongside / Hunt target is what we steer at; once racing the player is traffic like any car.
+                if (ReferenceEquals(v, me) || v.Retired || (i == Target && (Mode == DriverMode.Alongside || Mode == DriverMode.Hunt))) continue;
                 var rel = v.State.Position - st.Position;
                 double along = rel.Dot(fwd);
                 if (along < 0 || along > reach) continue;
                 double across = rel.Dot(right);
-                if (Math.Abs(across) > 58) continue;
+                double lane = (me.Spec.Radius + v.Spec.Radius) * 0.5 + 14;
+                if (Math.Abs(across) > Math.Max(lane, 40)) continue;
                 double theirs = v.State.Velocity.Dot(fwd);
-                if (theirs > st.ForwardSpeed - 20) continue;   // pulling away from us
-                if (along < blockGap) { blockGap = along; blockSpeed = Math.Max(0, theirs); side = across; }
+                // Pulling away from us (round 11: a stopped car is never "pulling away", even when we're crawling too).
+                if (theirs > 40 && theirs > st.ForwardSpeed - 20) continue;
+                if (along < blockGap) { blockGap = along; blockSpeed = Math.Max(0, theirs); blockAcross = across; blockRadius = v.Spec.Radius; }
             }
-            if (blockGap > 1e8) return 0;
-            // Move to the side with more room (away from the obstacle).
-            return side >= 0 ? -1 : 1;
         }
 
         void TickMistakes(double dt)

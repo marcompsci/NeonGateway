@@ -92,19 +92,21 @@ namespace NeonGateway
             // The race HUD, under the minimap.
             var h = Ui.Panel(root, "RaceHud", new Color(0.03f, 0.025f, 0.07f, 0.78f), Ui.Magenta, false);
             hud = h.rectTransform;
-            Ui.Place(hud, new Vector2(0, 1), new Vector2(26, -300), new Vector2(330, 238));
+            // Round 11: beside the minimap, not under it - at 2622x1206 the old spot (26, -300) ran into the stick's zone
+            // (RESET sat on the joystick's ring). Leaves room above for the champion's banner.
+            Ui.Place(hud, new Vector2(0, 1), new Vector2(250, -70), new Vector2(320, 238));
             placeText = Ui.Label(hud, "", 52, Ui.Gold, TextAnchor.UpperLeft);
             Ui.Place(placeText.rectTransform, new Vector2(0, 1), new Vector2(16, -6), new Vector2(200, 64));
             timeText = Ui.Label(hud, "", 26, Ui.Cream, TextAnchor.UpperRight);
             Ui.Place(timeText.rectTransform, new Vector2(1, 1), new Vector2(-14, -12), new Vector2(150, 34));
             lineText = Ui.Label(hud, "", 22, Ui.Teal, TextAnchor.UpperLeft);
-            Ui.Place(lineText.rectTransform, new Vector2(0, 1), new Vector2(16, -72), new Vector2(300, 30));
+            Ui.Place(lineText.rectTransform, new Vector2(0, 1), new Vector2(16, -72), new Vector2(290, 30));
             gapText = Ui.Label(hud, "", 22, Ui.Cream, TextAnchor.UpperLeft, false);
             Ui.Place(gapText.rectTransform, new Vector2(0, 1), new Vector2(16, -102), new Vector2(300, 30));
             stakeText = Ui.Label(hud, "", 19, Ui.Dim, TextAnchor.UpperLeft, false);
             Ui.Place(stakeText.rectTransform, new Vector2(0, 1), new Vector2(16, -132), new Vector2(300, 28));
             rpmBack = Ui.Panel(hud, "Rpm", new Color(0, 0, 0, 0.6f), null, false).rectTransform;
-            Ui.Place(rpmBack, new Vector2(0, 1), new Vector2(16, -166), new Vector2(298, 16));
+            Ui.Place(rpmBack, new Vector2(0, 1), new Vector2(16, -166), new Vector2(288, 16));
             var green = Ui.Rect("Green", rpmBack);
             green.anchorMin = new Vector2((float)DragBox.PerfectLow, 0); green.anchorMax = new Vector2((float)DragBox.PerfectHigh, 1);
             green.offsetMin = green.offsetMax = Vector2.zero;
@@ -139,7 +141,7 @@ namespace NeonGateway
             lights.gameObject.SetActive(false);
 
             flash = Ui.Label(root, "", 64, Ui.Gold, TextAnchor.MiddleCenter);
-            Ui.Place(flash.rectTransform, new Vector2(0.5f, 0.64f), Vector2.zero, new Vector2(1200, 100));
+            Ui.Place(flash.rectTransform, new Vector2(0.5f, 0.5f), new Vector2(0, 20), new Vector2(1200, 100));   // round 11: below the start lights, not on them
             flash.gameObject.SetActive(false);
 
             // The champion's banner, beside the minimap.
@@ -153,7 +155,8 @@ namespace NeonGateway
             // The call: a phone card on the right.
             var cp = Ui.Panel(root, "Call", Ui.Ink, Ui.Good, true);
             call = cp.rectTransform;
-            Ui.Place(call, new Vector2(1, 0.5f), new Vector2(-24, 40), new Vector2(560, 330));
+            // Round 11: top centre - on the right it covered EXIT / NITRO of the driving cluster.
+            Ui.Place(call, new Vector2(0.5f, 1), new Vector2(60, -110), new Vector2(560, 310));
             callText = Ui.Label(call, "", 23, Ui.Cream, TextAnchor.UpperLeft, false);
             Ui.Stretch(callText.rectTransform, 22, 22, 18, 100);
             answerButton = Ui.Button(call, "ANSWER", Ui.Good, () => CallButton(true), 26, 72);
@@ -253,13 +256,13 @@ namespace NeonGateway
         {
             if (flashLeft > 0)
             {
-                flashLeft -= Time.unscaledDeltaTime;
+                flashLeft -= dt;   // round 11: the game clock (the editor smoke has no frame time)
                 var c = flash.color; c.a = Mathf.Clamp01(flashLeft * 3f); flash.color = c;
                 if (flashLeft <= 0) flash.gameObject.SetActive(false);
             }
             if (call.gameObject.activeSelf && callStage == 0)
             {
-                ring += Time.unscaledDeltaTime;
+                ring += dt;
                 float s = 1f + 0.03f * Mathf.Sin(ring * 18f) * (Mathf.Repeat(ring, 1.6f) < 0.8f ? 1f : 0f);
                 call.localScale = new Vector3(s, s, 1);
             }
@@ -271,7 +274,7 @@ namespace NeonGateway
             var def = race.Def;
             // Start lights: one red per second, then all green.
             bool showLights = race.Phase == RacePhase.Countdown || lightsHold > 0;
-            if (race.Phase == RacePhase.Countdown) lightsHold = 1.2f; else lightsHold -= Time.unscaledDeltaTime;
+            if (race.Phase == RacePhase.Countdown) lightsHold = 1.2f; else lightsHold -= dt;
             if (lights.gameObject.activeSelf != showLights) lights.gameObject.SetActive(showLights);
             if (showLights)
             {

@@ -58,6 +58,8 @@ namespace NeonGateway
             double near = dash.MinX, bottom = dash.MinY;
             float w = (float)TouchLayout10.DashWidth;
             if (hud != null) Box(hud.GearBoxRt, near, bottom + 26, 64, 64, left);
+            // Round 11: RECENTRE (tilt only) just above the assist label; past HOOK (which sits over the dash) when towing.
+            if (hud != null) Box(hud.RecentreRt, hook ? near + TouchLayout10.HookSize * scale + TouchLayout10.Gap : near, bottom + TouchLayout10.DashHeight + 10, 150, 44, left);
             var speed = game.Hud.SpeedRt;
             Box(speed, near + 76, bottom + 24, w - 76, 70, left);
             var st = speed.GetComponent<Text>();

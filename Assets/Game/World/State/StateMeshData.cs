@@ -23,6 +23,16 @@ namespace NeonGateway
         public Vector3 Origin;
         public int Key;
 
+        /// <summary>Round 11 (phase 16): the climbable blocks of this piece (world-space min/max pairs in metres, the
+        /// buildings and houses the builder made), registered in the climb map on the main thread when the piece is applied.</summary>
+        public readonly List<Vector3> Climb = new List<Vector3>(256);
+        /// <summary>The <see cref="NeonCore.ClimbKind"/> of each block in <see cref="Climb"/> (one per pair).</summary>
+        public readonly List<NeonCore.ClimbKind> ClimbKinds = new List<NeonCore.ClimbKind>(128);
+
+        /// <summary>Round 11: records one climbable block (worker thread; plain data). Heights are absolute (the state's
+        /// terrain), so the kind is given here rather than guessed from the box's bottom like the city's boxes.</summary>
+        public void AddClimb(Vector3 min, Vector3 max, NeonCore.ClimbKind kind) { Climb.Add(min); Climb.Add(max); ClimbKinds.Add(kind); }
+
         public StateMeshData()
         {
             for (int i = 0; i < Slots; i++) T[i] = new List<int>(i == Terrain ? 6200 : 4096);
@@ -31,6 +41,7 @@ namespace NeonGateway
         public void Clear()
         {
             V.Clear(); N.Clear(); UV.Clear(); C.Clear();
+            Climb.Clear(); ClimbKinds.Clear();
             for (int i = 0; i < Slots; i++) T[i].Clear();
         }
 

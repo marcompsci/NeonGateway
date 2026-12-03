@@ -32,6 +32,10 @@ namespace NeonGateway
         public float ViewDistance { get; set; } = 3000f;
         /// <summary>Round 9: stretches the haze (1 = normal). Aircraft and the state renders raise it to see the region.</summary>
         public float FogScale { get; set; } = 1f;
+        /// <summary>Round 11: the camera's height above sea level (m) when it is up in the air (aircraft, sky renders; 0 on the
+        /// street). The haze is then measured from the ground below rather than from the eye: clear straight down, deepening
+        /// toward the horizon (aerial perspective), so the state reads clearly from above instead of through a white wash.</summary>
+        public float Altitude { get; set; }
         /// <summary>Round 8 weather events: a dense marine fog bank (0…1, over the bay neighbourhoods at night) and a
         /// heatwave (0…1: hazy, warm light). Set before SetHour.</summary>
         public float FogBank { get; set; }
@@ -270,8 +274,19 @@ namespace NeonGateway
                 end = Mathf.Lerp(end, end * 0.55f, Heat * (1f - Night));
                 Sun.intensity *= 1f + 0.12f * Heat;
             }
-            RenderSettings.fogStartDistance = start * FogScale;
-            RenderSettings.fogEndDistance = Mathf.Min(end * FogScale, ViewDistance - 60f);
+            float fogStart = start * FogScale, fogEnd = end * FogScale;
+            if (Altitude > 40f)
+            {
+                // Round 11: aerial perspective. Fog starts about at the ground below and thins out over a visibility of
+                // tens of km (less in the marine layer, rain or a fog bank, which keep their own close values).
+                float k = Mathf.Clamp01((Altitude - 40f) / 900f) * (1f - Mathf.Max(Overcast, FogBank) * 0.8f);
+                float clear = Altitude * 1.05f, vis = Altitude * 2.6f + 30000f * (1f - 0.6f * Marine);
+                fogStart = Mathf.Max(fogStart, Mathf.Lerp(fogStart, clear, k));
+                fogEnd = Mathf.Max(fogEnd, Mathf.Lerp(fogEnd, vis, k));
+            }
+            fogEnd = Mathf.Min(fogEnd, ViewDistance - 60f);
+            RenderSettings.fogStartDistance = Mathf.Min(fogStart, fogEnd * 0.8f);
+            RenderSettings.fogEndDistance = fogEnd;
             if (sky != null)
             {
                 sky.SetFloat("_SunSize", 0.035f);

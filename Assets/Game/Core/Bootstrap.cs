@@ -237,7 +237,7 @@ namespace NeonGateway
         // MARK: Modes and overlays
 
         /// <summary>The street waits: paused, phone or results open, a settings panel, or making a character.</summary>
-        public bool Frozen => State == Mode.Creating || Pause.IsOpen || Phone.IsOpen || Results.IsOpen || Settings.IsOpen || Photo.IsOpen || JobCam.Active || TaxiRiding || ReplayActive || LifeFrozen || SocialFrozen || HustleFrozen || World7Frozen || LootFrozen || Garage10Frozen || RaceFrozen;
+        public bool Frozen => State == Mode.Creating || Pause.IsOpen || Phone.IsOpen || Results.IsOpen || Settings.IsOpen || Photo.IsOpen || JobCam.Active || TaxiRiding || ReplayActive || LifeFrozen || SocialFrozen || HustleFrozen || World7Frozen || LootFrozen || Garage10Frozen || RaceFrozen || Arrival11Frozen;
         public bool Paused => Pause.IsOpen;
 
         void EnterTitle()
@@ -458,7 +458,7 @@ namespace NeonGateway
             FeaturesTick(dt);
             CombatTick(frozen ? 0f : dt, dt);   // Round 9: before the views are posed
             Sync(frozen ? 0f : dt, dt);
-            StateTick();   // round 9: stream Solara State around the camera (World/State/StateFeatures.cs)
+            StateTick(dt);   // round 9: stream Solara State around the camera (World/State/StateFeatures.cs)
             FeaturesLateTick(frozen ? 0f : dt, dt);
             CombatLate(frozen ? 0f : dt, dt);   // Round 9: the aim camera, armed people, effects, HUD
             UxLateTick(frozen ? 0f : dt, dt);
@@ -805,6 +805,7 @@ namespace NeonGateway
             {
                 var v = City.Vehicles[i];
                 var view = carViews[i];
+                if (view != null && Model11Changed(i, v)) { vehiclePool.Release(view); carViews[i] = view = null; }   // round 11: a respawn changed its model
                 if (v.Retired)
                 {
                     if (view != null) { vehiclePool.Release(view); carViews[i] = null; }
@@ -820,6 +821,7 @@ namespace NeonGateway
                     long built = FrameBudget.Begin();
                     view = vehiclePool.Get(ModelFor(v.Model), ColourFor(v), v.Model == VehicleID.HarborPatrol);
                     carViews[i] = view;
+                    Model11Built(i, v);
                     if (ownedSlot.TryGetValue(i, out int slot)) ApplyPaint(view, slot);
                     ApplyLook(view, i);
                     FrameBudget.End(built);

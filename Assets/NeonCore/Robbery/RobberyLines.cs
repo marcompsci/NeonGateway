@@ -19,6 +19,8 @@ namespace NeonCore
         AfterCash, AfterProduct, AfterCar, AfterComplaint, AfterBolted,
         // Bystanders.
         Film, Intervene, InterveneBackOff,
+        // Round 11: the locked-doors stand-off runs out (the light changes, they pull away).
+        CarLockGone,
     }
 
     /// <summary>
@@ -26,7 +28,7 @@ namespace NeonCore
     /// their car. Original, short, funny-but-aggressive; escalating with each threat; no slurs, no stereotypes, nothing
     /// crude (mild words at most), products are only ever "packages". Everyone is an adult.
     /// </summary>
-    public static class RobberyLines
+    public static partial class RobberyLines
     {
         static readonly string[][] Bank = new string[Enum.GetValues(typeof(RobLine)).Length][];
 
@@ -477,6 +479,17 @@ namespace NeonCore
                 "You know what? They're on their own.",
                 "Nope. I just remembered a dentist appointment.",
                 "Never mind! Carry on! Terribly, but carry on!");
+            More11();   // Round 11 (RobberyLines11.cs): more lines where 30 minutes of play showed repeats
+        }
+
+        /// <summary>Appends lines to a bank (round 11).</summary>
+        static void Add(RobLine k, params string[] lines)
+        {
+            var old = Bank[(int)k] ?? new string[0];
+            var all = new string[old.Length + lines.Length];
+            Array.Copy(old, all, old.Length);
+            Array.Copy(lines, 0, all, old.Length, lines.Length);
+            Bank[(int)k] = all;
         }
 
         /// <summary>The lines of one bank (read-only; never empty).</summary>
@@ -518,25 +531,59 @@ namespace NeonCore
             }
         }
 
-        /// <summary>A line from bank `k` not said recently by this deck.</summary>
+        /// <summary>Round 11: what the whole street said lately, across encounters (the game sets one; null = off, as in
+        /// the tests, so a deck stays a pure function of its seed).</summary>
+        public static RobLineMemory Street;
+
+        /// <summary>A line from bank `k` not said recently by this deck (nor, when <see cref="Street"/> is set, by
+        /// anyone in the last few encounters).</summary>
         public string Pick(RobLine k)
         {
             var lines = RobberyLines.Of(k);
             int n = lines.Length;
             int start = (int)(rng.Next() % (ulong)n);
-            for (int t = 0; t < n; t++)
-            {
-                int i = (start + t) % n;
-                int key = ((int)k << 8 | i) + 1;
-                if (Recent(key)) continue;
-                Remember(key);
-                return lines[i];
-            }
+            var street = Street;
+            for (int pass = street != null ? 0 : 1; pass < 2; pass++)
+                for (int t = 0; t < n; t++)
+                {
+                    int i = (start + t) % n;
+                    int key = ((int)k << 8 | i) + 1;
+                    if (Recent(key) || pass == 0 && street.Has(key)) continue;
+                    Remember(key);
+                    street?.Add(key);
+                    return lines[i];
+                }
             Remember(((int)k << 8 | start) + 1);
+            street?.Add(((int)k << 8 | start) + 1);
             return lines[start];
         }
 
         /// <summary>A uniform 0..1 draw from the deck's generator (shared so encounters stay reproducible).</summary>
         public double Roll() => (rng.Next() >> 11) * (1.0 / (1UL << 53));
+    }
+
+    /// <summary>Round 11 (phase 15): a ring of recently said robbery lines shared by every encounter, so a busy player
+    /// doesn't hear the same comeback from three different victims. Fixed size, no allocation per pick.</summary>
+    public sealed class RobLineMemory
+    {
+        readonly int[] ring;
+        int head, count;
+
+        public RobLineMemory(int size = 48) { ring = new int[Math.Max(1, size)]; }
+
+        public bool Has(int key)
+        {
+            for (int i = 0; i < count; i++) if (ring[i] == key) return true;
+            return false;
+        }
+
+        public void Add(int key)
+        {
+            ring[head] = key;
+            head = (head + 1) % ring.Length;
+            if (count < ring.Length) count++;
+        }
+
+        public void Clear() { head = count = 0; }
     }
 }

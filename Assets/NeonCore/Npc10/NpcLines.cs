@@ -12,6 +12,8 @@ namespace NeonCore
         StareGlance, StareAsk, StareAnnoyed, StareFlustered, StareFlattered, StareCreeped, StareWalkOff, StareBack, StareLaugh,
         CallbackCrash, CallbackNearMiss, CallbackStare, CallbackOutfit, CallbackAny,
         ArgueA, ArgueB,
+        // Round 11: the night meet's crowd (a race starting, an engine revving).
+        MeetCheer, MeetRev,
     }
 
     /// <summary>How a line lands: personality decides which tones someone reaches for.</summary>
@@ -32,7 +34,7 @@ namespace NeonCore
     /// nobody is addressed by gender ("pal", "friend", "chief" only). Each entry is "tone|text": w warm, d dry,
     /// g grumpy, s silly, n nervous, m smug. ArgueA[i] is answered by ArgueB[i].
     /// </summary>
-    public static class NpcLines
+    public static partial class NpcLines
     {
         static readonly string[] Ambient =
         {
@@ -744,6 +746,16 @@ namespace NeonCore
                     var tone = ToneOf(raw[0]);
                     list.Add(new NpcLine(raw.Substring(2), cat, tone));
                 }
+                // Round 11 (NpcLines11.cs): more lines where 30 minutes of play showed repeats, kept in the same category.
+                var more = Extra(cat);
+                count[(int)cat] += more.Length;
+                foreach (var raw in more) list.Add(new NpcLine(raw.Substring(2), cat, ToneOf(raw[0])));
+            }
+            foreach (var (cat, lines) in Added())
+            {
+                start[(int)cat] = list.Count;
+                count[(int)cat] = lines.Length;
+                foreach (var raw in lines) list.Add(new NpcLine(raw.Substring(2), cat, ToneOf(raw[0])));
             }
             all = list.ToArray();
         }

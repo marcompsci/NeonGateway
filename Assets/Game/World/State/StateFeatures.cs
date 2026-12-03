@@ -18,6 +18,8 @@ namespace NeonGateway
     public sealed partial class Bootstrap
     {
         public StateWorld State9 { get; private set; }
+        /// <summary>Round 11: night lights at the nearest state garage.</summary>
+        public StateGarageLights GarageLights11 { get; private set; }
 
         void BuildState()
         {
@@ -48,10 +50,15 @@ namespace NeonGateway
             }
         }
 
-        void StateTick()
+        void StateTick(float dt)
         {
             if (State9 == null) return;
             State9.Tick(StateFocus);
+            StateLife11Tick();   // round 11: state-town parking, arrivals (World/State/StateLife11.cs)
+            // Round 11: the out-of-state ring only from high up (past ~400 m the far terrain's edge can come into view).
+            if (Camera != null) State9.Far.ShowOuter(Camera.Cam.transform.position.y > 400f);
+            if (GarageLights11 == null) GarageLights11 = new StateGarageLights(State9.Root);
+            if (sky != null) GarageLights11.Tick(StateFocus, sky.Night, dt);   // the game clock (Time.deltaTime is ~0 in the editor smoke)
         }
     }
 }

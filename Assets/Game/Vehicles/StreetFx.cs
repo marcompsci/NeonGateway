@@ -35,6 +35,10 @@ namespace NeonGateway
         /// <summary>Seconds the player has been sliding without a break (for the records).</summary>
         public float DriftTime => driftTime;
 
+        /// <summary>Round 11 (Driving/DriveFx11.cs): the player's tyre marks and drift smoke come from the round 10
+        /// chassis' slips; while set, PlayerCar leaves them out here (sparks, hood smoke, beams and dust unchanged).</summary>
+        public static bool ExternalTyreFx;
+
         public StreetFx(Transform parent)
         {
             var root = new GameObject("StreetFx").transform;
@@ -180,7 +184,7 @@ namespace NeonGateway
             for (int i = 0; i < view.WheelCount && i < marking.Length; i++)
             {
                 bool front = view.WheelIsFront(i);
-                bool mark = drifting || (burnout && !front) || (hardBrake && !view.IsBike);
+                bool mark = !ExternalTyreFx && (drifting || (burnout && !front) || (hardBrake && !view.IsBike));
                 var p = view.WheelContact(i);
                 p.y += 0.012f;
                 if (mark)
@@ -197,7 +201,7 @@ namespace NeonGateway
             }
 
             // Smoke off the rear tyres.
-            if (drifting || burnout)
+            if ((drifting || burnout) && !ExternalTyreFx)
             {
                 smokeClock += dt * (burnout ? 26f : Mathf.Clamp(side * 1.6f, 8f, 26f));
                 while (smokeClock > 1f)
